@@ -1,0 +1,62 @@
+# 算账工具 Pro - Codex 项目指南
+
+## 项目概览
+
+这是一个全栈多人活动记账应用，支持活动/人员/支出管理、按权重分摊、统计与最佳平账方案、人员模板、公开只读分享、管理员用户管理。
+
+## 技术栈
+
+- 前端：React 19 + Vite 7 + MUI 7 + Axios
+- 后端：Express.js 5 + better-sqlite3 + bcryptjs
+- 数据库：SQLite
+- 部署：后端 Docker；前端 Vite 构建后由 Nginx 静态托管并通过 `/api/` 代理后端
+
+## 重要路径
+
+- `client/src/App.jsx`：前端入口、登录状态、管理员模式、分享入口
+- `client/src/api/api.js`：所有前端 API 封装
+- `client/src/pages/`：Login、Activities、ActivityDetail、Admin、PublicShare
+- `client/src/components/`：PersonTable、ExpenseTable、StatsCard
+- `server/app.js`：Express 主入口，当前所有 HTTP 路由集中在这里
+- `server/db.js`：SQLite 连接、schema 初始化、用户种子导入
+- `server/schema.sql`：数据库 DDL
+- `docs/USER.md`、`docs/DEVELOPER.md`：用户和开发者文档
+- `CLAUDE.md`：历史 Claude 交接说明；遇到项目背景不清时可参考，但 Codex 的持久项目规则以本文件为准
+
+## 开发规则
+
+- 优先遵循现有代码风格和 MUI 组件写法，避免无关重构。
+- 新 API 调用先封装到 `client/src/api/api.js`，页面/组件只调用 `api` 对象。
+- 新增或修改需要登录的后端路由时使用 `requireLogin`；管理员路由追加 `requireAdmin`。
+- 后端参数校验放在路由开头；批量写入优先使用 `db.transaction()`。
+- 涉及数据库结构变更时，同步更新 `server/schema.sql`。
+- 涉及已有数据库数据迁移或批量变更前，先备份数据库：
+  `cp server/db-data/accounting.db server/db-data/accounting.db.bak.$(date +%Y%m%d%H%M%S)`
+- 删除表/列、修改列类型、清空数据、强制覆盖数据库等高风险操作必须先询问用户。
+- 新功能若改变使用方式或接口行为，同步更新 `README.md`、`docs/USER.md`、`docs/DEVELOPER.md`，必要时更新本文件。
+
+## 本地验证
+
+- 前端构建：`cd client && npm run build`
+- 前端开发：`cd client && npm run dev`，默认读取 `client/.env.development` 并请求 `http://localhost:3002`
+- 后端语法检查：`cd server && node -c app.js && node -c db.js`
+- 后端本地运行：`cd server && node app.js`
+- 开发后端容器：`docker compose -f docker-compose.dev.yml up -d`
+- 后端部署脚本：`bash backend-bd.sh`
+- 前端部署脚本：`bash client/frontend-bd.sh`
+
+## 部署注意
+
+- `client/src/api/api.js` 通过 `VITE_API_BASE` 读取 API 地址；生产为 `/api`，开发为 `http://localhost:3002`。
+- 开发后端使用 `docker-compose.dev.yml`，宿主机端口 `3002`，数据库目录 `server/db-data-dev/`，避免占用正式后端的 `3001` 和正式数据库目录。
+- 后端 Docker 使用 `DB_PATH=/data/accounting.db`，数据卷挂载到 `./server/db-data:/data`。
+
+## 已知风险点
+
+- 部分人员/支出增删接口当前只检查登录，没有完整校验资源归属；涉及权限、安全或多用户隔离时要优先补齐。
+- 前端生产构建目前会出现单个 chunk 超 500k 的 Vite 警告；这不是构建失败，但如继续增大前端体积，应考虑代码分割。
+
+## Git 约定
+
+- commit 消息使用中文，格式如：`新增: 活动标签功能`、`修复: 分享链接过期判断`。
+- 不自动 push；push、force push、reset、删除分支等操作必须先征得用户确认。

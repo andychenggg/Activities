@@ -26,6 +26,12 @@
 - 构建/部署：`bash client/frontend-bd.sh`（内部用 node:20 做 npm install & build）
 - 公共分享：访问 `/?share=<token>`，无需登录
 
+### 开发环境端口
+- 正式后端容器：`docker compose -f docker-compose.yml up -d`，宿主机端口 `3001`，数据库目录 `server/db-data/`。
+- 开发后端容器：`docker compose -f docker-compose.dev.yml up -d`，宿主机端口 `3002`，数据库目录 `server/db-data-dev/`。
+- 前端开发环境读取 `client/.env.development`，`VITE_API_BASE=http://localhost:3002`。
+- 前端生产构建读取 `client/.env.production`，`VITE_API_BASE=/api`，由 Nginx 代理到后端。
+
 ## 后端接口速览
 ### 认证
 - `POST /login` — 登录（返回 cookie）

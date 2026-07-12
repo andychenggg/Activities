@@ -1,8 +1,8 @@
 import axios from "axios";
-//local
-// const API_BASE = "http://localhost:3001";
-//docker
-const API_BASE = "/api";
+
+const API_BASE = import.meta.env.VITE_API_BASE || "/api";
+
+axios.defaults.withCredentials = true;
 
 export const api = {
     // --- 原有活动接口 ---

@@ -1,0 +1,16 @@
+name: activities-dev
+
+services:
+  server:
+    build:
+      context: ./server
+      dockerfile: server.Dockerfile
+    ports:
+      - "3002:3001"
+    environment:
+      DB_PATH: /data/accounting-dev.db
+      USERS_SEED_PATH: /seed/users.seed.json
+    volumes:
+      - ./server/db-data-dev:/data
+      - ./server/users.seed.json:/seed/users.seed.json:ro
+    restart: unless-stopped

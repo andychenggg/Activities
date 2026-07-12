@@ -590,6 +590,8 @@ app.get('/activities/:id/stats', requireLogin, (req, res) => {
 
 app.get('/', (req, res) => res.send("Accounting API is running."));
 
-app.listen(3001, () => {
-    console.log("Server running at http://localhost:3001");
+const PORT = process.env.PORT || 3001;
+
+app.listen(PORT, () => {
+    console.log(`Server running at http://localhost:${PORT}`);
 });
