@@ -17,7 +17,6 @@ import {
 
 import MenuIcon from "@mui/icons-material/Menu";
 import LogoutIcon from '@mui/icons-material/Logout'; // 引入退出图标
-import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet'; // 引入Logo图标
 import Activities from "./pages/Activities";
 import ActivityDetail from "./pages/ActivityDetail";
 import Login from "./pages/Login";
@@ -28,15 +27,60 @@ import { api } from "./api/api";
 // 创建一个自定义主题（可选，为了更好的默认字体和颜色）
 const theme = createTheme({
     palette: {
+        mode: "light",
         background: {
-            default: "#f4f6f8", // 全局浅灰背景
+            default: "#f6f8fb",
+            paper: "#ffffff",
         },
         primary: {
-            main: "#2563eb",
-        }
+            main: "#177dff",
+            dark: "#0f3d8a",
+            light: "#e8f3ff",
+        },
+        secondary: {
+            main: "#ff6b4a",
+            light: "#fff0eb",
+        },
+        text: {
+            primary: "#102033",
+            secondary: "#66758a",
+        },
+        divider: "#dfe7f0",
     },
     typography: {
         fontFamily: '"Inter", "PingFang SC", "Roboto", "Helvetica", "Arial", sans-serif',
+        h3: {
+            letterSpacing: 0,
+        },
+        h4: {
+            letterSpacing: 0,
+        },
+    },
+    shape: {
+        borderRadius: 10,
+    },
+    components: {
+        MuiButton: {
+            styleOverrides: {
+                root: {
+                    textTransform: "none",
+                    fontWeight: 700,
+                    borderRadius: 10,
+                },
+            },
+        },
+        MuiPaper: {
+            styleOverrides: {
+                root: {
+                    backgroundImage: "none",
+                },
+            },
+        },
+        MuiTextField: {
+            defaultProps: {
+                variant: "outlined",
+            },
+        },
     }
 });
 
@@ -112,45 +156,63 @@ export default function App() {
             
             <Box sx={{ height: "100vh", display: "flex", flexDirection: "column", bgcolor: 'background.default' }}>
 
-                {/* 顶部导航栏 - Fancy 渐变风格 */}
+                {/* 顶部导航栏 */}
                 <AppBar 
                     position="static" 
-                    elevation={0} // 去除默认阴影，使用更现代的平面风格或自定义阴影
+                    elevation={0}
                     sx={{
-                        // 线性渐变背景：深蓝 -> 亮蓝
-                        background: 'linear-gradient(90deg, #1e3c72 0%, #2a5298 100%)',
-                        borderBottom: '1px solid rgba(255,255,255,0.1)'
+                        color: 'text.primary',
+                        background: 'rgba(255, 255, 255, 0.96)',
+                        borderBottom: '1px solid #dfe7f0',
+                        boxShadow: '0 8px 24px rgba(15, 61, 138, 0.08)',
+                        backdropFilter: 'blur(16px)',
                     }}
                 >
-                    <Toolbar sx={{ minHeight: 64 }}>
+                    <Toolbar sx={{ minHeight: 72, px: { xs: 2, md: 3 }, gap: 1 }}>
                         {/* 移动端菜单按钮 */}
                         {isMobile && (
                             <IconButton
                                 onClick={() => setDrawerOpen(true)}
                                 edge="start"
-                                sx={{ mr: 1, color: 'white' }}
+                                sx={{ mr: 0.5, color: '#102033' }}
                             >
                                 <MenuIcon />
                             </IconButton>
                         )}
 
                         {/* Logo 和 标题 */}
-                        <Box sx={{ display: 'flex', alignItems: 'center', flexGrow: 1 }}>
-                            <AccountBalanceWalletIcon sx={{ mr: 1.5, fontSize: 28, color: '#4facfe' }} /> {/* Logo */}
-                            <Typography 
-                                variant="h6" 
-                                sx={{ 
-                                    fontWeight: 700, 
-                                    letterSpacing: 1,
-                                    textShadow: '0 2px 4px rgba(0,0,0,0.2)' // 文字阴影
+                        <Box sx={{ display: 'flex', alignItems: 'center', flexGrow: 1, minWidth: 0 }}>
+                            <Box
+                                component="img"
+                                src="/brand/scorehub-transparent.png"
+                                alt="ScoreHub"
+                                sx={{
+                                    width: { xs: 176, sm: 248 },
+                                    height: { xs: 48, sm: 54 },
+                                    objectFit: 'contain',
+                                    objectPosition: 'left center',
+                                    filter: 'drop-shadow(0 5px 10px rgba(23, 125, 255, 0.12))',
+                                }}
+                            />
+                            <Box
+                                sx={{
+                                    ml: 2,
+                                    pl: 2,
+                                    borderLeft: '1px solid #dfe7f0',
+                                    display: { xs: 'none', md: 'block' },
                                 }}
                             >
-                                算账工具 Pro
-                            </Typography>
+                                <Typography sx={{ color: '#33445a', fontSize: 14, fontWeight: 700, lineHeight: 1.2 }}>
+                                    活动算账、牌局记分、多人结算
+                                </Typography>
+                                <Typography sx={{ color: '#8491a3', fontSize: 12, mt: 0.25 }}>
+                                    Session scoring and settlement workspace
+                                </Typography>
+                            </Box>
                         </Box>
 
                         {userInfo?.role === 'admin' && (
-                            <Typography sx={{ mr: 2, color: 'rgba(255,255,255,0.9)', fontWeight: 600 }}>
+                            <Typography sx={{ mr: 2, color: '#66758a', fontWeight: 700, display: { xs: 'none', sm: 'block' } }}>
                                 管理员模式
                             </Typography>
                         )}
@@ -159,12 +221,15 @@ export default function App() {
                         <Button
                             startIcon={<LogoutIcon />}
                             sx={{ 
-                                color: 'white',
-                                textTransform: 'none',
-                                bgcolor: alpha('#fff', 0.1), // 半透明背景
+                                color: '#33445a',
+                                bgcolor: alpha('#177dff', 0.06),
+                                border: '1px solid #d7e4f3',
+                                px: 2,
+                                py: 1,
                                 '&:hover': {
-                                    bgcolor: alpha('#fff', 0.2), // 悬停加深
-                                    color: '#ffcdd2' // 悬停变淡红
+                                    color: '#0f63d8',
+                                    bgcolor: alpha('#177dff', 0.1),
+                                    borderColor: '#9fc8ff',
                                 }
                             }}
                             onClick={async () => {
@@ -197,8 +262,9 @@ export default function App() {
                                         display: "flex",
                                         flexDirection: "column",
                                         borderRadius: 0,
-                                        borderRight: '1px solid #e0e0e0',
-                                        backgroundColor: "#fff",
+                                        borderRight: '1px solid #dfe7f0',
+                                        backgroundColor: "#ffffff",
+                                        boxShadow: '8px 0 24px rgba(15, 61, 138, 0.05)',
                                         overflow: "hidden",
                                         zIndex: 1,
                                     }}
@@ -224,7 +290,13 @@ export default function App() {
                                 <Drawer 
                                     open={drawerOpen} 
                                     onClose={() => setDrawerOpen(false)}
-                                    PaperProps={{ sx: { width: sidebarWidth } }}
+                                    PaperProps={{
+                                        sx: {
+                                            width: sidebarWidth,
+                                            bgcolor: '#ffffff',
+                                            borderRight: '1px solid #dfe7f0',
+                                        }
+                                    }}
                                 >
                                     <Box sx={{ height: "100vh", display: "flex", flexDirection: "column" }}>
                                         <Activities
@@ -252,15 +324,25 @@ export default function App() {
                                     flex: 1, 
                                     overflowY: "auto", 
                                     p: isMobile ? 2 : 4,
-                                    backgroundColor: '#f4f6f8',
-                                    backgroundImage: 'radial-gradient(#e3e8eb 1px, transparent 1px)',
-                                    backgroundSize: '20px 20px'
+                                    backgroundColor: '#f6f8fb',
+                                    backgroundImage: 'radial-gradient(rgba(23,125,255,0.08) 1px, transparent 1px), linear-gradient(180deg, rgba(232,243,255,0.92), rgba(246,248,251,0.72) 280px)',
+                                    backgroundSize: '22px 22px, 100% 100%',
                                 }}
                             >
                                 {!selectedId && (
-                                    // ... (空状态保持不变)
-                                    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', opacity: 0.5 }}>
-                                        <Typography variant="h5">请选择一个活动</Typography>
+                                    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
+                                        <Box
+                                            component="img"
+                                            src="/brand/scorehub-transparent.png"
+                                            alt="ScoreHub"
+                                            sx={{ width: { xs: 220, sm: 320 }, maxWidth: '80%', mb: 3, opacity: 0.92 }}
+                                        />
+                                        <Typography variant="h5" sx={{ fontWeight: 800, color: 'text.primary' }}>
+                                            选择一个活动开始结算
+                                        </Typography>
+                                        <Typography sx={{ mt: 1, color: 'text.secondary', maxWidth: 420 }}>
+                                            从左侧选择已有活动，或创建一个新的多人账本。
+                                        </Typography>
                                     </Box>
                                 )}
 

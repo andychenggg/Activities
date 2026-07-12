@@ -108,26 +108,36 @@ export default function StatsCard({ stats, isMobile }) {
     return (
         <>
             <Card 
-                elevation={5} 
+                elevation={0}
                 sx={{ 
-                    my: isMobile ? 2 : 4, 
-                    borderRadius: 3, 
-                    border: `2px solid ${theme.palette.secondary.main}`, 
-                    background: `linear-gradient(45deg, ${theme.palette.primary.light} 30%, ${theme.palette.primary.main} 90%)`,
-                    color: '#fff',
+                    my: isMobile ? 2 : 3,
+                    borderRadius: 4,
+                    border: `1px solid ${theme.palette.divider}`,
+                    background: '#fff',
+                    color: theme.palette.text.primary,
                     position: 'relative',
-                    overflow: 'visible' // 允许按钮浮出一点
+                    overflow: 'hidden',
+                    boxShadow: '0 22px 54px rgba(15,23,42,0.08)',
                 }}
             >
-                <CardContent>
+                <CardContent
+                    sx={{
+                        background: 'linear-gradient(135deg, #0b1220 0%, #12326f 58%, #177dff 100%)',
+                        color: '#fff',
+                        p: isMobile ? 2.5 : 3,
+                    }}
+                >
                     <Grid container spacing={isMobile ? 1 : 2} alignItems="center">
                         <Grid item xs={12} sm={4}>
-                            <Typography variant={isMobile ? "h6" : "h5"} sx={{ fontWeight: 700 }}>
-                                🚀 总支出：
+                            <Typography sx={{ fontWeight: 800, color: 'rgba(255,255,255,0.72)', fontSize: 14, mb: 0.5 }}>
+                                总支出
+                            </Typography>
+                            <Typography variant={isMobile ? "h6" : "h5"} sx={{ fontWeight: 850 }}>
+                                当前活动累计
                             </Typography>
                         </Grid>
                         <Grid item xs={12} sm={8}>
-                            <Typography variant={isMobile ? "h4" : "h3"} component="div" sx={{ fontWeight: 900, color: 'white' }}>
+                            <Typography variant={isMobile ? "h4" : "h3"} component="div" sx={{ fontWeight: 950, color: 'white', lineHeight: 1 }}>
                                 {formatAmount(stats.totalExpense)}
                             </Typography>
                         </Grid>
@@ -141,13 +151,13 @@ export default function StatsCard({ stats, isMobile }) {
                             startIcon={<CurrencyExchangeIcon />}
                             onClick={generatePlan}
                             sx={{ 
-                                borderRadius: 4, 
                                 fontWeight: 'bold',
-                                boxShadow: theme.shadows[4],
+                                boxShadow: '0 14px 28px rgba(0,0,0,0.18)',
                                 background: 'white',
-                                color: theme.palette.primary.main,
+                                color: '#0f3d8a',
+                                px: 2.5,
                                 '&:hover': {
-                                    background: '#f0f0f0'
+                                    background: '#eef7ff'
                                 }
                             }}
                          >
@@ -156,11 +166,11 @@ export default function StatsCard({ stats, isMobile }) {
                     </Box>
                 </CardContent>
                 
-                <CardContent sx={{ bgcolor: theme.palette.background.paper, color: theme.palette.text.primary, pt: isMobile ? 1 : 2 }}>
-                    <Typography variant="h6" sx={{ mb: 2, fontWeight: 600 }}>
+                <CardContent sx={{ bgcolor: theme.palette.background.paper, color: theme.palette.text.primary, pt: isMobile ? 2 : 2.5, px: isMobile ? 2 : 3 }}>
+                    <Typography variant="h6" sx={{ mb: 2, fontWeight: 850 }}>
                         结算详情
                     </Typography>
-                    <Table size={isMobile ? "small" : "medium"}>
+                    <Table size={isMobile ? "small" : "medium"} sx={{ '& td': { borderColor: '#edf2f7' } }}>
                         <TableBody>
                             {stats.persons.map((p) => {
                                 // 修正后的余额计算
@@ -174,11 +184,11 @@ export default function StatsCard({ stats, isMobile }) {
 
                                 return (
                                     <TableRow key={p.person_id} sx={{ '&:last-child td': { border: 0 } }}>
-                                        <TableCell sx={{ fontWeight: 600, width: '30%' }}>{p.name}</TableCell>
+                                        <TableCell sx={{ fontWeight: 800, width: '30%' }}>{p.name}</TableCell>
                                         <TableCell sx={{ color: theme.palette.text.secondary }}>
                                             总付: {formatAmount(p.total_spent)}
                                         </TableCell>
-                                        <TableCell sx={{ width: '30%', fontWeight: 'bold' }}>
+                                        <TableCell sx={{ width: '30%', fontWeight: 'bold', whiteSpace: 'nowrap' }}>
                                             总结算: 
                                             <span style={{ color: balanceColor, marginLeft: '8px' }}>
                                                 {formatAmount(balance)}

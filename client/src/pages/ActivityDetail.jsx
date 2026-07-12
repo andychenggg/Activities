@@ -120,7 +120,8 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
         <Container
             maxWidth="lg"
             sx={{
-                mt: isMobile ? 1 : 4,
+                mt: isMobile ? 1 : 2,
+                mb: isMobile ? 3 : 5,
                 width: "100%",
                 overflowX: "hidden",
             }}
@@ -132,17 +133,34 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                     startIcon={<ArrowBackIcon />}
                     onClick={goBack}
                     sx={{
-                        fontSize: "1rem",
-                        fontWeight: 600,
-                        color: theme.palette.text.secondary,
+                        fontSize: "0.95rem",
+                        fontWeight: 800,
+                        color: "#415166",
                         alignSelf: 'flex-start',
+                        px: 0,
+                        '&:hover': {
+                            bgcolor: 'transparent',
+                            color: theme.palette.primary.main,
+                        },
                     }}
                 >
                     返回活动列表
                 </Button>
 
                 {/* ⭐⭐ 修改：标题区域支持编辑 ⭐⭐ */}
-                <Box sx={{ mt: 1, display: 'flex', alignItems: 'center', minHeight: '3.5rem' }}>
+                <Box
+                    sx={{
+                        mt: 1.25,
+                        display: 'flex',
+                        alignItems: 'center',
+                        minHeight: '3.5rem',
+                        p: isMobile ? 2 : 3,
+                        borderRadius: 4,
+                        bgcolor: 'rgba(255,255,255,0.82)',
+                        border: '1px solid rgba(223,231,240,0.9)',
+                        boxShadow: '0 18px 44px rgba(15,23,42,0.06)',
+                    }}
+                >
                     {isEditing ? (
                         // 编辑模式：显示输入框和操作按钮
                         <Box sx={{ display: 'flex', alignItems: 'center', width: '100%', gap: 1 }}>
@@ -156,8 +174,8 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                                 InputProps={{
                                     sx: { 
                                         fontSize: isMobile ? "1.5rem" : "2rem", // 保持字体大小与标题接近
-                                        fontWeight: 700,
-                                        color: theme.palette.primary.main
+                                        fontWeight: 850,
+                                        color: theme.palette.text.primary
                                     }
                                 }}
                                 onKeyDown={(e) => {
@@ -180,18 +198,24 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                         </Box>
                     ) : (
                         // 查看模式：显示文本和编辑图标
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                            <Typography
-                                variant={isMobile ? "h4" : "h3"}
-                                component="h1"
-                                sx={{ 
-                                    wordBreak: "break-word", 
-                                    fontWeight: 700, 
-                                    color: theme.palette.primary.main 
-                                }}
-                            >
-                                {detail.activity.name}
-                            </Typography>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, width: '100%' }}>
+                            <Box sx={{ flex: 1, minWidth: 0 }}>
+                                <Typography sx={{ color: 'text.secondary', fontSize: 13, fontWeight: 800, mb: 0.5 }}>
+                                    当前活动
+                                </Typography>
+                                <Typography
+                                    variant={isMobile ? "h4" : "h3"}
+                                    component="h1"
+                                    sx={{
+                                        wordBreak: "break-word",
+                                        fontWeight: 900,
+                                        color: theme.palette.text.primary,
+                                        lineHeight: 1.05,
+                                    }}
+                                >
+                                    {detail.activity.name}
+                                </Typography>
+                            </Box>
                             
                             <IconButton 
                                 size="small" 
@@ -200,9 +224,11 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                                     setIsEditing(true);
                                 }}
                                 sx={{ 
-                                    opacity: 0.6, 
+                                    opacity: 0.9,
                                     transition: '0.2s',
-                                    '&:hover': { opacity: 1, bgcolor: theme.palette.action.hover }
+                                    border: `1px solid ${theme.palette.divider}`,
+                                    bgcolor: '#fff',
+                                    '&:hover': { opacity: 1, bgcolor: theme.palette.primary.light, color: theme.palette.primary.main }
                                 }}
                             >
                                 <EditIcon fontSize={isMobile ? "small" : "medium"} />
@@ -219,15 +245,17 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                 elevation={3}
                 sx={{
                     p: isMobile ? 2 : 3,
-                    mb: isMobile ? 3 : 4,
+                    mb: isMobile ? 2.5 : 3,
                     borderRadius: 3,
-                    background: 'linear-gradient(135deg, #2563eb10, #7c3aed12)'
+                    background: 'rgba(255,255,255,0.9)',
+                    border: '1px solid rgba(223,231,240,0.9)',
+                    boxShadow: '0 18px 44px rgba(15,23,42,0.06)',
                 }}
             >
                 <Stack direction={isMobile ? "column" : "row"} spacing={2} alignItems="center">
                     <Box sx={{ flex: 1 }}>
                         <Typography variant="h6" fontWeight={700} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                            <ShareIcon color="primary" /> 生成共享查看链接
+                            <ShareIcon color="primary" /> 共享查看链接
                         </Typography>
                         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                             允许他人无需登录查看此活动，链接将在有效期后自动失效。
@@ -249,6 +277,10 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                             startIcon={<ShareIcon />}
                             onClick={handleCreateShare}
                             disabled={shareLoading}
+                            sx={{
+                                background: 'linear-gradient(135deg, #18d4ff 0%, #177dff 100%)',
+                                boxShadow: '0 12px 24px rgba(23,125,255,0.22)',
+                            }}
                         >
                             {shareLoading ? "生成中..." : "生成链接"}
                         </Button>
@@ -262,7 +294,7 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                 )}
 
                 {shareInfo && (
-                    <Box sx={{ mt: 2, p: 2, borderRadius: 2, bgcolor: theme.palette.grey[50], border: `1px solid ${theme.palette.divider}` }}>
+                    <Box sx={{ mt: 2, p: 2, borderRadius: 2, bgcolor: '#f8fbff', border: `1px solid ${theme.palette.divider}` }}>
                         <Typography variant="body2" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                             <AccessTimeIcon fontSize="small" color="action" /> 有效期至：{new Date(shareInfo.expires_at).toLocaleString()}
                         </Typography>
@@ -288,9 +320,9 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
             {/* 统计信息 */}
             <StatsCard stats={stats} isMobile={isMobile} />
 
-            <Paper elevation={2} sx={{ p: isMobile ? 3 : 4, mb: isMobile ? 3 : 4, borderRadius: 3 }}>
-                <Typography variant={isMobile ? "h5" : "h4"} fontWeight={600} gutterBottom>
-                    👥 人员与权重
+            <Paper elevation={0} sx={{ p: isMobile ? 2.5 : 3, mb: isMobile ? 2.5 : 3, borderRadius: 3, border: `1px solid ${theme.palette.divider}`, boxShadow: '0 18px 44px rgba(15,23,42,0.06)' }}>
+                <Typography variant={isMobile ? "h5" : "h4"} fontWeight={850} gutterBottom>
+                    人员与权重
                 </Typography>
                 <Divider sx={{ mb: isMobile ? 2 : 3 }} />
                 <Box sx={{ overflowX: "auto" }}>
@@ -302,9 +334,9 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                 </Box>
             </Paper>
 
-            <Paper elevation={2} sx={{ p: isMobile ? 3 : 4, mb: isMobile ? 3 : 4, borderRadius: 3 }}>
-                <Typography variant={isMobile ? "h5" : "h4"} fontWeight={600} gutterBottom>
-                    🧾 支出记录
+            <Paper elevation={0} sx={{ p: isMobile ? 2.5 : 3, mb: isMobile ? 2.5 : 3, borderRadius: 3, border: `1px solid ${theme.palette.divider}`, boxShadow: '0 18px 44px rgba(15,23,42,0.06)' }}>
+                <Typography variant={isMobile ? "h5" : "h4"} fontWeight={850} gutterBottom>
+                    支出记录
                 </Typography>
                 <Divider sx={{ mb: isMobile ? 2 : 3 }} />
                 <Box sx={{ overflowX: "auto" }}>

@@ -256,8 +256,8 @@ export default function PersonTable({ people, refresh, activity_id }) {
     return (
         <>
             {/* 顶部操作栏 */}
-            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-                <Typography variant="body2" color="text.secondary">
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, gap: 2, flexWrap: 'wrap' }}>
+                <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 700 }}>
                     {hasUnsavedChanges ? "⚠️ 有未保存的修改" : "当前数据已同步"}
                 </Typography>
                 
@@ -266,7 +266,7 @@ export default function PersonTable({ people, refresh, activity_id }) {
                         variant="outlined"
                         startIcon={<SettingsSuggestIcon />}
                         onClick={handleOpenConfigManager}
-                        sx={{ mr: 2, borderRadius: 2, textTransform: 'none' }}
+                        sx={{ mr: 2, borderColor: '#c9d8ea', color: '#40516a' }}
                     >
                         导入/管理配置
                     </Button>
@@ -278,9 +278,7 @@ export default function PersonTable({ people, refresh, activity_id }) {
                         onClick={saveChanges}
                         disabled={!hasUnsavedChanges}
                         sx={{ 
-                            borderRadius: 2,
-                            textTransform: 'none',
-                            boxShadow: hasUnsavedChanges ? theme.shadows[4] : 'none'
+                            boxShadow: hasUnsavedChanges ? '0 12px 24px rgba(23,125,255,0.18)' : 'none'
                         }}
                     >
                         保存修改
@@ -289,17 +287,24 @@ export default function PersonTable({ people, refresh, activity_id }) {
             </Box>
 
             {/* 原有表格 */}
-            <Table sx={{ minWidth: 400 }}>
-                <TableHead sx={{ bgcolor: theme.palette.grey[100] }}>
+            <Table sx={{ minWidth: 400, borderCollapse: 'separate', borderSpacing: 0 }}>
+                <TableHead sx={{ bgcolor: '#f4f8fc' }}>
                     <TableRow>
-                        <TableCell sx={{ fontWeight: 'bold' }}>名字</TableCell>
-                        <TableCell sx={{ fontWeight: 'bold', width: '150px' }}>权重 (份数)</TableCell>
-                        <TableCell sx={{ fontWeight: 'bold', minWidth: '110px' }}>操作</TableCell>
+                        <TableCell sx={{ fontWeight: 850, color: '#40516a', borderTopLeftRadius: 12 }}>名字</TableCell>
+                        <TableCell sx={{ fontWeight: 850, color: '#40516a', width: '150px' }}>权重 (份数)</TableCell>
+                        <TableCell sx={{ fontWeight: 850, color: '#40516a', minWidth: '110px', borderTopRightRadius: 12 }}>操作</TableCell>
                     </TableRow>
                 </TableHead>
                 <TableBody>
                     {localPeople.map((p) => (
-                        <TableRow key={p.id} sx={{ '&:nth-of-type(odd)': { bgcolor: theme.palette.action.hover } }}>
+                        <TableRow
+                            key={p.id}
+                            sx={{
+                                '&:nth-of-type(odd)': { bgcolor: '#fbfdff' },
+                                '&:hover': { bgcolor: '#f3f8ff' },
+                                '& td': { borderColor: '#edf2f7' },
+                            }}
+                        >
                             <TableCell>
                                 <TextField
                                     value={p.name}
@@ -337,7 +342,7 @@ export default function PersonTable({ people, refresh, activity_id }) {
                         </TableRow>
                     ))}
 
-                    <TableRow sx={{ bgcolor: theme.palette.primary.light + '10' }}>
+                    <TableRow sx={{ bgcolor: '#f2fbf8', '& td': { borderBottom: 0 } }}>
                         <TableCell>
                             <TextField
                                 label="新成员姓名"
@@ -373,7 +378,7 @@ export default function PersonTable({ people, refresh, activity_id }) {
                                 size="small"
                                 startIcon={<AddIcon />}
                                 onClick={add}
-                                sx={{ whiteSpace: 'nowrap' }} 
+                                sx={{ whiteSpace: 'nowrap', bgcolor: '#0f9f6e', '&:hover': { bgcolor: '#0b8058' } }}
                             >
                                 添加
                             </Button>

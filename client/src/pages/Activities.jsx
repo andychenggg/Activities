@@ -10,7 +10,6 @@ import {
     ListItemButton,
     IconButton,
     Box,
-    useTheme,
     Dialog,             // ⭐ 新增
     DialogActions,      // ⭐ 新增
     DialogContent,      // ⭐ 新增
@@ -24,7 +23,6 @@ import WarningIcon from '@mui/icons-material/Warning'; // 引入警告图标用�
 import { api } from "../api/api";
 
 export default function Activities({ onSelect, onDelete, selectedId, refreshTrigger }) {
-    const theme = useTheme();
     const [activities, setActivities] = useState([]);
     const [newName, setNewName] = useState("");
     
@@ -73,18 +71,34 @@ export default function Activities({ onSelect, onDelete, selectedId, refreshTrig
         <Box 
             sx={{ 
                 width: 280, 
-                bgcolor: theme.palette.grey[50], 
-                p: 2, 
+                bgcolor: "#ffffff",
+                p: 2,
                 display: "flex", 
                 flexDirection: "column", 
                 minHeight: 0,
-                borderRight: `1px solid ${theme.palette.divider}`, 
+                borderRight: "1px solid #dfe7f0",
             }}
         >
-            {/* 创建活动卡片 (保持不变) */}
+            <Box sx={{ px: 0.5, pt: 0.5, pb: 1.5 }}>
+                <Typography sx={{ color: "#102033", fontWeight: 800, fontSize: 18 }}>
+                    工作台
+                </Typography>
+                <Typography sx={{ color: "#8491a3", fontSize: 12, mt: 0.25 }}>
+                    Activities and settlements
+                </Typography>
+            </Box>
+
+            {/* 创建活动卡片 */}
             <Paper 
-                elevation={3} 
-                sx={{ p: 2, mb: 3, borderRadius: 2 }}
+                elevation={0}
+                sx={{
+                    p: 1.5,
+                    mb: 3,
+                    borderRadius: 2,
+                    bgcolor: "#f7faff",
+                    border: "1px solid #dce9f7",
+                    boxShadow: "0 10px 24px rgba(15,61,138,0.07)",
+                }}
             >
                 <TextField
                     label="新活动名"
@@ -92,6 +106,23 @@ export default function Activities({ onSelect, onDelete, selectedId, refreshTrig
                     size="small"
                     fullWidth
                     variant="outlined"
+                    InputLabelProps={{ sx: { color: "#66758a" } }}
+                    InputProps={{
+                        sx: {
+                            color: "#102033",
+                            bgcolor: "#ffffff",
+                            borderRadius: 2,
+                            "& .MuiOutlinedInput-notchedOutline": {
+                                borderColor: "#cbd8e7",
+                            },
+                            "&:hover .MuiOutlinedInput-notchedOutline": {
+                                borderColor: "#7eb5ff",
+                            },
+                            "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+                                borderColor: "#177dff",
+                            },
+                        },
+                    }}
                     onKeyDown={(e) => {
                         if (e.key === "Enter") {
                             e.preventDefault();
@@ -104,7 +135,13 @@ export default function Activities({ onSelect, onDelete, selectedId, refreshTrig
                     variant="contained" 
                     color="primary"
                     startIcon={<AddCircleOutlineIcon />}
-                    sx={{ mt: 1.5, py: 1, borderRadius: 2 }} 
+                    sx={{
+                        mt: 1.5,
+                        py: 1,
+                        borderRadius: 2,
+                        background: "linear-gradient(135deg, #18d4ff 0%, #177dff 54%, #246bfe 100%)",
+                        boxShadow: "0 12px 22px rgba(23,125,255,0.28)",
+                    }}
                     onClick={add} 
                     fullWidth
                 >
@@ -112,7 +149,7 @@ export default function Activities({ onSelect, onDelete, selectedId, refreshTrig
                 </Button>
             </Paper>
 
-            <Typography variant="h6" sx={{ mb: 1, color: theme.palette.text.secondary, fontWeight: 600 }}>
+            <Typography variant="h6" sx={{ mb: 1, color: "#33445a", fontWeight: 800, fontSize: 16 }}>
                 所有活动
             </Typography>
 
@@ -121,10 +158,11 @@ export default function Activities({ onSelect, onDelete, selectedId, refreshTrig
                     flex: 1,
                     overflowY: "auto",
                     minHeight: 0,
-                    "&::-webkit-scrollbar": { width: '4px' },
+                    pr: 0.5,
+                    "&::-webkit-scrollbar": { width: '6px' },
                     "&::-webkit-scrollbar-thumb": { 
-                        bgcolor: theme.palette.grey[400], 
-                        borderRadius: '2px' 
+                        bgcolor: "#cbd8e7",
+                        borderRadius: '999px'
                     },
                 }}
             >
@@ -139,9 +177,13 @@ export default function Activities({ onSelect, onDelete, selectedId, refreshTrig
                                     edge="end" 
                                     aria-label="delete"
                                     sx={{ 
-                                        color: theme.palette.error.main, 
-                                        opacity: 0.7,
-                                        '&:hover': { opacity: 1 } 
+                                        color: "#dc6670",
+                                        opacity: 0.68,
+                                        mr: 0.25,
+                                        '&:hover': {
+                                            opacity: 1,
+                                            bgcolor: "#fff0f1",
+                                        }
                                     }}
                                     // ⭐ 修改：这里调用 handleDeleteClick 而不是直接 remove
                                     onClick={() => handleDeleteClick(a.id)}
@@ -154,23 +196,30 @@ export default function Activities({ onSelect, onDelete, selectedId, refreshTrig
                                 onClick={() => onSelect(a.id)}
                                 selected={a.id === selectedId}
                                 sx={{
-                                    borderRadius: 1,
-                                    my: 0.5, 
-                                    py: 1.5, 
+                                    borderRadius: 2,
+                                    my: 0.75,
+                                    py: 1.25,
+                                    pr: 5,
+                                    color: "#33445a",
+                                    border: "1px solid transparent",
                                     '&.Mui-selected': { 
-                                        bgcolor: theme.palette.primary.light + '20', 
-                                        borderLeft: `3px solid ${theme.palette.primary.main}`, 
+                                        bgcolor: "#eaf3ff",
+                                        borderColor: "#c9e0ff",
+                                        boxShadow: "inset 3px 0 0 #177dff",
                                     },
                                     '&.Mui-selected .MuiListItemText-primary': {
                                         fontWeight: 700,
-                                        color: theme.palette.primary.main,
+                                        color: "#0f63d8",
+                                    },
+                                    '&.Mui-selected .MuiListItemText-secondary': {
+                                        color: "#5f7188",
                                     },
                                     '&:hover': {
-                                        bgcolor: theme.palette.grey[200], 
+                                        bgcolor: "#f4f8fc",
                                     },
                                 }}
                             >
-                                <PeopleIcon sx={{ color: theme.palette.text.secondary, mr: 1, opacity: 0.6 }} />
+                                <PeopleIcon sx={{ color: a.id === selectedId ? "#177dff" : "#93a3b7", mr: 1, opacity: 1 }} />
                                 <ListItemText
                                     primary={a.name}
                                     secondary={`人数: ${a.num_people}`}
@@ -178,11 +227,12 @@ export default function Activities({ onSelect, onDelete, selectedId, refreshTrig
                                     primaryTypographyProps={{ 
                                         fontWeight: 600, 
                                         fontSize: '1rem',
-                                        noWrap: true
+                                        noWrap: true,
+                                        color: "inherit",
                                     }}
                                     secondaryTypographyProps={{
                                         fontSize: '0.8rem', 
-                                        color: theme.palette.text.secondary,
+                                        color: "#8491a3",
                                     }}
                                 />
                             </ListItemButton>

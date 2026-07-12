@@ -236,25 +236,32 @@ export default function ExpenseTable({ expenses, people, refresh, activity_id, i
 
     return (
         <>
-            <Table sx={{ my: 2, minWidth: isMobile ? 500 : 650 }}>
-                <TableHead sx={{ bgcolor: theme.palette.secondary.light + '20' }}>
+            <Table sx={{ my: 2, minWidth: isMobile ? 500 : 650, borderCollapse: 'separate', borderSpacing: 0 }}>
+                <TableHead sx={{ bgcolor: '#fff6f2' }}>
                     <TableRow>
-                        <TableCell sx={{ fontWeight: 'bold' }}>💸 人员</TableCell>
-                        <TableCell sx={{ fontWeight: 'bold', width: '120px' }}>金额</TableCell>
-                        <TableCell sx={{ fontWeight: 'bold' }}>说明/备注</TableCell>
-                        <TableCell sx={{ fontWeight: 'bold', width: '110px' }}>操作</TableCell>
+                        <TableCell sx={{ fontWeight: 850, color: '#40516a', borderTopLeftRadius: 12 }}>人员</TableCell>
+                        <TableCell sx={{ fontWeight: 850, color: '#40516a', width: '120px' }}>金额</TableCell>
+                        <TableCell sx={{ fontWeight: 850, color: '#40516a' }}>说明/备注</TableCell>
+                        <TableCell sx={{ fontWeight: 850, color: '#40516a', width: '110px', borderTopRightRadius: 12 }}>操作</TableCell>
                     </TableRow>
                 </TableHead>
 
                 <TableBody>
                     {/* 历史记录 */}
                     {expenses.map((e) => (
-                        <TableRow key={e.id} sx={{ '&:nth-of-type(odd)': { bgcolor: theme.palette.action.hover } }}>
-                            <TableCell>{people.find((p) => p.id === e.person_id)?.name}</TableCell>
-                            <TableCell sx={{ color: theme.palette.error.main, fontWeight: 'bold' }}>
+                        <TableRow
+                            key={e.id}
+                            sx={{
+                                '&:nth-of-type(odd)': { bgcolor: '#fbfdff' },
+                                '&:hover': { bgcolor: '#f3f8ff' },
+                                '& td': { borderColor: '#edf2f7' },
+                            }}
+                        >
+                            <TableCell sx={{ fontWeight: 700 }}>{people.find((p) => p.id === e.person_id)?.name}</TableCell>
+                            <TableCell sx={{ color: '#e5484d', fontWeight: 850 }}>
                                 {formatAmount(e.amount)}
                             </TableCell>
-                            <TableCell sx={{ color: theme.palette.text.secondary, fontStyle: 'italic' }}>
+                            <TableCell sx={{ color: theme.palette.text.secondary }}>
                                 {e.note || '无备注'}
                             </TableCell>
                             <TableCell>
@@ -273,7 +280,7 @@ export default function ExpenseTable({ expenses, people, refresh, activity_id, i
                         <TableRow 
                             key={entry.id} 
                             sx={{ 
-                                bgcolor: theme.palette.success.light + '10',
+                                bgcolor: '#f2fbf8',
                                 borderBottom: index === newEntries.length - 1 ? 'none' : `1px dashed ${theme.palette.divider}`
                             }}
                         >
@@ -337,7 +344,7 @@ export default function ExpenseTable({ expenses, people, refresh, activity_id, i
                                         size="small"
                                         startIcon={<AddIcon />}
                                         onClick={handlePreSubmit}
-                                        sx={{ whiteSpace: 'nowrap' }}
+                                        sx={{ whiteSpace: 'nowrap', bgcolor: '#0f9f6e', '&:hover': { bgcolor: '#0b8058' } }}
                                     >
                                         结算
                                     </Button>

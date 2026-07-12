@@ -4,9 +4,8 @@ import {
     TextField, 
     Button, 
     Typography, 
-    Paper, 
+    Paper,
     InputAdornment, 
-    Avatar,
     IconButton,
     CssBaseline,
     Container
@@ -15,7 +14,6 @@ import {
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LoginIcon from '@mui/icons-material/Login';
-import AccountCircleIcon from '@mui/icons-material/AccountCircle';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
 
@@ -50,8 +48,8 @@ export default function Login({ onLogin }) {
                 display: "flex", 
                 justifyContent: "center", 
                 alignItems: "center",
-                // Fancy 背景：流体渐变
-                background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
+                backgroundColor: "#eef5fc",
+                backgroundImage: "radial-gradient(circle at 15% 18%, rgba(24,212,255,0.16), transparent 28%), radial-gradient(circle at 86% 12%, rgba(255,107,74,0.1), transparent 24%), linear-gradient(145deg, #f8fbff 0%, #eef5fc 52%, #e5effb 100%)",
                 backgroundSize: "cover",
             }}
         >
@@ -59,29 +57,39 @@ export default function Login({ onLogin }) {
             
             <Container component="main" maxWidth="xs">
                 <Paper 
-                    elevation={10} // 更深的阴影
+                    elevation={0}
                     sx={{ 
-                        p: 4, 
+                        p: 4,
                         display: 'flex', 
                         flexDirection: 'column', 
                         alignItems: 'center',
-                        borderRadius: 4, // 更大的圆角
-                        // 毛玻璃效果
-                        backgroundColor: 'rgba(255, 255, 255, 0.9)', 
-                        backdropFilter: 'blur(10px)',
-                        transition: 'transform 0.3s ease-in-out',
-                        '&:hover': {
-                            transform: 'translateY(-5px)' // 鼠标悬停轻微上浮
-                        }
+                        borderRadius: 4,
+                        backgroundColor: 'rgba(255, 255, 255, 0.97)',
+                        backdropFilter: 'blur(18px)',
+                        border: '1px solid rgba(204, 220, 238, 0.9)',
+                        boxShadow: '0 28px 70px rgba(15, 61, 138, 0.14)',
                     }}
                 >
                     {/* 顶部 Logo 区 */}
-                    <Avatar sx={{ m: 1, bgcolor: 'secondary.main', width: 56, height: 56, boxShadow: 3 }}>
-                        <LockOutlinedIcon fontSize="large" />
-                    </Avatar>
+                    <Box
+                        component="img"
+                        src="/brand/scorehub-transparent.png"
+                        alt="ScoreHub"
+                        sx={{
+                            width: 340,
+                            maxWidth: "108%",
+                            height: 108,
+                            objectFit: "contain",
+                            mb: 0.5,
+                            filter: 'drop-shadow(0 8px 16px rgba(23, 125, 255, 0.1))',
+                        }}
+                    />
                     
-                    <Typography component="h1" variant="h4" sx={{ mb: 3, fontWeight: 700, color: '#333' }}>
+                    <Typography component="h1" variant="h4" sx={{ mb: 0.5, fontWeight: 900, color: '#102033' }}>
                         欢迎回来
+                    </Typography>
+                    <Typography sx={{ mb: 3, color: '#66758a', fontWeight: 700, fontSize: 14 }}>
+                        活动算账、牌局记分、多人结算
                     </Typography>
 
                     <Box component="div" sx={{ mt: 1, width: '100%' }}>
@@ -104,7 +112,10 @@ export default function Login({ onLogin }) {
                                     </InputAdornment>
                                 ),
                             }}
-                            sx={{ mb: 2 }}
+                            sx={{
+                                mb: 2,
+                                '& .MuiOutlinedInput-root': { borderRadius: 2 },
+                            }}
                         />
 
                         <TextField
@@ -141,6 +152,9 @@ export default function Login({ onLogin }) {
                             onKeyDown={(e) => {
                                 if (e.key === 'Enter') submit();
                             }}
+                            sx={{
+                                '& .MuiOutlinedInput-root': { borderRadius: 2 },
+                            }}
                         />
 
                         {/* 错误提示优化 */}
@@ -149,14 +163,15 @@ export default function Login({ onLogin }) {
                                 color="error" 
                                 variant="body2" 
                                 sx={{ 
-                                    mt: 1, 
-                                    textAlign: 'center', 
-                                    bgcolor: '#ffebee', 
-                                    p: 1, 
-                                    borderRadius: 1 
+                                    mt: 1,
+                                    textAlign: 'center',
+                                    bgcolor: '#fff0eb',
+                                    p: 1,
+                                    borderRadius: 2,
+                                    fontWeight: 700,
                                 }}
                             >
-                                ⚠️ {err}
+                                {err}
                             </Typography>
                         )}
 
@@ -173,13 +188,12 @@ export default function Login({ onLogin }) {
                                 fontSize: '1.1rem',
                                 fontWeight: 'bold',
                                 borderRadius: 2,
-                                background: 'linear-gradient(45deg, #2196F3 30%, #21CBF3 90%)', // 按钮渐变
-                                boxShadow: '0 3px 5px 2px rgba(33, 203, 243, .3)',
+                                background: 'linear-gradient(135deg, #18d4ff 0%, #177dff 58%, #246bfe 100%)',
+                                boxShadow: '0 16px 30px rgba(23, 125, 255, .26)',
                                 transition: 'all 0.3s',
                                 '&:hover': {
-                                    background: 'linear-gradient(45deg, #2196F3 60%, #21CBF3 90%)',
-                                    transform: 'scale(1.02)',
-                                    boxShadow: '0 6px 10px 4px rgba(33, 203, 243, .3)',
+                                    background: 'linear-gradient(135deg, #20d8ff 0%, #177dff 72%, #246bfe 100%)',
+                                    boxShadow: '0 18px 34px rgba(23, 125, 255, .34)',
                                 }
                             }}
                         >
@@ -189,8 +203,8 @@ export default function Login({ onLogin }) {
                 </Paper>
                 
                 {/* 底部版权/提示信息 (可选，增加完整度) */}
-                <Typography variant="body2" color="text.secondary" align="center" sx={{ mt: 4, color: 'rgba(255,255,255,0.7)' }}>
-                    {'Copyright © 算账工具 Pro ' + new Date().getFullYear() + '.'}
+                <Typography variant="body2" color="text.secondary" align="center" sx={{ mt: 4, color: '#75849a' }}>
+                    {'Copyright © ScoreHub ' + new Date().getFullYear() + '.'}
                 </Typography>
             </Container>
         </Box>
