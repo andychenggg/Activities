@@ -18,8 +18,9 @@
 - `client/src/pages/`：Login、Activities、ActivityDetail、Admin、PublicShare
 - `client/src/components/`：PersonTable、ExpenseTable、StatsCard
 - `server/app.js`：Express 主入口，当前所有 HTTP 路由集中在这里
-- `server/db.js`：SQLite 连接、schema 初始化、用户种子导入
+- `server/db.js`：SQLite 连接、schema 版本检查、用户种子导入
 - `server/schema.sql`：数据库 DDL
+- `server/migrations/`、`server/scripts/migrate-db.js`：显式数据库迁移
 - `docs/USER.md`、`docs/DEVELOPER.md`：用户和开发者文档
 - `CLAUDE.md`：历史 Claude 交接说明；遇到项目背景不清时可参考，但 Codex 的持久项目规则以本文件为准
 
@@ -30,6 +31,7 @@
 - 新增或修改需要登录的后端路由时使用 `requireLogin`；管理员路由追加 `requireAdmin`。
 - 后端参数校验放在路由开头；批量写入优先使用 `db.transaction()`。
 - 涉及数据库结构变更时，同步更新 `server/schema.sql`。
+- 已有数据库只允许通过版本化 migration 升级；生产环境禁止启动时自动迁移。
 - 涉及已有数据库数据迁移或批量变更前，先备份数据库：
   `cp server/db-data/accounting.db server/db-data/accounting.db.bak.$(date +%Y%m%d%H%M%S)`
 - 删除表/列、修改列类型、清空数据、强制覆盖数据库等高风险操作必须先询问用户。
