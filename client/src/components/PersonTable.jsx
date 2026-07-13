@@ -63,10 +63,12 @@ export default function PersonTable({ people, refresh, activity_id }) {
     const [deleteConfigId, setDeleteConfigId] = useState(null);
 
     // --- Effect: 同步数据 ---
+    /* eslint-disable react-hooks/set-state-in-effect -- 服务端刷新后需要丢弃旧的本地编辑草稿。 */
     useEffect(() => {
         setLocalPeople(people);
         setHasUnsavedChanges(false);
     }, [people]);
+    /* eslint-enable react-hooks/set-state-in-effect */
 
     // --- 原有逻辑 ---
     const add = async () => {
@@ -158,7 +160,7 @@ export default function PersonTable({ people, refresh, activity_id }) {
             setNewConfigName("");
             loadConfigs();
             setShowSuccess(true);
-        } catch (e) {
+        } catch {
             setErrorMessage("保存配置失败");
             setErrorOpen(true);
         }
@@ -244,7 +246,7 @@ export default function PersonTable({ people, refresh, activity_id }) {
             await api.updateConfig(configId, editingConfigData.name, validPersons);
             loadConfigs();
             setShowSuccess(true);
-        } catch (e) {
+        } catch {
             setErrorMessage("更新配置失败");
             setErrorOpen(true);
         }

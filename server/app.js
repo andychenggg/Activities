@@ -4,6 +4,16 @@ const db = require('./db');
 const cookieParser = require('cookie-parser');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
+const {
+    clearSessionCookies,
+    createRequireAdmin,
+    createRequireLogin,
+    createSession,
+    getAuthenticatedSession,
+    setSessionCookie,
+} = require('./auth');
+const { insertAudit, registerUserSystemRoutes, validatePassword } = require('./user-system');
+const { buildSummary, normalizeRules, parseRules } = require('./big-two');
 
 const app = express();
 const corsOptions = {
@@ -14,51 +24,60 @@ app.use(cors(corsOptions));
 app.use(express.json());
 app.use(cookieParser());
 
+const requireLogin = createRequireLogin(db);
+const requireAdmin = createRequireAdmin();
+
 // 登录
 app.post('/login', (req, res) => {
     const { username, password } = req.body;
 
+    if (typeof username !== 'string' || typeof password !== 'string') {
+        return res.status(400).json({ error: '请输入用户名和密码' });
+    }
+
     const user = db.prepare(`
         SELECT * FROM users WHERE username = ?
-    `).get(username);
+    `).get(username.trim());
 
     if (!user || !bcrypt.compareSync(password, user.password)) {
         return res.status(401).json({ error: "用户名或密码错误" });
     }
 
-    // 简单的会话 token——这里用 user.id 最简单
-    res.cookie("session", user.id, {
-        httpOnly: true,
-        maxAge: 7 * 24 * 60 * 60 * 1000,  // 一周
-        sameSite: 'lax',  // 👈 改这里
-    });
+    const session = db.transaction(() => {
+        db.prepare(`UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?`).run(user.id);
+        db.prepare(`DELETE FROM sessions WHERE julianday(expires_at) <= julianday('now')`).run();
+        return createSession(db, user.id, req);
+    })();
+    setSessionCookie(res, session.token);
 
-    res.json({ success: true, role: user.role || 'user' });
+    res.json({
+        success: true,
+        role: user.role || 'user',
+        nickname: user.nickname || user.username,
+    });
 });
 
 app.post('/logout', (req, res) => {
-    res.clearCookie("session");
+    const session = getAuthenticatedSession(db, req);
+    if (session) db.prepare(`DELETE FROM sessions WHERE id = ?`).run(session.session_id);
+    clearSessionCookies(res);
     res.json({ success: true });
 });
 
 // 会话/角色检查
 app.get('/auth/status', (req, res) => {
-    if (!req.cookies.session) {
+    const session = getAuthenticatedSession(db, req);
+    if (!session) {
+        clearSessionCookies(res);
         return res.json({ authenticated: false, role: null });
     }
-    const user = db.prepare(`SELECT id, username, role FROM users WHERE id = ?`).get(req.cookies.session);
-    if (!user) {
-        res.clearCookie("session");
-        return res.json({ authenticated: false, role: null });
-    }
-    res.json({ authenticated: true, id: user.id, username: user.username, role: user.role });
-});
-
-// 获取当前用户信息
-app.get('/me', requireLogin, (req, res) => {
-    const user = db.prepare(`SELECT id, username, role FROM users WHERE id = ?`).get(req.userId);
-    if (!user) return res.status(404).json({ error: "用户不存在" });
-    res.json(user);
+    res.json({
+        authenticated: true,
+        id: session.user_id,
+        username: session.username,
+        nickname: session.nickname || session.username,
+        role: session.role,
+    });
 });
 
 /* ======================================================
@@ -67,10 +86,13 @@ app.get('/me', requireLogin, (req, res) => {
 
 // 重置用户密码（管理员）
 app.post('/admin/users/reset-password', requireLogin, requireAdmin, (req, res) => {
-    const { username, newPassword } = req.body;
-    if (!username || !newPassword) {
-        return res.status(400).json({ error: "缺少用户名或新密码" });
+    const { username, newPassword, newPasswordConfirm } = req.body;
+    if (!username || !newPassword || !newPasswordConfirm) {
+        return res.status(400).json({ error: '缺少用户名或两次新密码' });
     }
+    if (newPassword !== newPasswordConfirm) return res.status(400).json({ error: '两次输入的新密码不一致' });
+    const passwordError = validatePassword(newPassword);
+    if (passwordError) return res.status(400).json({ error: passwordError });
 
     const user = db.prepare(`SELECT id FROM users WHERE username = ?`).get(username);
     if (!user) {
@@ -78,23 +100,48 @@ app.post('/admin/users/reset-password', requireLogin, requireAdmin, (req, res) =
     }
 
     const hashed = bcrypt.hashSync(newPassword, 10);
-    db.prepare(`UPDATE users SET password = ? WHERE id = ?`).run(hashed, user.id);
+    db.transaction(() => {
+        db.prepare(`UPDATE users SET password = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(hashed, user.id);
+        db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(user.id);
+        insertAudit(db, {
+            actorUserId: req.userId,
+            targetUserId: user.id,
+            action: 'admin.password_reset',
+        });
+    })();
+    if (Number(user.id) === req.userId) clearSessionCookies(res);
     res.json({ success: true });
 });
 
 // 创建普通用户（管理员）
 app.post('/admin/users', requireLogin, requireAdmin, (req, res) => {
-    const { username, password } = req.body;
-    if (!username || !password) {
-        return res.status(400).json({ error: "缺少用户名或密码" });
+    const { username, password, passwordConfirm, nickname } = req.body;
+    if (!username || !password || !passwordConfirm) {
+        return res.status(400).json({ error: '缺少用户名或两次密码' });
     }
+    if (password !== passwordConfirm) return res.status(400).json({ error: '两次输入的密码不一致' });
+    const passwordError = validatePassword(password);
+    if (passwordError) return res.status(400).json({ error: passwordError });
+
+    const normalizedUsername = String(username).trim();
+    const normalizedNickname = typeof nickname === 'string' && nickname.trim() ? nickname.trim() : normalizedUsername;
+    if (!normalizedUsername) return res.status(400).json({ error: '用户名不能为空' });
+    if (Array.from(normalizedNickname).length > 30) return res.status(400).json({ error: '昵称不能超过 30 个字符' });
 
     const hashed = bcrypt.hashSync(password, 10);
     try {
-        const result = db.prepare(`
-            INSERT INTO users (username, password, role)
-            VALUES (?, ?, 'user')
-        `).run(username, hashed);
+        const result = db.transaction(() => {
+            const insertion = db.prepare(`
+                INSERT INTO users (username, password, role, nickname, created_at, updated_at)
+                VALUES (?, ?, 'user', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            `).run(normalizedUsername, hashed, normalizedNickname);
+            insertAudit(db, {
+                actorUserId: req.userId,
+                targetUserId: insertion.lastInsertRowid,
+                action: 'admin.user_created',
+            });
+            return insertion;
+        })();
         res.json({ success: true, id: result.lastInsertRowid, role: 'user' });
     } catch (err) {
         if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') {
@@ -105,25 +152,7 @@ app.post('/admin/users', requireLogin, requireAdmin, (req, res) => {
     }
 });
 
-function requireLogin(req, res, next) {
-    if (!req.cookies.session) {
-        return res.status(401).json({ error: "未登录" });
-    }
-
-    req.userId = parseInt(req.cookies.session); // 👈 保存当前用户ID
-    next();
-}
-
-function requireAdmin(req, res, next) {
-    const user = db.prepare(`SELECT id, role FROM users WHERE id = ?`).get(req.userId);
-    if (!user || user.role !== 'admin') {
-        return res.status(403).json({ error: "需要管理员权限" });
-    }
-    req.currentUser = user;
-    next();
-}
-
-
+registerUserSystemRoutes(app, { db, requireLogin, requireAdmin });
 
 /* ======================================================
    ACTIVITIES API
@@ -522,6 +551,271 @@ app.put('/expenses/:id', requireLogin, (req, res) => {
 });
 
 /* ======================================================
+   BIG TWO API
+   ====================================================== */
+
+function parsePositiveId(value) {
+    const id = Number(value);
+    return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function getOwnedBigTwoGame(gameId, userId) {
+    return db.prepare(`SELECT * FROM big_two_games WHERE id = ? AND owner_id = ?`).get(gameId, userId);
+}
+
+function getBigTwoDetail(game) {
+    const players = db.prepare(`
+        SELECT id, game_id, seat_index, name
+        FROM big_two_players
+        WHERE game_id = ?
+        ORDER BY seat_index ASC
+    `).all(game.id);
+    const rounds = db.prepare(`
+        SELECT id, game_id, round_number, created_at, updated_at
+        FROM big_two_rounds
+        WHERE game_id = ?
+        ORDER BY round_number DESC
+    `).all(game.id);
+    const results = db.prepare(`
+        SELECT r.id, r.round_id, r.player_id, r.remaining_cards, r.caught_twos
+        FROM big_two_round_results r
+        JOIN big_two_rounds round ON round.id = r.round_id
+        WHERE round.game_id = ?
+        ORDER BY r.player_id ASC
+    `).all(game.id);
+    const resultsByRound = new Map(rounds.map(round => [round.id, []]));
+    results.forEach(result => resultsByRound.get(result.round_id)?.push(result));
+    const withResults = rounds.map(round => ({ ...round, results: resultsByRound.get(round.id) || [] }));
+    const rules = parseRules(game.rules_json);
+    const computed = buildSummary(players, withResults, game.score_mode, rules);
+
+    return {
+        game: { ...game, rules },
+        players,
+        rounds: computed.rounds,
+        summary: computed.summary,
+    };
+}
+
+function validateBigTwoResults(results, players, scoreMode) {
+    if (!Array.isArray(results) || results.length !== players.length) {
+        return { error: '每把必须包含全部玩家的记录' };
+    }
+
+    const playerIds = new Set(players.map(player => Number(player.id)));
+    const seen = new Set();
+    const normalized = [];
+    for (const item of results) {
+        const playerId = Number(item?.playerId ?? item?.player_id);
+        const remainingCards = Number(item?.remainingCards ?? item?.remaining_cards);
+        const caughtTwos = Number(item?.caughtTwos ?? item?.caught_twos ?? 0);
+        if (!playerIds.has(playerId) || seen.has(playerId)) return { error: '玩家记录不匹配' };
+        if (!Number.isInteger(remainingCards) || remainingCards < 0 || remainingCards > 999) {
+            return { error: '剩余牌张数必须为 0-999 的整数' };
+        }
+        if (!Number.isInteger(caughtTwos) || caughtTwos < 0 || caughtTwos > 4) {
+            return { error: '被抓 2 数量必须为 0-4 的整数' };
+        }
+        if (caughtTwos > remainingCards) {
+            return { error: '被抓 2 数量不能超过剩余牌张数' };
+        }
+        if (scoreMode === 'manual' && caughtTwos !== 0) {
+            return { error: '手动模式不记录被抓 2' };
+        }
+        seen.add(playerId);
+        normalized.push({ playerId, remainingCards, caughtTwos });
+    }
+    return { results: normalized };
+}
+
+app.get('/big-two/games', requireLogin, (req, res) => {
+    const query = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 50) : '';
+    const games = db.prepare(`
+        SELECT
+            g.*,
+            (SELECT COUNT(*) FROM big_two_rounds r WHERE r.game_id = g.id) AS round_count,
+            GROUP_CONCAT(p.name, ' / ') AS player_names
+        FROM big_two_games g
+        LEFT JOIN big_two_players p ON p.game_id = g.id
+        WHERE g.owner_id = ? AND (? = '' OR g.name LIKE '%' || ? || '%')
+        GROUP BY g.id
+        ORDER BY g.updated_at DESC, g.id DESC
+    `).all(req.userId, query, query);
+    res.json(games.map(game => ({ ...game, rules: parseRules(game.rules_json) })));
+});
+
+app.post('/big-two/games', requireLogin, (req, res) => {
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    const playerCount = Number(req.body.playerCount);
+    const scoreMode = req.body.scoreMode;
+    const playerNames = req.body.playerNames;
+    if (!name || Array.from(name).length > 50) return res.status(400).json({ error: '牌局名称不能为空且不能超过 50 个字符' });
+    if (!Number.isInteger(playerCount) || playerCount < 2 || playerCount > 4) {
+        return res.status(400).json({ error: '玩家人数必须为 2-4 人' });
+    }
+    if (!['manual', 'rules'].includes(scoreMode)) return res.status(400).json({ error: '记分模式无效' });
+    if (!Array.isArray(playerNames) || playerNames.length !== playerCount) {
+        return res.status(400).json({ error: '请填写全部玩家名称' });
+    }
+    const names = playerNames.map(item => typeof item === 'string' ? item.trim() : '');
+    if (names.some(item => !item || Array.from(item).length > 20)) {
+        return res.status(400).json({ error: '玩家名称不能为空且不能超过 20 个字符' });
+    }
+    const rulesResult = normalizeRules(scoreMode, req.body.rules);
+    if (rulesResult.error) return res.status(400).json({ error: rulesResult.error });
+
+    const created = db.transaction(() => {
+        const game = db.prepare(`
+            INSERT INTO big_two_games (owner_id, name, player_count, score_mode, rules_json)
+            VALUES (?, ?, ?, ?, ?)
+        `).run(req.userId, name, playerCount, scoreMode, JSON.stringify(rulesResult.rules));
+        const insertPlayer = db.prepare(`INSERT INTO big_two_players (game_id, seat_index, name) VALUES (?, ?, ?)`);
+        names.forEach((playerName, index) => insertPlayer.run(game.lastInsertRowid, index, playerName));
+        return game.lastInsertRowid;
+    })();
+    res.status(201).json({ id: created });
+});
+
+app.get('/big-two/games/:gameId', requireLogin, (req, res) => {
+    const gameId = parsePositiveId(req.params.gameId);
+    if (!gameId) return res.status(400).json({ error: '牌局编号无效' });
+    const game = getOwnedBigTwoGame(gameId, req.userId);
+    if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
+    res.json(getBigTwoDetail(game));
+});
+
+app.post('/big-two/games/:gameId/rounds', requireLogin, (req, res) => {
+    const gameId = parsePositiveId(req.params.gameId);
+    if (!gameId) return res.status(400).json({ error: '牌局编号无效' });
+    const game = getOwnedBigTwoGame(gameId, req.userId);
+    if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
+    if (game.status === 'settled') return res.status(409).json({ error: '牌局已结算，请先重新开启' });
+    const players = db.prepare(`SELECT id FROM big_two_players WHERE game_id = ?`).all(gameId);
+    const validated = validateBigTwoResults(req.body.results, players, game.score_mode);
+    if (validated.error) return res.status(400).json({ error: validated.error });
+
+    const roundId = db.transaction(() => {
+        const nextNumber = db.prepare(`SELECT COALESCE(MAX(round_number), 0) + 1 AS next_number FROM big_two_rounds WHERE game_id = ?`).get(gameId).next_number;
+        const round = db.prepare(`INSERT INTO big_two_rounds (game_id, round_number) VALUES (?, ?)`).run(gameId, nextNumber);
+        const insertResult = db.prepare(`
+            INSERT INTO big_two_round_results (round_id, player_id, remaining_cards, caught_twos)
+            VALUES (?, ?, ?, ?)
+        `);
+        validated.results.forEach(item => insertResult.run(round.lastInsertRowid, item.playerId, item.remainingCards, item.caughtTwos));
+        db.prepare(`UPDATE big_two_games SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(gameId);
+        return round.lastInsertRowid;
+    })();
+    res.status(201).json({ id: roundId });
+});
+
+app.put('/big-two/games/:gameId/rounds/:roundId', requireLogin, (req, res) => {
+    const gameId = parsePositiveId(req.params.gameId);
+    const roundId = parsePositiveId(req.params.roundId);
+    if (!gameId || !roundId) return res.status(400).json({ error: '牌局或记录编号无效' });
+    const game = getOwnedBigTwoGame(gameId, req.userId);
+    if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
+    if (game.status === 'settled') return res.status(409).json({ error: '牌局已结算，请先重新开启' });
+    const round = db.prepare(`SELECT id FROM big_two_rounds WHERE id = ? AND game_id = ?`).get(roundId, gameId);
+    if (!round) return res.status(404).json({ error: '该把记录不存在' });
+    const players = db.prepare(`SELECT id FROM big_two_players WHERE game_id = ?`).all(gameId);
+    const validated = validateBigTwoResults(req.body.results, players, game.score_mode);
+    if (validated.error) return res.status(400).json({ error: validated.error });
+
+    db.transaction(() => {
+        const updateResult = db.prepare(`
+            UPDATE big_two_round_results
+            SET remaining_cards = ?, caught_twos = ?
+            WHERE round_id = ? AND player_id = ?
+        `);
+        validated.results.forEach(item => updateResult.run(item.remainingCards, item.caughtTwos, roundId, item.playerId));
+        db.prepare(`UPDATE big_two_rounds SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(roundId);
+        db.prepare(`UPDATE big_two_games SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(gameId);
+    })();
+    res.json({ success: true });
+});
+
+app.delete('/big-two/games/:gameId/rounds/:roundId', requireLogin, (req, res) => {
+    const gameId = parsePositiveId(req.params.gameId);
+    const roundId = parsePositiveId(req.params.roundId);
+    if (!gameId || !roundId) return res.status(400).json({ error: '牌局或记录编号无效' });
+    const game = getOwnedBigTwoGame(gameId, req.userId);
+    if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
+    if (game.status === 'settled') return res.status(409).json({ error: '牌局已结算，请先重新开启' });
+    const deleted = db.transaction(() => {
+        const result = db.prepare(`DELETE FROM big_two_rounds WHERE id = ? AND game_id = ?`).run(roundId, gameId);
+        if (result.changes) db.prepare(`UPDATE big_two_games SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(gameId);
+        return result.changes;
+    })();
+    if (!deleted) return res.status(404).json({ error: '该把记录不存在' });
+    res.json({ success: true });
+});
+
+app.post('/big-two/games/:gameId/settle', requireLogin, (req, res) => {
+    const gameId = parsePositiveId(req.params.gameId);
+    if (!gameId) return res.status(400).json({ error: '牌局编号无效' });
+    const game = getOwnedBigTwoGame(gameId, req.userId);
+    if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
+    db.prepare(`UPDATE big_two_games SET status = 'settled', settled_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(gameId);
+    res.json({ success: true });
+});
+
+app.post('/big-two/games/:gameId/reopen', requireLogin, (req, res) => {
+    const gameId = parsePositiveId(req.params.gameId);
+    if (!gameId) return res.status(400).json({ error: '牌局编号无效' });
+    const game = getOwnedBigTwoGame(gameId, req.userId);
+    if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
+    db.prepare(`UPDATE big_two_games SET status = 'active', settled_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(gameId);
+    res.json({ success: true });
+});
+
+app.post('/big-two/games/:gameId/players/:playerId/share', requireLogin, (req, res) => {
+    const gameId = parsePositiveId(req.params.gameId);
+    const playerId = parsePositiveId(req.params.playerId);
+    if (!gameId || !playerId) return res.status(400).json({ error: '牌局或玩家编号无效' });
+    const game = getOwnedBigTwoGame(gameId, req.userId);
+    if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
+    const player = db.prepare(`SELECT id FROM big_two_players WHERE id = ? AND game_id = ?`).get(playerId, gameId);
+    if (!player) return res.status(404).json({ error: '玩家不存在' });
+    const token = crypto.randomBytes(18).toString('hex');
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    db.transaction(() => {
+        db.prepare(`DELETE FROM big_two_summary_shares WHERE game_id = ? AND player_id = ?`).run(gameId, playerId);
+        db.prepare(`
+            INSERT INTO big_two_summary_shares (game_id, player_id, token, expires_at)
+            VALUES (?, ?, ?, ?)
+        `).run(gameId, playerId, token, expiresAt);
+    })();
+    res.status(201).json({ token, expires_at: expiresAt });
+});
+
+app.get('/public/big-two/summary/:token', (req, res) => {
+    const share = db.prepare(`
+        SELECT s.game_id, s.player_id, s.expires_at
+        FROM big_two_summary_shares s
+        WHERE s.token = ?
+    `).get(req.params.token);
+    if (!share) return res.status(404).json({ error: '战绩链接不存在' });
+    if (new Date(share.expires_at).getTime() <= Date.now()) return res.status(410).json({ error: '战绩链接已过期' });
+    const game = db.prepare(`SELECT * FROM big_two_games WHERE id = ?`).get(share.game_id);
+    if (!game) return res.status(404).json({ error: '牌局不存在' });
+    const detail = getBigTwoDetail(game);
+    const player = detail.players.find(item => Number(item.id) === Number(share.player_id));
+    const stats = detail.summary.find(item => Number(item.player_id) === Number(share.player_id));
+    if (!player || !stats) return res.status(404).json({ error: '玩家不存在' });
+    res.json({
+        game: {
+            name: game.name,
+            player_count: game.player_count,
+            status: game.status,
+            settled_at: game.settled_at,
+            round_count: detail.rounds.length,
+        },
+        player: { name: player.name, ...stats },
+        expires_at: share.expires_at,
+    });
+});
+
+/* ======================================================
    STATISTICS API
    ====================================================== */
 
@@ -592,6 +886,10 @@ app.get('/', (req, res) => res.send("Accounting API is running."));
 
 const PORT = process.env.PORT || 3001;
 
-app.listen(PORT, () => {
-    console.log(`Server running at http://localhost:${PORT}`);
-});
+if (require.main === module) {
+    app.listen(PORT, () => {
+        console.log(`Server running at http://localhost:${PORT}`);
+    });
+}
+
+module.exports = app;

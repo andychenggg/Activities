@@ -10,7 +10,13 @@ FRONTEND_HOST="${FRONTEND_HOST:-127.0.0.1}"
 FRONTEND_PORT="${FRONTEND_PORT:-5173}"
 
 echo "==> Starting development backend container..."
-docker compose -f "$REPO_ROOT/docker-compose.dev.yml" up -d
+docker compose -f "$REPO_ROOT/docker-compose.dev.yml" stop server >/dev/null 2>&1 || true
+docker run --rm \
+  -v "$REPO_ROOT/server:/app" \
+  -w /app \
+  node:20 \
+  node scripts/migrate-db.js --db /app/db-data-dev/accounting-dev.db
+docker compose -f "$REPO_ROOT/docker-compose.dev.yml" up -d --build
 
 echo "==> Backend: $BACKEND_URL"
 if command -v curl >/dev/null 2>&1; then

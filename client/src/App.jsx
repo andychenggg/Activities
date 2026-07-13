@@ -1,30 +1,45 @@
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
-    Box,
-    Paper,
-    Drawer,
-    IconButton,
     AppBar,
-    Toolbar,
-    Typography,
-    useMediaQuery,
-    Button,
+    Avatar,
+    Badge,
+    Box,
+    CircularProgress,
     CssBaseline,
+    IconButton,
+    Menu,
+    MenuItem,
     ThemeProvider,
+    Toolbar,
+    Tooltip,
+    Typography,
     createTheme,
-    alpha
 } from "@mui/material";
-
-import MenuIcon from "@mui/icons-material/Menu";
-import LogoutIcon from '@mui/icons-material/Logout'; // 引入退出图标
-import Activities from "./pages/Activities";
-import ActivityDetail from "./pages/ActivityDetail";
-import Login from "./pages/Login";
+import HomeOutlinedIcon from "@mui/icons-material/HomeOutlined";
+import LogoutIcon from "@mui/icons-material/Logout";
+import NotificationsNoneIcon from "@mui/icons-material/NotificationsNone";
+import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
+import {
+    Navigate,
+    Outlet,
+    Route,
+    Routes,
+    useLocation,
+    useNavigate,
+} from "react-router-dom";
+import AccountingActivityPage from "./pages/AccountingActivityPage";
+import AccountingHome from "./pages/AccountingHome";
 import Admin from "./pages/Admin";
+import BigTwoGame from "./pages/BigTwoGame";
+import BigTwoHome from "./pages/BigTwoHome";
+import BigTwoPublicSummary from "./pages/BigTwoPublicSummary";
+import Dashboard from "./pages/Dashboard";
+import Login from "./pages/Login";
+import Notifications from "./pages/Notifications";
 import PublicShare from "./pages/PublicShare";
+import Settings from "./pages/Settings";
 import { api } from "./api/api";
 
-// 创建一个自定义主题（可选，为了更好的默认字体和颜色）
 const theme = createTheme({
     palette: {
         mode: "light",
@@ -49,12 +64,8 @@ const theme = createTheme({
     },
     typography: {
         fontFamily: '"Inter", "PingFang SC", "Roboto", "Helvetica", "Arial", sans-serif',
-        h3: {
-            letterSpacing: 0,
-        },
-        h4: {
-            letterSpacing: 0,
-        },
+        h3: { letterSpacing: 0 },
+        h4: { letterSpacing: 0 },
     },
     shape: {
         borderRadius: 10,
@@ -71,72 +82,241 @@ const theme = createTheme({
         },
         MuiPaper: {
             styleOverrides: {
-                root: {
-                    backgroundImage: "none",
-                },
+                root: { backgroundImage: "none" },
             },
         },
         MuiTextField: {
-            defaultProps: {
-                variant: "outlined",
-            },
+            defaultProps: { variant: "outlined" },
         },
-    }
+    },
 });
 
-export default function App() {
-    const [selectedId, setSelectedId] = useState(null);
-    const [drawerOpen, setDrawerOpen] = useState(false);
-    const [loggedIn, setLoggedIn] = useState(false);
-    const [userInfo, setUserInfo] = useState(null);
-    const [view, setView] = useState("main"); // main | admin
-    // ⭐ 新增：用于控制左侧列表刷新的信号
-    const [refreshTrigger, setRefreshTrigger] = useState(0);
-    const shareToken = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("share") : null;
-    // 小于 900px 视为移动端
-    const isMobile = useMediaQuery("(max-width: 900px)");
-    const sidebarWidth = 280; // 调整为更精致的宽度
+function AuthenticatedLayout({ userInfo, unreadCount, onLogout }) {
+    const location = useLocation();
+    const navigate = useNavigate();
+    const [userMenuAnchor, setUserMenuAnchor] = useState(null);
+    const isWorkspace = location.pathname.startsWith("/accounting") || location.pathname.startsWith("/games/big-two");
+    const homePath = userInfo?.role === "admin" ? "/admin" : "/";
 
-    // 管理员强制进入 admin 视图
-    const effectiveView = userInfo?.role === 'admin' ? 'admin' : view;
-
-    const selectedIdRef = useRef(null);
-
-    const checkLogin = async () => {
-        if (shareToken) return;
-        try {
-            const { data } = await api.authStatus();
-            if (!data.authenticated) {
-                setLoggedIn(false);
-                setUserInfo(null);
-                setView("main");
-                return;
-            }
-            setLoggedIn(true);
-            setUserInfo({ id: data.id, username: data.username, role: data.role });
-            // 管理员默认进入 admin 视图，禁止访问普通工作台
-            setView(data.role === 'admin' ? 'admin' : 'main');
-        } catch {
-            setLoggedIn(false);
-            setUserInfo(null);
-            setView("main");
-        }
+    const goHome = () => {
+        navigate(homePath);
     };
 
+    return (
+        <Box sx={{ height: "100vh", display: "flex", flexDirection: "column", bgcolor: "background.default" }}>
+            <AppBar
+                position="static"
+                elevation={0}
+                sx={{
+                    color: "text.primary",
+                    background: "rgba(255, 255, 255, 0.96)",
+                    borderBottom: "1px solid #dfe7f0",
+                    boxShadow: "0 8px 24px rgba(15, 61, 138, 0.08)",
+                    backdropFilter: "blur(16px)",
+                }}
+            >
+                <Toolbar sx={{ minHeight: 72, px: { xs: 2, md: 3 }, gap: 1 }}>
+                    {isWorkspace && (
+                        <Tooltip title="返回功能中心">
+                            <IconButton onClick={goHome} sx={{ color: "#33445a" }}>
+                                <HomeOutlinedIcon />
+                            </IconButton>
+                        </Tooltip>
+                    )}
+
+                    <Box sx={{ display: "flex", alignItems: "center", flexGrow: 1, minWidth: 0 }}>
+                        <Box
+                            component="button"
+                            type="button"
+                            onClick={goHome}
+                            aria-label={userInfo?.role === "admin" ? "返回管理员控制台" : "返回功能中心"}
+                            sx={{
+                                display: "flex",
+                                alignItems: "center",
+                                border: 0,
+                                p: 0,
+                                bgcolor: "transparent",
+                                cursor: "pointer",
+                            }}
+                        >
+                            <Box
+                                component="img"
+                                src="/brand/scorehub-transparent.png"
+                                alt="ScoreHub"
+                                sx={{
+                                    width: isWorkspace ? { xs: 150, sm: 248 } : { xs: 176, sm: 248 },
+                                    height: { xs: 48, sm: 54 },
+                                    objectFit: "contain",
+                                    objectPosition: "left center",
+                                    filter: "drop-shadow(0 5px 10px rgba(23, 125, 255, 0.12))",
+                                }}
+                            />
+                        </Box>
+                        <Box
+                            sx={{
+                                ml: 2,
+                                pl: 2,
+                                borderLeft: "1px solid #dfe7f0",
+                                display: { xs: "none", md: "block" },
+                            }}
+                        >
+                            <Typography sx={{ color: "#33445a", fontSize: 14, fontWeight: 700, lineHeight: 1.2 }}>
+                                活动算账、牌局记分、多人结算
+                            </Typography>
+                            <Typography sx={{ color: "#8491a3", fontSize: 12, mt: 0.25 }}>
+                                Session scoring and settlement workspace
+                            </Typography>
+                        </Box>
+                    </Box>
+
+                    {userInfo?.role !== "admin" && (
+                        <Tooltip title="通知中心">
+                            <IconButton onClick={() => navigate("/notifications")} sx={{ color: "#33445a" }}>
+                                <Badge badgeContent={unreadCount} color="error" max={99}>
+                                    <NotificationsNoneIcon />
+                                </Badge>
+                            </IconButton>
+                        </Tooltip>
+                    )}
+
+                    <Tooltip title="用户菜单">
+                        <IconButton onClick={(event) => setUserMenuAnchor(event.currentTarget)} sx={{ p: 0.5 }}>
+                            <Avatar sx={{ width: 38, height: 38, bgcolor: "#177dff", fontWeight: 900 }}>
+                                {Array.from(userInfo?.nickname || userInfo?.username || "用")[0]}
+                            </Avatar>
+                        </IconButton>
+                    </Tooltip>
+                    <Menu anchorEl={userMenuAnchor} open={Boolean(userMenuAnchor)} onClose={() => setUserMenuAnchor(null)}>
+                        <Box sx={{ px: 2, py: 1, minWidth: 210 }}>
+                            <Typography sx={{ fontWeight: 900, color: "#102033" }}>{userInfo?.nickname || userInfo?.username}</Typography>
+                            <Typography variant="caption" color="text.secondary">@{userInfo?.username} · {userInfo?.role}</Typography>
+                        </Box>
+                        {userInfo?.role !== "admin" && (
+                            <MenuItem onClick={() => { setUserMenuAnchor(null); navigate("/settings/profile"); }}>
+                                <SettingsOutlinedIcon fontSize="small" sx={{ mr: 1.25 }} />用户设置
+                            </MenuItem>
+                        )}
+                        <MenuItem onClick={() => { setUserMenuAnchor(null); onLogout(); }}>
+                            <LogoutIcon fontSize="small" sx={{ mr: 1.25 }} />退出登录
+                        </MenuItem>
+                    </Menu>
+                </Toolbar>
+            </AppBar>
+
+            <Box sx={{ flex: 1, display: "flex", overflow: "hidden" }}>
+                <Outlet />
+            </Box>
+        </Box>
+    );
+}
+
+function LoadingScreen() {
+    return (
+        <Box sx={{ minHeight: "100vh", display: "grid", placeItems: "center", bgcolor: "#f6f8fb" }}>
+            <Box sx={{ textAlign: "center" }}>
+                <CircularProgress size={36} />
+                <Typography sx={{ mt: 2, color: "text.secondary", fontWeight: 700 }}>
+                    正在确认登录状态
+                </Typography>
+            </Box>
+        </Box>
+    );
+}
+
+export default function App() {
+    const location = useLocation();
+    const navigate = useNavigate();
+    const [authLoading, setAuthLoading] = useState(true);
+    const [loggedIn, setLoggedIn] = useState(false);
+    const [userInfo, setUserInfo] = useState(null);
+    const [unreadCount, setUnreadCount] = useState(0);
+    const shareToken = new URLSearchParams(location.search).get("share");
+    const bigTwoSummaryToken = location.pathname.match(/^\/games\/big-two\/summary\/([a-f0-9]+)$/i)?.[1];
+
     useEffect(() => {
-        checkLogin();
+        if (shareToken) return undefined;
+
+        let active = true;
+        api.authStatus()
+            .then(({ data }) => {
+                if (!active) return;
+                if (data.authenticated) {
+                    setLoggedIn(true);
+                    setUserInfo({ id: data.id, username: data.username, nickname: data.nickname || data.username, role: data.role });
+                } else {
+                    setLoggedIn(false);
+                    setUserInfo(null);
+                }
+            })
+            .catch(() => {
+                if (!active) return;
+                setLoggedIn(false);
+                setUserInfo(null);
+            })
+            .finally(() => {
+                if (active) setAuthLoading(false);
+            });
+
+        return () => {
+            active = false;
+        };
+    }, [shareToken]);
+
+    const refreshUnreadCount = useCallback(async () => {
+        try {
+            const { data } = await api.getUnreadNotificationCount();
+            setUnreadCount(data.count);
+        } catch (error) {
+            if (error?.response?.status === 401) setUnreadCount(0);
+        }
     }, []);
 
     useEffect(() => {
-        selectedIdRef.current = selectedId;
-    }, [selectedId]);
+        if (!loggedIn) return undefined;
+        refreshUnreadCount();
+        const timer = window.setInterval(refreshUnreadCount, 60_000);
+        return () => window.clearInterval(timer);
+    }, [loggedIn, refreshUnreadCount]);
 
-    // ⭐ 新增：触发刷新的函数
-    const handleActivityUpdate = () => {
-        setRefreshTrigger(prev => prev + 1);
+    useEffect(() => {
+        const handleUnauthorized = () => {
+            setLoggedIn(false);
+            setUserInfo(null);
+            setUnreadCount(0);
+            navigate("/login", { replace: true, state: { from: location } });
+        };
+        window.addEventListener("scorehub:unauthorized", handleUnauthorized);
+        return () => window.removeEventListener("scorehub:unauthorized", handleUnauthorized);
+    }, [location, navigate]);
+
+    const handleLogin = async () => {
+        const { data } = await api.authStatus();
+        const nextUser = { id: data.id, username: data.username, nickname: data.nickname || data.username, role: data.role };
+        setLoggedIn(true);
+        setUserInfo(nextUser);
+
+        const requestedLocation = location.state?.from;
+        const requestedPath = requestedLocation
+            ? `${requestedLocation.pathname}${requestedLocation.search || ""}${requestedLocation.hash || ""}`
+            : "/";
+        const target = nextUser.role === "admin"
+            ? "/admin"
+            : requestedLocation?.pathname === "/admin" ? "/" : requestedPath;
+
+        navigate(target, { replace: true });
     };
 
-    // 公共分享视图（无顶栏/菜单）
+    const handleLogout = async () => {
+        try {
+            await api.logout();
+        } finally {
+            setLoggedIn(false);
+            setUserInfo(null);
+            setUnreadCount(0);
+            navigate("/login", { replace: true });
+        }
+    };
+
     if (shareToken) {
         return (
             <ThemeProvider theme={theme}>
@@ -146,219 +326,101 @@ export default function App() {
         );
     }
 
-    if (!loggedIn) {
-        return <Login onLogin={checkLogin} />;
+    if (bigTwoSummaryToken) {
+        return (
+            <ThemeProvider theme={theme}>
+                <CssBaseline />
+                <BigTwoPublicSummary token={bigTwoSummaryToken} />
+            </ThemeProvider>
+        );
     }
 
     return (
         <ThemeProvider theme={theme}>
-            <CssBaseline /> {/* 重置 CSS，应用背景色 */}
-            
-            <Box sx={{ height: "100vh", display: "flex", flexDirection: "column", bgcolor: 'background.default' }}>
-
-                {/* 顶部导航栏 */}
-                <AppBar 
-                    position="static" 
-                    elevation={0}
-                    sx={{
-                        color: 'text.primary',
-                        background: 'rgba(255, 255, 255, 0.96)',
-                        borderBottom: '1px solid #dfe7f0',
-                        boxShadow: '0 8px 24px rgba(15, 61, 138, 0.08)',
-                        backdropFilter: 'blur(16px)',
-                    }}
-                >
-                    <Toolbar sx={{ minHeight: 72, px: { xs: 2, md: 3 }, gap: 1 }}>
-                        {/* 移动端菜单按钮 */}
-                        {isMobile && (
-                            <IconButton
-                                onClick={() => setDrawerOpen(true)}
-                                edge="start"
-                                sx={{ mr: 0.5, color: '#102033' }}
-                            >
-                                <MenuIcon />
-                            </IconButton>
-                        )}
-
-                        {/* Logo 和 标题 */}
-                        <Box sx={{ display: 'flex', alignItems: 'center', flexGrow: 1, minWidth: 0 }}>
-                            <Box
-                                component="img"
-                                src="/brand/scorehub-transparent.png"
-                                alt="ScoreHub"
-                                sx={{
-                                    width: { xs: 176, sm: 248 },
-                                    height: { xs: 48, sm: 54 },
-                                    objectFit: 'contain',
-                                    objectPosition: 'left center',
-                                    filter: 'drop-shadow(0 5px 10px rgba(23, 125, 255, 0.12))',
-                                }}
+            <CssBaseline />
+            {authLoading ? (
+                <LoadingScreen />
+            ) : !loggedIn ? (
+                <Routes>
+                    <Route path="/login" element={<Login onLogin={handleLogin} />} />
+                    <Route path="*" element={<Navigate to="/login" replace state={{ from: location }} />} />
+                </Routes>
+            ) : userInfo?.role === "admin" ? (
+                <Routes>
+                    <Route
+                        element={(
+                            <AuthenticatedLayout
+                                userInfo={userInfo}
+                                unreadCount={unreadCount}
+                                onLogout={handleLogout}
                             />
-                            <Box
-                                sx={{
-                                    ml: 2,
-                                    pl: 2,
-                                    borderLeft: '1px solid #dfe7f0',
-                                    display: { xs: 'none', md: 'block' },
-                                }}
-                            >
-                                <Typography sx={{ color: '#33445a', fontSize: 14, fontWeight: 700, lineHeight: 1.2 }}>
-                                    活动算账、牌局记分、多人结算
-                                </Typography>
-                                <Typography sx={{ color: '#8491a3', fontSize: 12, mt: 0.25 }}>
-                                    Session scoring and settlement workspace
-                                </Typography>
-                            </Box>
-                        </Box>
-
-                        {userInfo?.role === 'admin' && (
-                            <Typography sx={{ mr: 2, color: '#66758a', fontWeight: 700, display: { xs: 'none', sm: 'block' } }}>
-                                管理员模式
-                            </Typography>
                         )}
-
-                        {/* 退出按钮 - 优化为半透明按钮 */}
-                        <Button
-                            startIcon={<LogoutIcon />}
-                            sx={{ 
-                                color: '#33445a',
-                                bgcolor: alpha('#177dff', 0.06),
-                                border: '1px solid #d7e4f3',
-                                px: 2,
-                                py: 1,
-                                '&:hover': {
-                                    color: '#0f63d8',
-                                    bgcolor: alpha('#177dff', 0.1),
-                                    borderColor: '#9fc8ff',
-                                }
-                            }}
-                            onClick={async () => {
-                                await api.logout();
-                                setLoggedIn(false);
-                                setSelectedId(null);
-                                setUserInfo(null);
-                                setView("main");
-                            }}
-                        >
-                            退出登录
-                        </Button>
-                    </Toolbar>
-                </AppBar>
-
-                {/* 主区域布局 */}
-                <Box sx={{ flex: 1, display: "flex", overflow: "hidden" }}>
-
-                    {effectiveView === "admin" ? (
-                        <Admin onBack={() => setView("main")} userInfo={userInfo} />
-                    ) : (
-                        <>
-                            {/* PC 左侧侧栏 */}
-                            {!isMobile && (
-                                <Paper
-                                    elevation={0}
-                                    sx={{
-                                        width: sidebarWidth,
-                                        height: "100%",
-                                        display: "flex",
-                                        flexDirection: "column",
-                                        borderRadius: 0,
-                                        borderRight: '1px solid #dfe7f0',
-                                        backgroundColor: "#ffffff",
-                                        boxShadow: '8px 0 24px rgba(15, 61, 138, 0.05)',
-                                        overflow: "hidden",
-                                        zIndex: 1,
-                                    }}
-                                >
-                                    <Activities
-                                        selectedId={selectedId}
-                                        onSelect={(id) => setSelectedId(id)}
-                                        onDelete={(deletedId) => {
-                                            if (deletedId === selectedIdRef.current) {
-                                                setSelectedId(null);
-                                            }
-                                            handleActivityUpdate(); // 删除时也可以触发一下刷新以防万一
-                                        }}
-                                        // ⭐ 传入刷新信号
-                                        refreshTrigger={refreshTrigger}
-                                    />
-                                </Paper>
+                    >
+                        <Route path="/admin" element={<Admin userInfo={userInfo} />} />
+                        <Route path="*" element={<Navigate to="/admin" replace />} />
+                    </Route>
+                </Routes>
+            ) : (
+                <Routes>
+                    <Route path="/login" element={<Navigate to="/" replace />} />
+                    <Route
+                        element={(
+                            <AuthenticatedLayout
+                                userInfo={userInfo}
+                                unreadCount={unreadCount}
+                                onLogout={handleLogout}
+                            />
+                        )}
+                    >
+                        <Route path="/" element={<Dashboard userInfo={userInfo} />} />
+                        <Route path="/accounting" element={<AccountingHome />} />
+                        <Route path="/accounting/activities/:activityId" element={<AccountingActivityPage />} />
+                        <Route path="/settings" element={<Navigate to="/settings/profile" replace />} />
+                        <Route
+                            path="/settings/profile"
+                            element={(
+                                <Settings
+                                    section="profile"
+                                    onProfileUpdated={(nickname) => setUserInfo(current => ({ ...current, nickname }))}
+                                    onPasswordChanged={handleLogout}
+                                    onNotificationsChanged={refreshUnreadCount}
+                                />
                             )}
-
-
-                            {/* Mobile 抽屉侧栏 */}
-                            {isMobile && (
-                                <Drawer 
-                                    open={drawerOpen} 
-                                    onClose={() => setDrawerOpen(false)}
-                                    PaperProps={{
-                                        sx: {
-                                            width: sidebarWidth,
-                                            bgcolor: '#ffffff',
-                                            borderRight: '1px solid #dfe7f0',
-                                        }
-                                    }}
-                                >
-                                    <Box sx={{ height: "100vh", display: "flex", flexDirection: "column" }}>
-                                        <Activities
-                                            selectedId={selectedId}
-                                            onSelect={(id) => {
-                                                setSelectedId(id);
-                                                setDrawerOpen(false);
-                                            }}
-                                            onDelete={(deletedId) => {
-                                                if (deletedId === selectedIdRef.current) {
-                                                    setSelectedId(null);
-                                                }
-                                                handleActivityUpdate();
-                                            }}
-                                            // ⭐ 传入刷新信号
-                                            refreshTrigger={refreshTrigger}
-                                        />
-                                    </Box>
-                                </Drawer>
+                        />
+                        <Route
+                            path="/settings/friends"
+                            element={(
+                                <Settings
+                                    section="friends"
+                                    onProfileUpdated={(nickname) => setUserInfo(current => ({ ...current, nickname }))}
+                                    onPasswordChanged={handleLogout}
+                                    onNotificationsChanged={refreshUnreadCount}
+                                />
                             )}
-
-                            {/* 右侧内容区 */}
-                            <Box 
-                                sx={{ 
-                                    flex: 1, 
-                                    overflowY: "auto", 
-                                    p: isMobile ? 2 : 4,
-                                    backgroundColor: '#f6f8fb',
-                                    backgroundImage: 'radial-gradient(rgba(23,125,255,0.08) 1px, transparent 1px), linear-gradient(180deg, rgba(232,243,255,0.92), rgba(246,248,251,0.72) 280px)',
-                                    backgroundSize: '22px 22px, 100% 100%',
-                                }}
-                            >
-                                {!selectedId && (
-                                    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
-                                        <Box
-                                            component="img"
-                                            src="/brand/scorehub-transparent.png"
-                                            alt="ScoreHub"
-                                            sx={{ width: { xs: 220, sm: 320 }, maxWidth: '80%', mb: 3, opacity: 0.92 }}
-                                        />
-                                        <Typography variant="h5" sx={{ fontWeight: 800, color: 'text.primary' }}>
-                                            选择一个活动开始结算
-                                        </Typography>
-                                        <Typography sx={{ mt: 1, color: 'text.secondary', maxWidth: 420 }}>
-                                            从左侧选择已有活动，或创建一个新的多人账本。
-                                        </Typography>
-                                    </Box>
-                                )}
-
-                                {selectedId && (
-                                    <ActivityDetail 
-                                        id={selectedId} 
-                                        goBack={() => setSelectedId(null)}
-                                        // ⭐ 传入回调函数，当详情页更新名字时调用
-                                        onUpdate={handleActivityUpdate} 
-                                    />
-                                )}
-                            </Box>
-                        </>
-                    )}
-                </Box>
-            </Box>
+                        />
+                        <Route
+                            path="/settings/security"
+                            element={(
+                                <Settings
+                                    section="security"
+                                    onProfileUpdated={(nickname) => setUserInfo(current => ({ ...current, nickname }))}
+                                    onPasswordChanged={handleLogout}
+                                    onNotificationsChanged={refreshUnreadCount}
+                                />
+                            )}
+                        />
+                        <Route path="/notifications" element={<Notifications onNotificationsChanged={refreshUnreadCount} />} />
+                        <Route path="/games/big-two" element={<BigTwoHome />} />
+                        <Route path="/games/big-two/:gameId" element={<BigTwoGame />} />
+                        <Route
+                            path="/games/dou-dizhu"
+                            element={<Dashboard userInfo={userInfo} comingSoonFeature="斗地主记分" />}
+                        />
+                        <Route path="/admin" element={<Navigate to="/" replace />} />
+                        <Route path="*" element={<Navigate to="/" replace />} />
+                    </Route>
+                </Routes>
+            )}
         </ThemeProvider>
     );
 }

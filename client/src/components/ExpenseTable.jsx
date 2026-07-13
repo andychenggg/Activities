@@ -226,7 +226,7 @@ export default function ExpenseTable({ expenses, people, refresh, activity_id, i
             setEditOpen(false);
             refresh();
             setShowSuccess(true);
-        } catch (e) {
+        } catch {
             setErrorMsg("修改失败，请重试");
             setShowError(true);
         } finally {

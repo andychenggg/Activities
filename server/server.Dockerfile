@@ -10,8 +10,13 @@ RUN npm ci --only=production
 
 # 复制应用代码
 COPY app.js .
+COPY auth.js .
+COPY big-two.js .
 COPY db.js .
 COPY schema.sql .
+COPY user-system.js .
+COPY migrations ./migrations
+COPY scripts ./scripts
 
 # 创建数据目录（挂载到外部）
 RUN mkdir -p /data && chmod 777 /data

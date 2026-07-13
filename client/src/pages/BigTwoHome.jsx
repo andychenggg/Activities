@@ -1,0 +1,262 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+    Alert,
+    Box,
+    Button,
+    Chip,
+    CircularProgress,
+    Container,
+    Dialog,
+    DialogActions,
+    DialogContent,
+    DialogTitle,
+    InputAdornment,
+    MenuItem,
+    Paper,
+    Stack,
+    TextField,
+    ToggleButton,
+    ToggleButtonGroup,
+    Typography,
+    useMediaQuery,
+    useTheme,
+} from "@mui/material";
+import AddIcon from "@mui/icons-material/Add";
+import CasinoOutlinedIcon from "@mui/icons-material/CasinoOutlined";
+import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
+import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
+import LocalFireDepartmentOutlinedIcon from "@mui/icons-material/LocalFireDepartmentOutlined";
+import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
+import SearchIcon from "@mui/icons-material/Search";
+import TaskAltOutlinedIcon from "@mui/icons-material/TaskAltOutlined";
+import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
+import { useNavigate } from "react-router-dom";
+import { api } from "../api/api";
+
+const DEFAULT_RULES = {
+    twoRule: "double",
+    twoCardBonus: 1,
+    thresholds: { 8: 2, 10: 3, 13: 4 },
+};
+
+const dateText = (value) => new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric", month: "short", day: "numeric",
+}).format(new Date(value));
+
+export default function BigTwoHome() {
+    const navigate = useNavigate();
+    const theme = useTheme();
+    const mobileDialog = useMediaQuery(theme.breakpoints.down("sm"));
+    const [games, setGames] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [listError, setListError] = useState("");
+    const [createError, setCreateError] = useState("");
+    const [query, setQuery] = useState("");
+    const [createOpen, setCreateOpen] = useState(false);
+    const [creating, setCreating] = useState(false);
+    const [form, setForm] = useState({
+        name: "锄大D牌局",
+        playerCount: 4,
+        playerNames: ["玩家 1", "玩家 2", "玩家 3", "玩家 4"],
+        scoreMode: "rules",
+        rules: DEFAULT_RULES,
+    });
+
+    const loadGames = useCallback(async (search = "") => {
+        setListError("");
+        try {
+            const { data } = await api.getBigTwoGames(search.trim());
+            setGames(data);
+        } catch (requestError) {
+            const status = requestError?.response?.status;
+            setListError(status === 404
+                ? "当前开发后端尚未加载锄大D接口，请重启开发环境。"
+                : "牌局列表加载失败，请稍后重试。");
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => { loadGames(""); }, [loadGames]);
+
+    useEffect(() => {
+        const timer = window.setTimeout(() => loadGames(query), 220);
+        return () => window.clearTimeout(timer);
+    }, [query, loadGames]);
+
+    const openCreate = () => {
+        setForm({
+            name: "锄大D牌局",
+            playerCount: 4,
+            playerNames: ["玩家 1", "玩家 2", "玩家 3", "玩家 4"],
+            scoreMode: "rules",
+            rules: { ...DEFAULT_RULES, thresholds: { ...DEFAULT_RULES.thresholds } },
+        });
+        setCreateError("");
+        setCreateOpen(true);
+    };
+
+    const updatePlayerCount = (playerCount) => {
+        const names = Array.from({ length: playerCount }, (_, index) => form.playerNames[index] || `玩家 ${index + 1}`);
+        setForm(current => ({ ...current, playerCount, playerNames: names }));
+    };
+
+    const updateRule = (key, value) => setForm(current => ({
+        ...current,
+        rules: { ...current.rules, [key]: value },
+    }));
+
+    const createGame = async () => {
+        if (creating) return;
+        setCreating(true);
+        setCreateError("");
+        try {
+            const { data } = await api.createBigTwoGame(form);
+            navigate(`/games/big-two/${data.id}`);
+        } catch (requestError) {
+            const status = requestError?.response?.status;
+            setCreateError(requestError?.response?.data?.error || (status === 404
+                ? "当前开发后端尚未加载锄大D接口，请重启开发环境。"
+                : "创建牌局失败，请检查输入后重试。"));
+        } finally {
+            setCreating(false);
+        }
+    };
+
+    const gameStats = useMemo(() => ({
+        total: games.length,
+        active: games.filter(game => game.status === "active").length,
+        settled: games.filter(game => game.status === "settled").length,
+        rounds: games.reduce((total, game) => total + Number(game.round_count || 0), 0),
+    }), [games]);
+
+    return (
+        <Box sx={{ flex: 1, overflowY: "auto", bgcolor: "#f6f8fb", py: { xs: 3, md: 5 } }}>
+            <Container maxWidth="lg">
+                <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ xs: "stretch", sm: "flex-end" }} spacing={2} sx={{ mb: 3 }}>
+                    <Box>
+                        <Typography sx={{ color: "#e04f36", fontSize: 13, fontWeight: 800, mb: 0.75 }}>BIG TWO</Typography>
+                        <Typography component="h1" variant="h4" sx={{ fontWeight: 900, color: "#102033" }}>锄大D记分</Typography>
+                        <Typography sx={{ mt: 1, color: "#66758a" }}>逐把记录剩余手牌，自动累计个人罚分和牌局战绩。</Typography>
+                    </Box>
+                    <Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={openCreate} sx={{ py: 1.15 }}>
+                        创建新局
+                    </Button>
+                </Stack>
+
+                <Paper elevation={0} sx={{ border: "1px solid #dfe7f0", borderTop: "3px solid #e04f36", borderRadius: "8px", mb: 2.5, overflow: "hidden" }}>
+                    <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", bgcolor: "#fff" }}>
+                        {[
+                            ["全部牌局", gameStats.total, <CasinoOutlinedIcon key="all" />, "#b33d2a"],
+                            ["进行中", gameStats.active, <LocalFireDepartmentOutlinedIcon key="active" />, "#e04f36"],
+                            ["已结算", gameStats.settled, <TaskAltOutlinedIcon key="settled" />, "#197444"],
+                            ["累计把数", gameStats.rounds, <GroupsOutlinedIcon key="rounds" />, "#177dff"],
+                        ].map(([label, value, icon, color], index) => <Box key={label} sx={{ minWidth: 0, px: { xs: 0.65, sm: 2 }, py: 1.35, textAlign: "center", borderRight: index < 3 ? "1px solid #edf1f5" : 0 }}>
+                            <Box sx={{ color, height: 21, "& svg": { fontSize: { xs: 18, sm: 21 } } }}>{icon}</Box>
+                            <Typography sx={{ mt: 0.15, fontWeight: 900, fontSize: { xs: 17, sm: 20 }, lineHeight: 1.1 }}>{value}</Typography>
+                            <Typography noWrap sx={{ mt: 0.25, color: "#8491a3", fontSize: { xs: 9, sm: 11 } }}>{label}</Typography>
+                        </Box>)}
+                    </Box>
+                    <Box sx={{ px: { xs: 1.25, sm: 2 }, py: 1.35, bgcolor: "#f8fafc", borderTop: "1px solid #edf1f5" }}>
+                        <TextField
+                            fullWidth
+                            size="small"
+                            value={query}
+                            onChange={(event) => setQuery(event.target.value)}
+                            placeholder="搜索牌局名称"
+                            slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
+                        />
+                    </Box>
+                </Paper>
+
+                {loading ? (
+                    <Box sx={{ py: 10, display: "grid", placeItems: "center" }}><CircularProgress /></Box>
+                ) : listError ? (
+                    <Paper elevation={0} sx={{ border: "1px solid #f0b7b2", borderRadius: "8px", px: 3, py: 6, textAlign: "center", bgcolor: "#fff7f6" }}>
+                        <Alert severity="error" sx={{ maxWidth: 560, mx: "auto", mb: 2, textAlign: "left" }}>{listError}</Alert>
+                        <Button variant="outlined" color="secondary" onClick={() => loadGames(query)}>重新加载</Button>
+                    </Paper>
+                ) : games.length === 0 ? (
+                    <Paper elevation={0} sx={{ border: "1px dashed #c8d4e2", borderRadius: "8px", px: 3, py: 8, textAlign: "center" }}>
+                        <CasinoOutlinedIcon sx={{ fontSize: 40, color: "#e04f36" }} />
+                        <Typography sx={{ mt: 1.5, fontWeight: 900 }}>还没有牌局记录</Typography>
+                        <Typography sx={{ mt: 0.75, color: "text.secondary" }}>创建一局，开始记录每把牌的剩余张数。</Typography>
+                    </Paper>
+                ) : (
+                    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>
+                        {games.map(game => (
+                            <Paper
+                                key={game.id}
+                                component="button"
+                                type="button"
+                                onClick={() => navigate(`/games/big-two/${game.id}`)}
+                                elevation={0}
+                                sx={{ p: 2.1, borderRadius: "8px", border: "1px solid #dfe7f0", borderLeft: `4px solid ${game.status === "settled" ? "#2e8b47" : "#e04f36"}`, textAlign: "left", cursor: "pointer", font: "inherit", color: "inherit", bgcolor: "#fff", "&:hover": { borderColor: "#e04f36", boxShadow: "0 10px 24px rgba(224,79,54,0.12)" } }}
+                            >
+                                <Stack direction="row" justifyContent="space-between" spacing={1} alignItems="flex-start">
+                                    <Stack direction="row" spacing={1.1} sx={{ minWidth: 0 }}><Box sx={{ width: 38, height: 38, flex: "0 0 auto", display: "grid", placeItems: "center", borderRadius: "7px", bgcolor: game.status === "settled" ? "#e9f8ef" : "#fff0ec", color: game.status === "settled" ? "#197444" : "#b33d2a" }}><CasinoOutlinedIcon fontSize="small" /></Box><Box sx={{ minWidth: 0 }}><Typography sx={{ fontWeight: 900, fontSize: 18 }} noWrap>{game.name}</Typography><Typography sx={{ mt: 0.25, color: "#66758a", fontSize: 12 }}>{dateText(game.updated_at)} 更新</Typography></Box></Stack>
+                                    <Chip size="small" label={game.status === "settled" ? "已结算" : "进行中"} color={game.status === "settled" ? "success" : "secondary"} />
+                                </Stack>
+                                <Stack direction="row" spacing={1} sx={{ mt: 1.7, color: "#66758a" }}>
+                                    <Chip size="small" icon={<GroupsOutlinedIcon />} label={`${game.player_count} 人`} sx={{ height: 24, bgcolor: "#f3f6fa" }} />
+                                    <Chip size="small" label={`${game.round_count} 把`} sx={{ height: 24, bgcolor: "#f3f6fa" }} />
+                                    <Chip size="small" label={game.score_mode === "rules" ? "规则记分" : "手动张数"} sx={{ height: 24, bgcolor: "#f3f6fa" }} />
+                                </Stack>
+                                <Stack direction="row" spacing={-0.5} sx={{ mt: 1.45 }}>
+                                    {(game.player_names || "").split(" / ").map((name, index) => <Box key={`${name}-${index}`} title={name} sx={{ width: 27, height: 27, display: "grid", placeItems: "center", borderRadius: "50%", bgcolor: ["#177dff", "#e04f36", "#0d9488", "#c77600"][index % 4], color: "#fff", border: "2px solid #fff", fontSize: 11, fontWeight: 900 }}>{Array.from(name)[0]}</Box>)}
+                                    <Typography sx={{ ml: 1.25, alignSelf: "center", color: "#33445a", fontSize: 13 }} noWrap>{game.player_names}</Typography>
+                                </Stack>
+                            </Paper>
+                        ))}
+                    </Box>
+                )}
+            </Container>
+
+            <Dialog open={createOpen} onClose={() => !creating && setCreateOpen(false)} fullWidth fullScreen={mobileDialog} maxWidth="sm" PaperProps={{ sx: { borderRadius: { xs: 0, sm: "8px" }, overflow: "hidden" } }}>
+                <DialogTitle sx={{ p: 0 }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, px: { xs: 2, sm: 3 }, py: 2.25, bgcolor: "#fff0ec", borderBottom: "1px solid #f7d6ce" }}>
+                        <Box sx={{ width: 44, height: 44, borderRadius: "8px", display: "grid", placeItems: "center", bgcolor: "#e04f36", color: "#fff", flex: "0 0 auto" }}><CasinoOutlinedIcon /></Box>
+                        <Box><Typography sx={{ fontWeight: 900, fontSize: 20, color: "#102033" }}>创建锄大D牌局</Typography><Typography sx={{ mt: 0.2, color: "#855348", fontSize: 12 }}>设置玩家与本局计分规则</Typography></Box>
+                    </Box>
+                </DialogTitle>
+                <DialogContent sx={{ px: { xs: 2, sm: 3 }, py: 2.5, bgcolor: "#f8fafc" }}>
+                    <Stack spacing={2.5}>
+                        {createError && <Alert severity="error">{createError}</Alert>}
+                        <Box>
+                            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.25 }}><EditNoteOutlinedIcon sx={{ color: "#e04f36" }} /><Typography sx={{ fontWeight: 900 }}>牌局信息</Typography></Stack>
+                            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 1fr) 140px" }, gap: 1.25 }}>
+                                <TextField label="牌局名称" size="small" value={form.name} onChange={(event) => setForm(current => ({ ...current, name: event.target.value }))} inputProps={{ maxLength: 50 }} autoFocus />
+                                <TextField select label="玩家人数" size="small" value={form.playerCount} onChange={(event) => updatePlayerCount(Number(event.target.value))}>{[2, 3, 4].map(value => <MenuItem key={value} value={value}>{value} 人</MenuItem>)}</TextField>
+                            </Box>
+                        </Box>
+                        <Box>
+                            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.25 }}><PersonOutlineIcon sx={{ color: "#177dff" }} /><Typography sx={{ fontWeight: 900 }}>玩家名称</Typography></Stack>
+                            <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 1.1 }}>
+                                {form.playerNames.map((name, index) => <TextField key={index} label={`玩家 ${index + 1}`} size="small" value={name} onChange={(event) => setForm(current => ({ ...current, playerNames: current.playerNames.map((item, position) => position === index ? event.target.value : item) }))} inputProps={{ maxLength: 20 }} />)}
+                            </Box>
+                        </Box>
+                        <Box>
+                            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.25 }}><TuneOutlinedIcon sx={{ color: "#0d9488" }} /><Typography sx={{ fontWeight: 900 }}>记分规则</Typography></Stack>
+                            <ToggleButtonGroup exclusive fullWidth size="small" value={form.scoreMode} onChange={(_, value) => value && setForm(current => ({ ...current, scoreMode: value }))} sx={{ mb: form.scoreMode === "rules" ? 1.5 : 0 }}>
+                                <ToggleButton value="manual"><EditNoteOutlinedIcon fontSize="small" sx={{ mr: 0.75 }} />手动张数</ToggleButton>
+                                <ToggleButton value="rules"><TuneOutlinedIcon fontSize="small" sx={{ mr: 0.75 }} />使用规则</ToggleButton>
+                            </ToggleButtonGroup>
+                            {form.scoreMode === "rules" && <Box sx={{ display: "grid", gap: 1.25 }}>
+                                <TextField select size="small" label="被抓 2 规则" value={form.rules.twoRule} onChange={(event) => updateRule("twoRule", event.target.value)}><MenuItem value="double">每张 2 翻倍</MenuItem><MenuItem value="add_multiplier">每张 2 加一倍</MenuItem><MenuItem value="add_cards">每张 2 加指定张数</MenuItem></TextField>
+                                {form.rules.twoRule === "add_cards" && <TextField size="small" label="每张 2 追加张数" type="number" value={form.rules.twoCardBonus} onChange={(event) => updateRule("twoCardBonus", event.target.value)} inputProps={{ min: 1, max: 999 }} />}
+                                <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 1 }}>
+                                    {[8, 10, 13].map(threshold => <TextField key={threshold} size="small" label={`${threshold} 张`} type="number" value={form.rules.thresholds[threshold]} onChange={(event) => setForm(current => ({ ...current, rules: { ...current.rules, thresholds: { ...current.rules.thresholds, [threshold]: event.target.value } } }))} inputProps={{ min: 1, max: 99 }} helperText="倍" />)}
+                                </Box>
+                                <Box sx={{ px: 1.5, py: 1.15, borderLeft: "3px solid #e04f36", bgcolor: "#fff", color: "#66758a", fontSize: 12 }}>命中多个剩牌档位时只取最高档；每张被抓的 2 都会累计生效。</Box>
+                            </Box>}
+                        </Box>
+                    </Stack>
+                </DialogContent>
+                <DialogActions sx={{ px: { xs: 2, sm: 3 }, py: 1.75, borderTop: "1px solid #dfe7f0", bgcolor: "#fff" }}>
+                    <Button onClick={() => setCreateOpen(false)} disabled={creating}>取消</Button>
+                    <Button variant="contained" color="secondary" onClick={createGame} disabled={creating}>{creating ? "正在创建" : "创建并开始记分"}</Button>
+                </DialogActions>
+            </Dialog>
+        </Box>
+    );
+}

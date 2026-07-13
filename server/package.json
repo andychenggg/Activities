@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "main": "app.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test test/*.test.js",
+    "db:status": "node scripts/migrate-db.js --status",
+    "db:migrate": "node scripts/migrate-db.js"
   },
   "keywords": [],
   "author": "",

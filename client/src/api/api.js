@@ -4,6 +4,17 @@ const API_BASE = import.meta.env.VITE_API_BASE || "/api";
 
 axios.defaults.withCredentials = true;
 
+axios.interceptors.response.use(
+    response => response,
+    error => {
+        const requestUrl = error?.config?.url || "";
+        if (error?.response?.status === 401 && !requestUrl.endsWith("/login")) {
+            window.dispatchEvent(new Event("scorehub:unauthorized"));
+        }
+        return Promise.reject(error);
+    }
+);
+
 export const api = {
     // --- 原有活动接口 ---
     login: (username, password) => axios.post(`${API_BASE}/login`, { username, password }, { withCredentials: true }),
@@ -41,10 +52,66 @@ export const api = {
     // --- 管理员接口 ---
     authStatus: () => axios.get(`${API_BASE}/auth/status`, { withCredentials: true }),
     getProfile: () => axios.get(`${API_BASE}/me`),
-    adminCreateUser: (username, password) => axios.post(`${API_BASE}/admin/users`, { username, password }),
-    adminResetPassword: (username, newPassword) => axios.post(`${API_BASE}/admin/users/reset-password`, { username, newPassword }),
+    updateProfile: (nickname) => axios.patch(`${API_BASE}/me/profile`, { nickname }),
+    updatePrivacy: (allowFriendRequests) => axios.patch(`${API_BASE}/me/privacy`, { allowFriendRequests }),
+    changePassword: (currentPassword, newPassword, newPasswordConfirm) => axios.post(`${API_BASE}/me/password`, {
+        currentPassword,
+        newPassword,
+        newPasswordConfirm,
+    }),
+    getSessions: () => axios.get(`${API_BASE}/me/sessions`),
+    revokeSession: (id) => axios.delete(`${API_BASE}/me/sessions/${id}`),
+    revokeOtherSessions: () => axios.delete(`${API_BASE}/me/sessions/others`),
+
+    // --- 好友与拉黑 ---
+    lookupUser: (username) => axios.get(`${API_BASE}/users/lookup`, { params: { username } }),
+    getFriends: () => axios.get(`${API_BASE}/friends`),
+    getFriendRequests: () => axios.get(`${API_BASE}/friend-requests`),
+    sendFriendRequest: (username) => axios.post(`${API_BASE}/friend-requests`, { username }),
+    acceptFriendRequest: (id) => axios.post(`${API_BASE}/friend-requests/${id}/accept`),
+    rejectFriendRequest: (id) => axios.post(`${API_BASE}/friend-requests/${id}/reject`),
+    cancelFriendRequest: (id) => axios.delete(`${API_BASE}/friend-requests/${id}`),
+    removeFriend: (userId) => axios.delete(`${API_BASE}/friends/${userId}`),
+    getBlocks: () => axios.get(`${API_BASE}/blocks`),
+    blockUser: (username) => axios.post(`${API_BASE}/blocks`, { username }),
+    unblockUser: (userId) => axios.delete(`${API_BASE}/blocks/${userId}`),
+
+    // --- 站内通知 ---
+    getNotifications: (params = {}) => axios.get(`${API_BASE}/notifications`, { params }),
+    getUnreadNotificationCount: () => axios.get(`${API_BASE}/notifications/unread-count`),
+    markNotificationRead: (id) => axios.patch(`${API_BASE}/notifications/${id}/read`),
+    markAllNotificationsRead: () => axios.post(`${API_BASE}/notifications/read-all`),
+
+    // --- 管理员 ---
+    adminCreateUser: (username, password, passwordConfirm, nickname) => axios.post(`${API_BASE}/admin/users`, {
+        username,
+        password,
+        passwordConfirm,
+        nickname,
+    }),
+    adminResetPassword: (username, newPassword, newPasswordConfirm) => axios.post(`${API_BASE}/admin/users/reset-password`, {
+        username,
+        newPassword,
+        newPasswordConfirm,
+    }),
+    adminGetStats: () => axios.get(`${API_BASE}/admin/stats`),
+    adminGetUsers: (params = {}) => axios.get(`${API_BASE}/admin/users`, { params }),
+    adminGetUser: (id) => axios.get(`${API_BASE}/admin/users/${id}`),
+    adminGetAuditLogs: (limit = 30) => axios.get(`${API_BASE}/admin/audit-logs`, { params: { limit } }),
 
     // --- 活动分享 ---
     createShareLink: (activityId, validDays) => axios.post(`${API_BASE}/activities/${activityId}/share`, { validDays }),
     getSharedActivity: (token) => axios.get(`${API_BASE}/public/activities/${token}`),
+
+    // --- 锄大D记分 ---
+    getBigTwoGames: (q = "") => axios.get(`${API_BASE}/big-two/games`, { params: q ? { q } : {} }),
+    createBigTwoGame: (data) => axios.post(`${API_BASE}/big-two/games`, data),
+    getBigTwoGame: (gameId) => axios.get(`${API_BASE}/big-two/games/${gameId}`),
+    addBigTwoRound: (gameId, results) => axios.post(`${API_BASE}/big-two/games/${gameId}/rounds`, { results }),
+    updateBigTwoRound: (gameId, roundId, results) => axios.put(`${API_BASE}/big-two/games/${gameId}/rounds/${roundId}`, { results }),
+    deleteBigTwoRound: (gameId, roundId) => axios.delete(`${API_BASE}/big-two/games/${gameId}/rounds/${roundId}`),
+    settleBigTwoGame: (gameId) => axios.post(`${API_BASE}/big-two/games/${gameId}/settle`),
+    reopenBigTwoGame: (gameId) => axios.post(`${API_BASE}/big-two/games/${gameId}/reopen`),
+    createBigTwoSummaryShare: (gameId, playerId) => axios.post(`${API_BASE}/big-two/games/${gameId}/players/${playerId}/share`),
+    getPublicBigTwoSummary: (token) => axios.get(`${API_BASE}/public/big-two/summary/${token}`),
 };

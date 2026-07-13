@@ -1,0 +1,202 @@
+import {
+    Box,
+    Button,
+    Chip,
+    Container,
+    Dialog,
+    DialogActions,
+    DialogContent,
+    DialogTitle,
+    Paper,
+    Stack,
+    Typography,
+} from "@mui/material";
+import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+import CasinoOutlinedIcon from "@mui/icons-material/CasinoOutlined";
+import ConstructionOutlinedIcon from "@mui/icons-material/ConstructionOutlined";
+import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
+import StyleOutlinedIcon from "@mui/icons-material/StyleOutlined";
+import { useNavigate } from "react-router-dom";
+
+const FEATURES = [
+    {
+        id: "accounting",
+        name: "活动算账",
+        description: "记录多人支出、按权重分摊，并生成清晰的平账方案。",
+        path: "/accounting",
+        status: "available",
+        accent: "#177dff",
+        tint: "#eaf3ff",
+        icon: ReceiptLongOutlinedIcon,
+    },
+    {
+        id: "big-two",
+        name: "锄大D记分",
+        description: "面向四人牌局的逐局记录、剩牌计分与总分排名。",
+        path: "/games/big-two",
+        status: "available",
+        accent: "#e04f36",
+        tint: "#fff0ec",
+        icon: StyleOutlinedIcon,
+    },
+    {
+        id: "dou-dizhu",
+        name: "斗地主记分",
+        description: "记录地主与农民阵营、倍数变化和多轮牌局结果。",
+        path: "/games/dou-dizhu",
+        status: "development",
+        accent: "#0d9488",
+        tint: "#e7f8f5",
+        icon: CasinoOutlinedIcon,
+    },
+];
+
+export default function Dashboard({ userInfo, comingSoonFeature }) {
+    const navigate = useNavigate();
+
+    const closeComingSoon = () => {
+        navigate("/", { replace: true });
+    };
+
+    return (
+        <Box
+            sx={{
+                flex: 1,
+                overflowY: "auto",
+                bgcolor: "#f6f8fb",
+                backgroundImage: "linear-gradient(180deg, rgba(232,243,255,0.84), rgba(246,248,251,0.35) 320px)",
+                py: { xs: 3, md: 5 },
+            }}
+        >
+            <Container maxWidth="lg">
+                <Box sx={{ mb: { xs: 3, md: 4 } }}>
+                    <Typography sx={{ color: "#177dff", fontSize: 13, fontWeight: 800, mb: 0.75 }}>
+                        SCOREHUB WORKSPACE
+                    </Typography>
+                    <Typography component="h1" variant="h4" sx={{ color: "#102033", fontWeight: 900 }}>
+                        功能中心
+                    </Typography>
+                    <Typography sx={{ mt: 1, color: "#66758a", maxWidth: 640 }}>
+                        {userInfo?.username ? `${userInfo.nickname || userInfo.username}，欢迎回来。` : "欢迎回来。"}
+                        选择一个工具，开始新的活动或牌局记录。
+                    </Typography>
+                </Box>
+
+                <Box
+                    sx={{
+                        display: "grid",
+                        gridTemplateColumns: {
+                            xs: "minmax(0, 1fr)",
+                            sm: "repeat(2, minmax(0, 1fr))",
+                            lg: "repeat(3, minmax(0, 1fr))",
+                        },
+                        gap: 2.5,
+                    }}
+                >
+                    {FEATURES.map((feature) => {
+                        const FeatureIcon = feature.icon;
+                        const available = feature.status === "available";
+
+                        return (
+                            <Paper
+                                key={feature.id}
+                                component="button"
+                                type="button"
+                                onClick={() => navigate(feature.path)}
+                                elevation={0}
+                                sx={{
+                                    minHeight: 250,
+                                    p: 3,
+                                    borderRadius: "8px",
+                                    border: "1px solid #dfe7f0",
+                                    bgcolor: "#ffffff",
+                                    color: "inherit",
+                                    textAlign: "left",
+                                    cursor: "pointer",
+                                    font: "inherit",
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    transition: "border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease",
+                                    "&:hover": {
+                                        borderColor: feature.accent,
+                                        boxShadow: "0 18px 38px rgba(15,61,138,0.12)",
+                                        transform: "translateY(-2px)",
+                                    },
+                                    "&:focus-visible": {
+                                        outline: `3px solid ${feature.tint}`,
+                                        outlineOffset: 2,
+                                    },
+                                }}
+                            >
+                                <Stack direction="row" alignItems="flex-start" justifyContent="space-between" spacing={2}>
+                                    <Box
+                                        sx={{
+                                            width: 52,
+                                            height: 52,
+                                            display: "grid",
+                                            placeItems: "center",
+                                            borderRadius: "8px",
+                                            bgcolor: feature.tint,
+                                            color: feature.accent,
+                                        }}
+                                    >
+                                        <FeatureIcon sx={{ fontSize: 28 }} />
+                                    </Box>
+                                    <Chip
+                                        size="small"
+                                        label={available ? "可用" : "开发中"}
+                                        icon={available ? undefined : <ConstructionOutlinedIcon />}
+                                        sx={{
+                                            height: 28,
+                                            bgcolor: available ? "#e9f8ef" : "#f3f5f8",
+                                            color: available ? "#197444" : "#66758a",
+                                            fontWeight: 800,
+                                            "& .MuiChip-icon": { color: "inherit" },
+                                        }}
+                                    />
+                                </Stack>
+
+                                <Typography component="h2" sx={{ mt: 3, fontSize: 22, fontWeight: 900, color: "#102033" }}>
+                                    {feature.name}
+                                </Typography>
+                                <Typography sx={{ mt: 1, color: "#66758a", lineHeight: 1.7 }}>
+                                    {feature.description}
+                                </Typography>
+
+                                <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: "auto", pt: 3, color: feature.accent }}>
+                                    <Typography sx={{ fontWeight: 800, fontSize: 14 }}>
+                                        {available ? "进入工具" : "查看进度"}
+                                    </Typography>
+                                    <ArrowForwardIcon fontSize="small" />
+                                </Stack>
+                            </Paper>
+                        );
+                    })}
+                </Box>
+            </Container>
+
+            <Dialog
+                open={Boolean(comingSoonFeature)}
+                onClose={closeComingSoon}
+                fullWidth
+                maxWidth="xs"
+                PaperProps={{ sx: { borderRadius: "8px", p: 1 } }}
+            >
+                <DialogTitle sx={{ display: "flex", alignItems: "center", gap: 1.25, fontWeight: 900 }}>
+                    <ConstructionOutlinedIcon color="primary" />
+                    {comingSoonFeature}
+                </DialogTitle>
+                <DialogContent>
+                    <Typography color="text.secondary">
+                        该功能仍在开发中。入口和路由已经准备好，后续会在这里接入正式的记分工作区。
+                    </Typography>
+                </DialogContent>
+                <DialogActions>
+                    <Button variant="contained" onClick={closeComingSoon}>
+                        返回功能中心
+                    </Button>
+                </DialogActions>
+            </Dialog>
+        </Box>
+    );
+}

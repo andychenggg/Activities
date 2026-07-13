@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/api";
 import {
     Container,
@@ -33,6 +33,7 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
     const [shareInfo, setShareInfo] = useState(null);
     const [shareLoading, setShareLoading] = useState(false);
     const [shareError, setShareError] = useState("");
+    const [loadError, setLoadError] = useState("");
 
     // ⭐ 新增：控制标题编辑状态
     const [isEditing, setIsEditing] = useState(false);
@@ -41,19 +42,27 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
     // 检测是否手机端
     const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
 
-    const load = async () => {
-        const res = await api.getActivityDetail(id);
-        setDetail(res.data);
-        // 加载数据时，同步设置编辑名为当前名
-        setEditName(res.data.activity.name);
+    const load = useCallback(async () => {
+        setLoadError("");
+        try {
+            const res = await api.getActivityDetail(id);
+            setDetail(res.data);
+            // 加载数据时，同步设置编辑名为当前名
+            setEditName(res.data.activity.name);
 
-        const st = await api.getStats(id);
-        setStats(st.data);
-    };
+            const st = await api.getStats(id);
+            setStats(st.data);
+        } catch (error) {
+            console.error("活动加载失败", error);
+            setDetail(null);
+            setStats(null);
+            setLoadError("活动不存在、已被删除，或当前账号无权访问。");
+        }
+    }, [id]);
 
     useEffect(() => {
         load();
-    }, [id]);
+    }, [load]);
 
     // ⭐ 新增：处理保存名字
     const handleSaveName = async () => {
@@ -63,7 +72,7 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
             setIsEditing(false);
             load();
             
-            // ⭐ 核心修改：通知父组件刷新左侧列表
+            // 如由列表页嵌入，可通知父组件刷新活动数据
             if (onUpdate) {
                 onUpdate();
             }
@@ -114,7 +123,25 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
         }
     };
 
-    if (!detail) return <div>Loading...</div>;
+    if (loadError) {
+        return (
+            <Container maxWidth="sm" sx={{ mt: { xs: 3, md: 8 } }}>
+                <Paper elevation={0} sx={{ p: 4, border: "1px solid", borderColor: "divider", textAlign: "center" }}>
+                    <Typography variant="h6" sx={{ fontWeight: 900, color: "text.primary" }}>
+                        无法打开此活动
+                    </Typography>
+                    <Typography sx={{ mt: 1, color: "text.secondary" }}>
+                        {loadError}
+                    </Typography>
+                    <Button variant="contained" startIcon={<ArrowBackIcon />} onClick={goBack} sx={{ mt: 3 }}>
+                        返回活动列表
+                    </Button>
+                </Paper>
+            </Container>
+        );
+    }
+
+    if (!detail) return <Box sx={{ py: 8, textAlign: "center", color: "text.secondary" }}>正在加载活动...</Box>;
 
     return (
         <Container

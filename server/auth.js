@@ -1,0 +1,110 @@
+const crypto = require('crypto');
+
+const SESSION_COOKIE = 'scorehub_session';
+const LEGACY_SESSION_COOKIE = 'session';
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function hashToken(token) {
+    return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function createSession(db, userId, req) {
+    const token = crypto.randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+    const result = db.prepare(`
+        INSERT INTO sessions (user_id, token_hash, user_agent, expires_at)
+        VALUES (?, ?, ?, ?)
+    `).run(userId, hashToken(token), req.get('user-agent') || null, expiresAt);
+
+    return { id: result.lastInsertRowid, token, expiresAt };
+}
+
+function setSessionCookie(res, token) {
+    res.cookie(SESSION_COOKIE, token, {
+        httpOnly: true,
+        maxAge: SESSION_TTL_MS,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+    });
+    res.clearCookie(LEGACY_SESSION_COOKIE, { path: '/' });
+}
+
+function clearSessionCookies(res) {
+    res.clearCookie(SESSION_COOKIE, { path: '/' });
+    res.clearCookie(LEGACY_SESSION_COOKIE, { path: '/' });
+}
+
+function getAuthenticatedSession(db, req) {
+    const token = req.cookies[SESSION_COOKIE];
+    if (!token || typeof token !== 'string') return null;
+
+    const session = db.prepare(`
+        SELECT
+            s.id AS session_id,
+            s.user_id,
+            s.expires_at,
+            s.last_seen_at,
+            u.username,
+            u.nickname,
+            u.role,
+            u.allow_friend_requests
+        FROM sessions s
+        JOIN users u ON u.id = s.user_id
+        WHERE s.token_hash = ?
+    `).get(hashToken(token));
+
+    if (!session) return null;
+    if (new Date(session.expires_at).getTime() <= Date.now()) {
+        db.prepare(`DELETE FROM sessions WHERE id = ?`).run(session.session_id);
+        return null;
+    }
+
+    const lastSeen = new Date(session.last_seen_at).getTime();
+    if (!Number.isFinite(lastSeen) || Date.now() - lastSeen > 5 * 60 * 1000) {
+        db.prepare(`UPDATE sessions SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ?`).run(session.session_id);
+    }
+
+    return session;
+}
+
+function createRequireLogin(db) {
+    return (req, res, next) => {
+        const session = getAuthenticatedSession(db, req);
+        if (!session) {
+            clearSessionCookies(res);
+            return res.status(401).json({ error: '未登录或会话已过期' });
+        }
+
+        req.userId = Number(session.user_id);
+        req.sessionId = Number(session.session_id);
+        req.currentUser = {
+            id: Number(session.user_id),
+            username: session.username,
+            nickname: session.nickname || session.username,
+            role: session.role,
+            allow_friend_requests: Boolean(session.allow_friend_requests),
+        };
+        next();
+    };
+}
+
+function createRequireAdmin() {
+    return (req, res, next) => {
+        if (!req.currentUser || req.currentUser.role !== 'admin') {
+            return res.status(403).json({ error: '需要管理员权限' });
+        }
+        next();
+    };
+}
+
+module.exports = {
+    SESSION_COOKIE,
+    clearSessionCookies,
+    createRequireAdmin,
+    createRequireLogin,
+    createSession,
+    getAuthenticatedSession,
+    hashToken,
+    setSessionCookie,
+};

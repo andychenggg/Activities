@@ -1,0 +1,525 @@
+const bcrypt = require('bcryptjs');
+const { clearSessionCookies } = require('./auth');
+
+function validatePassword(password) {
+    if (typeof password !== 'string' || Array.from(password).length < 8) {
+        return '密码至少需要 8 个字符';
+    }
+    if (Buffer.byteLength(password, 'utf8') > 72) {
+        return '密码不能超过 72 个 UTF-8 字节';
+    }
+    return null;
+}
+
+function normalizeNickname(value) {
+    if (typeof value !== 'string') return null;
+    const nickname = value.trim();
+    const length = Array.from(nickname).length;
+    if (length < 1 || length > 30) return null;
+    return nickname;
+}
+
+function pairFor(firstId, secondId) {
+    const first = Number(firstId);
+    const second = Number(secondId);
+    return first < second ? [first, second] : [second, first];
+}
+
+function insertNotification(db, { recipientId, actorId = null, type, entityType = null, entityId = null, data = null }) {
+    db.prepare(`
+        INSERT INTO notifications (recipient_id, actor_id, type, entity_type, entity_id, data)
+        VALUES (?, ?, ?, ?, ?, ?)
+    `).run(recipientId, actorId, type, entityType, entityId, data ? JSON.stringify(data) : null);
+}
+
+function insertAudit(db, { actorUserId = null, targetUserId = null, action, metadata = null }) {
+    db.prepare(`
+        INSERT INTO audit_logs (actor_user_id, target_user_id, action, metadata)
+        VALUES (?, ?, ?, ?)
+    `).run(actorUserId, targetUserId, action, metadata ? JSON.stringify(metadata) : null);
+}
+
+function safeJson(value) {
+    if (!value) return null;
+    try {
+        return JSON.parse(value);
+    } catch {
+        return null;
+    }
+}
+
+function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin }) {
+    app.get('/me', requireLogin, (req, res) => {
+        const user = db.prepare(`
+            SELECT id, username, COALESCE(nickname, username) AS nickname, role,
+                   allow_friend_requests, created_at, updated_at, last_login_at
+            FROM users WHERE id = ?
+        `).get(req.userId);
+        if (!user) return res.status(404).json({ error: '用户不存在' });
+        res.json({ ...user, allow_friend_requests: Boolean(user.allow_friend_requests) });
+    });
+
+    app.patch('/me/profile', requireLogin, (req, res) => {
+        const nickname = normalizeNickname(req.body.nickname);
+        if (!nickname) return res.status(400).json({ error: '昵称长度需为 1-30 个字符' });
+
+        db.prepare(`UPDATE users SET nickname = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+            .run(nickname, req.userId);
+        res.json({ success: true, nickname });
+    });
+
+    app.patch('/me/privacy', requireLogin, (req, res) => {
+        if (typeof req.body.allowFriendRequests !== 'boolean') {
+            return res.status(400).json({ error: 'allowFriendRequests 必须是布尔值' });
+        }
+        db.prepare(`UPDATE users SET allow_friend_requests = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+            .run(req.body.allowFriendRequests ? 1 : 0, req.userId);
+        res.json({ success: true, allow_friend_requests: req.body.allowFriendRequests });
+    });
+
+    app.post('/me/password', requireLogin, (req, res) => {
+        const { currentPassword, newPassword, newPasswordConfirm } = req.body;
+        if (!currentPassword || !newPassword || !newPasswordConfirm) {
+            return res.status(400).json({ error: '请完整填写当前密码和两次新密码' });
+        }
+        if (newPassword !== newPasswordConfirm) {
+            return res.status(400).json({ error: '两次输入的新密码不一致' });
+        }
+        const passwordError = validatePassword(newPassword);
+        if (passwordError) return res.status(400).json({ error: passwordError });
+
+        const user = db.prepare(`SELECT password FROM users WHERE id = ?`).get(req.userId);
+        if (!user || !bcrypt.compareSync(currentPassword, user.password)) {
+            return res.status(400).json({ error: '当前密码错误' });
+        }
+
+        const hashed = bcrypt.hashSync(newPassword, 10);
+        db.transaction(() => {
+            db.prepare(`UPDATE users SET password = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+                .run(hashed, req.userId);
+            insertAudit(db, {
+                actorUserId: req.userId,
+                targetUserId: req.userId,
+                action: 'user.password_changed',
+            });
+            insertNotification(db, {
+                recipientId: req.userId,
+                actorId: req.userId,
+                type: 'security_password_changed',
+            });
+            db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(req.userId);
+        })();
+
+        clearSessionCookies(res);
+        res.json({ success: true, reauthRequired: true });
+    });
+
+    app.get('/me/sessions', requireLogin, (req, res) => {
+        const sessions = db.prepare(`
+            SELECT id, user_agent, created_at, last_seen_at, expires_at
+            FROM sessions
+            WHERE user_id = ? AND julianday(expires_at) > julianday('now')
+            ORDER BY last_seen_at DESC
+        `).all(req.userId).map(session => ({
+            ...session,
+            is_current: Number(session.id) === req.sessionId,
+        }));
+        res.json(sessions);
+    });
+
+    app.delete('/me/sessions/others', requireLogin, (req, res) => {
+        const result = db.prepare(`DELETE FROM sessions WHERE user_id = ? AND id <> ?`)
+            .run(req.userId, req.sessionId);
+        res.json({ success: true, revoked: result.changes });
+    });
+
+    app.delete('/me/sessions/:id', requireLogin, (req, res) => {
+        const sessionId = Number(req.params.id);
+        if (!Number.isInteger(sessionId)) return res.status(400).json({ error: '无效会话 ID' });
+
+        const result = db.prepare(`DELETE FROM sessions WHERE id = ? AND user_id = ?`)
+            .run(sessionId, req.userId);
+        if (result.changes === 0) return res.status(404).json({ error: '会话不存在' });
+
+        const revokedCurrent = sessionId === req.sessionId;
+        if (revokedCurrent) clearSessionCookies(res);
+        res.json({ success: true, revokedCurrent });
+    });
+
+    app.get('/users/lookup', requireLogin, (req, res) => {
+        const username = typeof req.query.username === 'string' ? req.query.username.trim() : '';
+        if (!username) return res.status(400).json({ error: '请输入用户名' });
+
+        const user = db.prepare(`
+            SELECT id, username, COALESCE(nickname, username) AS nickname, allow_friend_requests
+            FROM users WHERE username = ? AND id <> ?
+        `).get(username, req.userId);
+        if (!user) return res.status(404).json({ error: '未找到用户' });
+
+        const blocked = db.prepare(`
+            SELECT 1 FROM user_blocks
+            WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)
+        `).get(req.userId, user.id, user.id, req.userId);
+        if (blocked) return res.status(404).json({ error: '未找到用户' });
+
+        const [lowId, highId] = pairFor(req.userId, user.id);
+        const friendship = db.prepare(`SELECT 1 FROM friendships WHERE user_low_id = ? AND user_high_id = ?`)
+            .get(lowId, highId);
+        const request = db.prepare(`
+            SELECT sender_id, receiver_id FROM friend_requests
+            WHERE status = 'pending'
+              AND ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))
+        `).get(req.userId, user.id, user.id, req.userId);
+
+        let relationship = 'none';
+        if (friendship) relationship = 'friends';
+        else if (request?.sender_id === req.userId) relationship = 'outgoing_pending';
+        else if (request) relationship = 'incoming_pending';
+
+        res.json({
+            id: user.id,
+            username: user.username,
+            nickname: user.nickname,
+            allow_friend_requests: Boolean(user.allow_friend_requests),
+            relationship,
+        });
+    });
+
+    app.get('/friends', requireLogin, (req, res) => {
+        const friends = db.prepare(`
+            SELECT
+                u.id,
+                u.username,
+                COALESCE(u.nickname, u.username) AS nickname,
+                f.created_at AS friends_since
+            FROM friendships f
+            JOIN users u ON u.id = CASE WHEN f.user_low_id = ? THEN f.user_high_id ELSE f.user_low_id END
+            WHERE f.user_low_id = ? OR f.user_high_id = ?
+            ORDER BY LOWER(COALESCE(u.nickname, u.username)), u.username
+        `).all(req.userId, req.userId, req.userId);
+        res.json(friends);
+    });
+
+    app.get('/friend-requests', requireLogin, (req, res) => {
+        const incoming = db.prepare(`
+            SELECT r.id, r.created_at, u.id AS user_id, u.username,
+                   COALESCE(u.nickname, u.username) AS nickname
+            FROM friend_requests r
+            JOIN users u ON u.id = r.sender_id
+            WHERE r.receiver_id = ? AND r.status = 'pending'
+            ORDER BY r.created_at DESC
+        `).all(req.userId);
+        const outgoing = db.prepare(`
+            SELECT r.id, r.created_at, u.id AS user_id, u.username,
+                   COALESCE(u.nickname, u.username) AS nickname
+            FROM friend_requests r
+            JOIN users u ON u.id = r.receiver_id
+            WHERE r.sender_id = ? AND r.status = 'pending'
+            ORDER BY r.created_at DESC
+        `).all(req.userId);
+        res.json({ incoming, outgoing });
+    });
+
+    app.post('/friend-requests', requireLogin, (req, res) => {
+        const username = typeof req.body.username === 'string' ? req.body.username.trim() : '';
+        if (!username) return res.status(400).json({ error: '请输入用户名' });
+
+        const target = db.prepare(`
+            SELECT id, username, COALESCE(nickname, username) AS nickname, allow_friend_requests
+            FROM users WHERE username = ?
+        `).get(username);
+        if (!target) return res.status(404).json({ error: '未找到用户' });
+        if (target.id === req.userId) return res.status(400).json({ error: '不能添加自己为好友' });
+        if (!target.allow_friend_requests) return res.status(403).json({ error: '对方当前不接受好友申请' });
+
+        const blocked = db.prepare(`
+            SELECT 1 FROM user_blocks
+            WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)
+        `).get(req.userId, target.id, target.id, req.userId);
+        if (blocked) return res.status(403).json({ error: '当前无法向该用户发送好友申请' });
+
+        const [lowId, highId] = pairFor(req.userId, target.id);
+        if (db.prepare(`SELECT 1 FROM friendships WHERE user_low_id = ? AND user_high_id = ?`).get(lowId, highId)) {
+            return res.status(409).json({ error: '你们已经是好友', code: 'already_friends' });
+        }
+
+        const pending = db.prepare(`
+            SELECT id, sender_id FROM friend_requests
+            WHERE status = 'pending'
+              AND ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))
+        `).get(req.userId, target.id, target.id, req.userId);
+        if (pending) {
+            const code = pending.sender_id === req.userId ? 'outgoing_pending' : 'incoming_pending';
+            return res.status(409).json({
+                error: code === 'outgoing_pending' ? '好友申请已发送' : '对方已有一条待你处理的申请',
+                code,
+                requestId: pending.id,
+            });
+        }
+
+        const requestId = db.transaction(() => {
+            const result = db.prepare(`
+                INSERT INTO friend_requests (sender_id, receiver_id) VALUES (?, ?)
+            `).run(req.userId, target.id);
+            insertNotification(db, {
+                recipientId: target.id,
+                actorId: req.userId,
+                type: 'friend_request',
+                entityType: 'friend_request',
+                entityId: result.lastInsertRowid,
+            });
+            return result.lastInsertRowid;
+        })();
+
+        res.status(201).json({ success: true, id: requestId });
+    });
+
+    app.post('/friend-requests/:id/accept', requireLogin, (req, res) => {
+        const request = db.prepare(`
+            SELECT * FROM friend_requests WHERE id = ? AND receiver_id = ? AND status = 'pending'
+        `).get(req.params.id, req.userId);
+        if (!request) return res.status(404).json({ error: '待处理申请不存在' });
+
+        const [lowId, highId] = pairFor(request.sender_id, request.receiver_id);
+        db.transaction(() => {
+            db.prepare(`INSERT OR IGNORE INTO friendships (user_low_id, user_high_id) VALUES (?, ?)`)
+                .run(lowId, highId);
+            db.prepare(`UPDATE friend_requests SET status = 'accepted', responded_at = CURRENT_TIMESTAMP WHERE id = ?`)
+                .run(request.id);
+            insertNotification(db, {
+                recipientId: request.sender_id,
+                actorId: req.userId,
+                type: 'friend_accepted',
+                entityType: 'user',
+                entityId: req.userId,
+            });
+        })();
+        res.json({ success: true });
+    });
+
+    app.post('/friend-requests/:id/reject', requireLogin, (req, res) => {
+        const request = db.prepare(`
+            SELECT * FROM friend_requests WHERE id = ? AND receiver_id = ? AND status = 'pending'
+        `).get(req.params.id, req.userId);
+        if (!request) return res.status(404).json({ error: '待处理申请不存在' });
+
+        db.transaction(() => {
+            db.prepare(`UPDATE friend_requests SET status = 'rejected', responded_at = CURRENT_TIMESTAMP WHERE id = ?`)
+                .run(request.id);
+            insertNotification(db, {
+                recipientId: request.sender_id,
+                actorId: req.userId,
+                type: 'friend_rejected',
+                entityType: 'user',
+                entityId: req.userId,
+            });
+        })();
+        res.json({ success: true });
+    });
+
+    app.delete('/friend-requests/:id', requireLogin, (req, res) => {
+        const result = db.prepare(`
+            UPDATE friend_requests
+            SET status = 'cancelled', responded_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND sender_id = ? AND status = 'pending'
+        `).run(req.params.id, req.userId);
+        if (result.changes === 0) return res.status(404).json({ error: '待撤回申请不存在' });
+        res.json({ success: true });
+    });
+
+    app.delete('/friends/:userId', requireLogin, (req, res) => {
+        const targetId = Number(req.params.userId);
+        if (!Number.isInteger(targetId) || targetId === req.userId) {
+            return res.status(400).json({ error: '无效用户 ID' });
+        }
+        const [lowId, highId] = pairFor(req.userId, targetId);
+        const result = db.transaction(() => {
+            const deletion = db.prepare(`DELETE FROM friendships WHERE user_low_id = ? AND user_high_id = ?`)
+                .run(lowId, highId);
+            if (deletion.changes > 0) {
+                insertNotification(db, {
+                    recipientId: targetId,
+                    actorId: req.userId,
+                    type: 'friend_removed',
+                    entityType: 'user',
+                    entityId: req.userId,
+                });
+            }
+            return deletion;
+        })();
+        if (result.changes === 0) return res.status(404).json({ error: '好友关系不存在' });
+        res.json({ success: true });
+    });
+
+    app.get('/blocks', requireLogin, (req, res) => {
+        const blocked = db.prepare(`
+            SELECT u.id, u.username, COALESCE(u.nickname, u.username) AS nickname, b.created_at
+            FROM user_blocks b JOIN users u ON u.id = b.blocked_id
+            WHERE b.blocker_id = ? ORDER BY b.created_at DESC
+        `).all(req.userId);
+        res.json(blocked);
+    });
+
+    app.post('/blocks', requireLogin, (req, res) => {
+        const username = typeof req.body.username === 'string' ? req.body.username.trim() : '';
+        const target = db.prepare(`SELECT id FROM users WHERE username = ?`).get(username);
+        if (!target) return res.status(404).json({ error: '未找到用户' });
+        if (target.id === req.userId) return res.status(400).json({ error: '不能拉黑自己' });
+
+        db.transaction(() => {
+            db.prepare(`INSERT OR IGNORE INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)`)
+                .run(req.userId, target.id);
+            const [lowId, highId] = pairFor(req.userId, target.id);
+            db.prepare(`DELETE FROM friendships WHERE user_low_id = ? AND user_high_id = ?`).run(lowId, highId);
+            db.prepare(`
+                UPDATE friend_requests SET status = 'cancelled', responded_at = CURRENT_TIMESTAMP
+                WHERE status = 'pending'
+                  AND ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))
+            `).run(req.userId, target.id, target.id, req.userId);
+        })();
+        res.status(201).json({ success: true });
+    });
+
+    app.delete('/blocks/:userId', requireLogin, (req, res) => {
+        const result = db.prepare(`DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?`)
+            .run(req.userId, req.params.userId);
+        if (result.changes === 0) return res.status(404).json({ error: '拉黑记录不存在' });
+        res.json({ success: true });
+    });
+
+    app.get('/notifications', requireLogin, (req, res) => {
+        const limit = Math.min(Math.max(Number(req.query.limit) || 30, 1), 100);
+        const cursor = Number(req.query.cursor);
+        const unreadOnly = req.query.unreadOnly === 'true';
+        const conditions = ['n.recipient_id = ?'];
+        const params = [req.userId];
+        if (Number.isInteger(cursor) && cursor > 0) {
+            conditions.push('n.id < ?');
+            params.push(cursor);
+        }
+        if (unreadOnly) conditions.push('n.read_at IS NULL');
+        params.push(limit);
+
+        const notifications = db.prepare(`
+            SELECT n.id, n.type, n.entity_type, n.entity_id, n.data, n.read_at, n.created_at,
+                   u.id AS actor_id, u.username AS actor_username,
+                   COALESCE(u.nickname, u.username) AS actor_nickname
+            FROM notifications n
+            LEFT JOIN users u ON u.id = n.actor_id
+            WHERE ${conditions.join(' AND ')}
+            ORDER BY n.id DESC LIMIT ?
+        `).all(...params).map(item => ({ ...item, data: safeJson(item.data) }));
+        res.json({
+            items: notifications,
+            nextCursor: notifications.length === limit ? notifications[notifications.length - 1].id : null,
+        });
+    });
+
+    app.get('/notifications/unread-count', requireLogin, (req, res) => {
+        const row = db.prepare(`SELECT COUNT(*) AS count FROM notifications WHERE recipient_id = ? AND read_at IS NULL`)
+            .get(req.userId);
+        res.json({ count: row.count });
+    });
+
+    app.patch('/notifications/:id/read', requireLogin, (req, res) => {
+        const result = db.prepare(`
+            UPDATE notifications SET read_at = COALESCE(read_at, CURRENT_TIMESTAMP)
+            WHERE id = ? AND recipient_id = ?
+        `).run(req.params.id, req.userId);
+        if (result.changes === 0) return res.status(404).json({ error: '通知不存在' });
+        res.json({ success: true });
+    });
+
+    app.post('/notifications/read-all', requireLogin, (req, res) => {
+        const result = db.prepare(`
+            UPDATE notifications SET read_at = CURRENT_TIMESTAMP
+            WHERE recipient_id = ? AND read_at IS NULL
+        `).run(req.userId);
+        res.json({ success: true, updated: result.changes });
+    });
+
+    app.get('/admin/stats', requireLogin, requireAdmin, (req, res) => {
+        const scalar = sql => db.prepare(sql).get().count;
+        res.json({
+            users: scalar(`SELECT COUNT(*) AS count FROM users`),
+            normalUsers: scalar(`SELECT COUNT(*) AS count FROM users WHERE role = 'user'`),
+            admins: scalar(`SELECT COUNT(*) AS count FROM users WHERE role = 'admin'`),
+            newUsers7d: scalar(`SELECT COUNT(*) AS count FROM users WHERE datetime(created_at) >= datetime('now', '-7 day')`),
+            activeUsers7d: scalar(`SELECT COUNT(*) AS count FROM users WHERE datetime(last_login_at) >= datetime('now', '-7 day')`),
+            activeUsers30d: scalar(`SELECT COUNT(*) AS count FROM users WHERE datetime(last_login_at) >= datetime('now', '-30 day')`),
+            activities: scalar(`SELECT COUNT(*) AS count FROM activities`),
+            expenses: scalar(`SELECT COUNT(*) AS count FROM expenses`),
+            friendships: scalar(`SELECT COUNT(*) AS count FROM friendships`),
+            pendingFriendRequests: scalar(`SELECT COUNT(*) AS count FROM friend_requests WHERE status = 'pending'`),
+        });
+    });
+
+    app.get('/admin/users', requireLogin, requireAdmin, (req, res) => {
+        const page = Math.max(Number(req.query.page) || 1, 1);
+        const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
+        const query = typeof req.query.query === 'string' ? req.query.query.trim() : '';
+        const role = ['user', 'admin'].includes(req.query.role) ? req.query.role : null;
+        const conditions = [];
+        const params = [];
+        if (query) {
+            conditions.push(`(u.username LIKE ? OR COALESCE(u.nickname, u.username) LIKE ?)`);
+            params.push(`%${query}%`, `%${query}%`);
+        }
+        if (role) {
+            conditions.push(`u.role = ?`);
+            params.push(role);
+        }
+        const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+        const total = db.prepare(`SELECT COUNT(*) AS count FROM users u ${where}`).get(...params).count;
+        const rows = db.prepare(`
+            SELECT u.id, u.username, COALESCE(u.nickname, u.username) AS nickname, u.role,
+                   u.allow_friend_requests, u.created_at, u.updated_at, u.last_login_at,
+                   (SELECT COUNT(*) FROM activities a WHERE a.owner_id = u.id) AS activity_count,
+                   (SELECT COUNT(*) FROM expenses e JOIN activities a ON a.id = e.activity_id WHERE a.owner_id = u.id) AS expense_count,
+                   (SELECT COUNT(*) FROM configs c WHERE c.owner_id = u.id) AS config_count,
+                   (SELECT COUNT(*) FROM friendships f WHERE f.user_low_id = u.id OR f.user_high_id = u.id) AS friend_count,
+                   (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND julianday(s.expires_at) > julianday('now')) AS session_count
+            FROM users u ${where}
+            ORDER BY u.id ASC LIMIT ? OFFSET ?
+        `).all(...params, limit, (page - 1) * limit);
+        res.json({ items: rows, page, limit, total, totalPages: Math.max(Math.ceil(total / limit), 1) });
+    });
+
+    app.get('/admin/users/:id', requireLogin, requireAdmin, (req, res) => {
+        const user = db.prepare(`
+            SELECT u.id, u.username, COALESCE(u.nickname, u.username) AS nickname, u.role,
+                   u.allow_friend_requests, u.created_at, u.updated_at, u.last_login_at,
+                   (SELECT COUNT(*) FROM activities a WHERE a.owner_id = u.id) AS activity_count,
+                   (SELECT COUNT(*) FROM expenses e JOIN activities a ON a.id = e.activity_id WHERE a.owner_id = u.id) AS expense_count,
+                   (SELECT COUNT(*) FROM configs c WHERE c.owner_id = u.id) AS config_count,
+                   (SELECT COUNT(*) FROM share_links sl JOIN activities a ON a.id = sl.activity_id WHERE a.owner_id = u.id) AS share_count,
+                   (SELECT COUNT(*) FROM friendships f WHERE f.user_low_id = u.id OR f.user_high_id = u.id) AS friend_count,
+                   (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND julianday(s.expires_at) > julianday('now')) AS session_count
+            FROM users u WHERE u.id = ?
+        `).get(req.params.id);
+        if (!user) return res.status(404).json({ error: '用户不存在' });
+        res.json(user);
+    });
+
+    app.get('/admin/audit-logs', requireLogin, requireAdmin, (req, res) => {
+        const limit = Math.min(Math.max(Number(req.query.limit) || 30, 1), 100);
+        const logs = db.prepare(`
+            SELECT l.id, l.action, l.metadata, l.created_at,
+                   actor.username AS actor_username,
+                   COALESCE(actor.nickname, actor.username) AS actor_nickname,
+                   target.username AS target_username,
+                   COALESCE(target.nickname, target.username) AS target_nickname
+            FROM audit_logs l
+            LEFT JOIN users actor ON actor.id = l.actor_user_id
+            LEFT JOIN users target ON target.id = l.target_user_id
+            ORDER BY l.id DESC LIMIT ?
+        `).all(limit).map(log => ({ ...log, metadata: safeJson(log.metadata) }));
+        res.json(logs);
+    });
+}
+
+module.exports = {
+    insertAudit,
+    registerUserSystemRoutes,
+    validatePassword,
+};

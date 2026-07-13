@@ -2,16 +2,29 @@ const Database = require('better-sqlite3');
 const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
+const {
+    LATEST_SCHEMA_VERSION,
+    getCurrentVersion,
+    initializeFreshDatabase,
+    tableExists,
+} = require('./migrations');
 
 const dbPath = process.env.DB_PATH || path.join(__dirname, 'db', 'database.sqlite');
-
-// 初始化数据库
 const db = new Database(dbPath);
+db.pragma('foreign_keys = ON');
 
-// 读取 schema.sql 并执行
-const schemaPath = path.join(__dirname, 'schema.sql');
-const schema = fs.readFileSync(schemaPath, 'utf8');
-db.exec(schema);
+if (!tableExists(db, 'users')) {
+    db.transaction(() => initializeFreshDatabase(db))();
+} else {
+    const currentVersion = getCurrentVersion(db);
+    if (currentVersion < LATEST_SCHEMA_VERSION) {
+        db.close();
+        throw new Error(
+            `数据库版本 ${currentVersion} 落后于应用要求的 ${LATEST_SCHEMA_VERSION}。` +
+            `请先执行 node server/scripts/migrate-db.js --db ${dbPath}`
+        );
+    }
+}
 
 function ensureUser({ username, password, role }) {
     const existing = db.prepare(`SELECT id FROM users WHERE username = ?`).get(username);
@@ -19,13 +32,12 @@ function ensureUser({ username, password, role }) {
 
     const hashed = bcrypt.hashSync(password, 10);
     db.prepare(`
-        INSERT INTO users (username, password, role)
-        VALUES (?, ?, ?)
-    `).run(username, hashed, role);
-    console.log(`Initialized default user ${username}/${password} (${role})`);
+        INSERT INTO users (username, password, role, nickname, created_at, updated_at)
+        VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    `).run(username, hashed, role, username);
+    console.log(`Initialized default user ${username} (${role})`);
 }
 
-// 初始化默认用户（从外部 JSON 文件导入）
 const seedPath = process.env.USERS_SEED_PATH || path.join(__dirname, 'users.seed.json');
 if (fs.existsSync(seedPath)) {
     try {
@@ -36,18 +48,17 @@ if (fs.existsSync(seedPath)) {
                 ensureUser({
                     username: item.username,
                     password: item.password,
-                    role: item.role || 'user'
+                    role: item.role || 'user',
                 });
             });
         } else {
             console.warn(`用户种子文件不是数组: ${seedPath}`);
         }
-    } catch (err) {
-        console.error(`读取用户种子文件失败: ${seedPath}`, err);
+    } catch (error) {
+        console.error(`读取用户种子文件失败: ${seedPath}`, error);
     }
 } else {
     console.log(`未找到用户种子文件，跳过初始化: ${seedPath}`);
 }
-
 
 module.exports = db;

@@ -33,7 +33,7 @@ export default function Login({ onLogin }) {
         try {
             const response = await api.login(username, password);
             console.log("登录成功", response.data);
-            onLogin();
+            await onLogin();
         } catch (error) {
             console.error("登录失败", error);
             setErr("用户名或密码错误");
