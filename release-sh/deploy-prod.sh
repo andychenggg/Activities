@@ -249,14 +249,18 @@ build_backend_image() {
 stage_frontend_release() {
     NEW_FRONTEND_TARGET="$FRONTEND_RELEASES/$RELEASE_ID/dist"
     log "暂存前端 release: $NEW_FRONTEND_TARGET"
-    mkdir -p "$NEW_FRONTEND_TARGET"
+    install -d -m 0755 "$NEW_FRONTEND_TARGET"
     cp -a "$CLIENT_DIR/dist/." "$NEW_FRONTEND_TARGET/"
+    find "$NEW_FRONTEND_TARGET" -type d -exec chmod 0755 {} +
+    find "$NEW_FRONTEND_TARGET" -type f -exec chmod 0644 {} +
     write_manifest_value NEW_FRONTEND_TARGET "$NEW_FRONTEND_TARGET"
 }
 
 ensure_nginx_release_layout() {
     local initialize_current=0
-    mkdir -p "$WEB_ROOT" "$FRONTEND_RELEASES"
+    install -d -m 0755 "$WEB_ROOT" "$FRONTEND_RELEASES"
+    chmod 0755 "$WEB_ROOT" "$FRONTEND_RELEASES"
+    find "$FRONTEND_RELEASES" -mindepth 1 -maxdepth 1 -type d -exec chmod 0755 {} +
 
     if [[ -e "$FRONTEND_CURRENT" && ! -L "$FRONTEND_CURRENT" ]]; then
         fail "前端 current 已存在但不是符号链接: $FRONTEND_CURRENT"
@@ -469,52 +473,64 @@ rollback_failed_release() {
     set +e
     log "发布失败，开始自动回滚: $reason"
 
+    rollback_step_failed() {
+        rollback_incomplete=1
+        log "自动回滚步骤失败: $1"
+    }
+
     if (( BACKEND_STOPPED == 1 || BACKEND_CHANGED == 1 || DB_MIGRATION_STARTED == 1 )); then
         maintenance_required=1
         if touch "$MAINTENANCE_FLAG"; then
             MAINTENANCE_ACTIVE=1
         else
-            rollback_incomplete=1
+            rollback_step_failed "无法创建维护标记"
         fi
     fi
 
     if (( FRONTEND_CHANGED == 1 )) && [[ -n "$PREVIOUS_FRONTEND_TARGET" ]]; then
         local rollback_link="$WEB_ROOT/.rollback.$RELEASE_ID"
-        ln -s "$PREVIOUS_FRONTEND_TARGET" "$rollback_link" || rollback_incomplete=1
-        mv -Tf "$rollback_link" "$FRONTEND_CURRENT" || rollback_incomplete=1
+        ln -s "$PREVIOUS_FRONTEND_TARGET" "$rollback_link" \
+            || rollback_step_failed "无法创建旧前端临时链接"
+        mv -Tf "$rollback_link" "$FRONTEND_CURRENT" \
+            || rollback_step_failed "无法恢复旧前端链接"
     fi
 
     if (( DB_MIGRATION_STARTED == 1 )) && [[ -f "$DB_BACKUP" ]]; then
         if compose stop server >/dev/null 2>&1; then
-            cp --reflink=auto "$PROD_DB" "$PROD_DB.failed.$RELEASE_ID" || rollback_incomplete=1
-            cp --reflink=auto "$DB_BACKUP" "$PROD_DB" || rollback_incomplete=1
+            cp --reflink=auto "$PROD_DB" "$PROD_DB.failed.$RELEASE_ID" \
+                || rollback_step_failed "无法保留失败数据库副本"
+            cp --reflink=auto "$DB_BACKUP" "$PROD_DB" \
+                || rollback_step_failed "无法恢复数据库备份"
             if [[ "$(sha256sum "$PROD_DB" | awk '{print $1}')" \
                 != "$(sha256sum "$DB_BACKUP" | awk '{print $1}')" ]]; then
-                rollback_incomplete=1
+                rollback_step_failed "恢复后的数据库 SHA-256 不匹配"
             fi
             database_status "$PROD_DB" \
-                > "$BACKUP_ROOT/$RELEASE_ID/database-restored.json" || rollback_incomplete=1
+                > "$BACKUP_ROOT/$RELEASE_ID/database-restored.json" \
+                || rollback_step_failed "恢复后的数据库状态检查失败"
         else
-            rollback_incomplete=1
+            rollback_step_failed "无法确认后端已停止"
             log "无法确认后端已停止，已跳过数据库覆盖恢复"
         fi
     elif (( DB_MIGRATION_STARTED == 1 )); then
-        rollback_incomplete=1
+        rollback_step_failed "数据库 migration 已开始但备份不可用"
         log "数据库 migration 已开始但备份不可用，无法自动恢复"
     fi
 
     if (( BACKEND_STOPPED == 1 || BACKEND_CHANGED == 1 )) && [[ -n "$PREVIOUS_BACKEND_TAG" ]]; then
         SCOREHUB_IMAGE_TAG="${PREVIOUS_BACKEND_TAG#activities-server:}" \
-            compose up -d --no-build --force-recreate server || rollback_incomplete=1
+            compose up -d --no-build --force-recreate server \
+            || rollback_step_failed "无法启动上一版后端"
         if ! wait_for_backend; then
-            rollback_incomplete=1
+            rollback_step_failed "上一版后端健康检查失败"
         fi
     elif (( BACKEND_CHANGED == 1 )); then
-        compose stop server >/dev/null 2>&1 || rollback_incomplete=1
+        compose stop server >/dev/null 2>&1 \
+            || rollback_step_failed "无法停止失败的新后端"
     fi
 
     if (( rollback_incomplete == 0 && MAINTENANCE_ACTIVE == 1 )); then
-        deactivate_maintenance || rollback_incomplete=1
+        deactivate_maintenance || rollback_step_failed "无法解除维护标记"
     fi
     if (( rollback_incomplete == 0 )); then
         set_manifest_status failed_rolled_back
