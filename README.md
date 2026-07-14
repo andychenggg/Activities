@@ -55,3 +55,18 @@
 ## 更多文档
 - 用户指南：`docs/USER.md`
 - 开发者文档：`docs/DEVELOPER.md`
+- 生产发布与数据库迁移：`docs/DB_MIGRATION_USER_SOCIAL.md`
+
+## 生产发布
+
+生产环境统一通过版本化发布脚本管理：
+
+```bash
+# 只读检查、测试和数据库迁移预演
+bash release-sh/deploy-prod.sh check
+
+# 发布前后端；存在待执行 migration 时会要求输入确认文本
+bash release-sh/deploy-prod.sh all
+```
+
+脚本不会使用开发数据库覆盖生产数据库。数据库结构升级只通过 `server/migrations/` 中的有序 migration 执行，并在停服后先创建带校验信息的生产备份。

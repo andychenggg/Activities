@@ -15,7 +15,8 @@ fi
 echo "==> 只读来源: $SOURCE_DB"
 echo "==> 创建临时副本并演练 migration，不会写入来源数据库"
 docker run --rm \
-  -v "$REPO_ROOT/server:/app" \
+  --network none \
+  -v "$REPO_ROOT/server:/app:ro" \
   -v "$SOURCE_DIR:/source:ro" \
   -w /app \
   node:20 \

@@ -12,7 +12,8 @@
   - `src/App.jsx`: 认证状态、角色保护、模块路由、公共顶栏与分享入口
   - `src/pages/*`: Dashboard、AccountingHome、AccountingActivityPage 及各业务页面
   - `src/api/api.js`: Axios API 封装
-  - `frontend-bd.sh`: 前端构建脚本（使用 node:20 容器）
+  - `frontend-bd.sh`: 兼容入口，转发到统一生产发布脚本
+- `release-sh/`: 生产预检、版本化发布、原子前端切换和应用回滚
 - `docs/`: 文档（本文件、用户文档）
 
 ## 运行与构建
@@ -21,10 +22,11 @@
 - Docker：`docker-compose up --build -d`（server.Dockerfile 已使用 Node 20）
 - 数据库：默认路径 `server/db-data/accounting.db`，可设 `DB_PATH`
 - 用户种子：`USERS_SEED_PATH=/path/to/users.json`；默认读取 `server/users.seed.json`
+- 生产容器仅绑定 `127.0.0.1:3001`，公网请求必须经过 Nginx `/api/` 代理。
 
 ### 前端
 - 本地：`cd client && npm install && npm run dev`
-- 构建/部署：`bash client/frontend-bd.sh`（内部用 node:20 做 npm install & build）
+- 生产部署：`bash release-sh/deploy-prod.sh frontend`；旧命令 `bash client/frontend-bd.sh` 保留为兼容入口。
 - 公共分享：访问 `/?share=<token>`，无需登录
 - 路由：使用 `react-router-dom` 的 BrowserRouter；Nginx 通过 `try_files $uri $uri/ /index.html` 支持直接访问模块 URL。
 
@@ -47,6 +49,18 @@
 - 开发后端容器：`docker compose -f docker-compose.dev.yml up -d`，宿主机端口 `3002`，数据库目录 `server/db-data-dev/`。
 - 前端开发环境读取 `client/.env.development`，`VITE_API_BASE=http://localhost:3002`。
 - 前端生产构建读取 `client/.env.production`，`VITE_API_BASE=/api`，由 Nginx 代理到后端。
+
+### 生产发布
+
+- `bash release-sh/deploy-prod.sh check`：运行测试、构建、Nginx 检查和生产数据库副本 migration 预演，不切换服务。
+- `bash release-sh/deploy-prod.sh all`：发布前后端，默认入口。
+- `bash release-sh/deploy-prod.sh backend`：仅发布后端；有待执行 migration 时要求输入 `MIGRATE PROD <version>`。
+- `bash release-sh/deploy-prod.sh frontend`：仅发布前端，使用 release 目录和符号链接原子切换。
+- `bash release-sh/deploy-prod.sh status`：显示 Git、前端、后端和数据库版本。
+- `bash release-sh/deploy-prod.sh rollback`：回滚上一版应用代码，不恢复旧数据库。
+- `bash release-sh/deploy-prod.test.sh`：在临时目录中测试各发布模式及迁移、后端启动、前端健康检查失败时的自动恢复，不连接生产服务。
+
+生产发布要求 Git 工作区干净。日志保存在 `/var/log/scorehub-deploy/`，release manifest 保存在 `/var/lib/scorehub-deploy/releases/`，数据库备份保存在 `/var/backups/scorehub/`。详细安全流程见 `docs/DB_MIGRATION_USER_SOCIAL.md`。
 
 ## 后端接口速览
 ### 认证
@@ -116,4 +130,4 @@
 - 角色/权限依赖 `auth/status`；确保前端请求带 `withCredentials`.
 - 分享链接不会自动废弃旧 token，如需强制单链可在 `/activities/:id/share` 插入前先删除旧记录。
 - 更新依赖或构建时请使用 Node 20+，避免 better-sqlite3 引擎警告。
-- 正式数据库迁移必须参照 `docs/DB_MIGRATION_USER_SOCIAL.md`，不得依赖应用启动自动升级。
+- 正式数据库迁移必须由统一发布脚本显式执行，不得依赖应用启动自动升级，也不得用开发数据库覆盖生产数据库。

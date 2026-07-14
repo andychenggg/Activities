@@ -71,12 +71,17 @@ function main() {
             console.log(`数据库不存在，将初始化为版本 ${LATEST_SCHEMA_VERSION}: ${sourcePath}`);
             return;
         }
-        const db = openDatabase(sourcePath);
+        const db = new Database(sourcePath, { readonly: true, fileMustExist: true });
+        db.pragma('foreign_keys = ON');
+        const integrityCheck = db.pragma('integrity_check', { simple: true });
+        const foreignKeyIssueCount = db.pragma('foreign_key_check').length;
         console.log(JSON.stringify({
             dbPath: sourcePath,
             currentVersion: getCurrentVersion(db),
             latestVersion: LATEST_SCHEMA_VERSION,
             counts: getTableCounts(db),
+            integrityCheck,
+            foreignKeyIssueCount,
         }, null, 2));
         db.close();
         return;

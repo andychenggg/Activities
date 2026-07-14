@@ -44,14 +44,17 @@
 - 后端语法检查：`cd server && node -c app.js && node -c db.js`
 - 后端本地运行：`cd server && node app.js`
 - 开发后端容器：`docker compose -f docker-compose.dev.yml up -d`
-- 后端部署脚本：`bash backend-bd.sh`
-- 前端部署脚本：`bash client/frontend-bd.sh`
+- 生产发布预检：`bash release-sh/deploy-prod.sh check`
+- 发布编排隔离测试：`bash release-sh/deploy-prod.test.sh`
+- 完整生产发布：`bash release-sh/deploy-prod.sh all`
+- 后端/前端兼容入口：`bash backend-bd.sh`、`bash client/frontend-bd.sh`
 
 ## 部署注意
 
 - `client/src/api/api.js` 通过 `VITE_API_BASE` 读取 API 地址；生产为 `/api`，开发为 `http://localhost:3002`。
 - 开发后端使用 `docker-compose.dev.yml`，宿主机端口 `3002`，数据库目录 `server/db-data-dev/`，避免占用正式后端的 `3001` 和正式数据库目录。
 - 后端 Docker 使用 `DB_PATH=/data/accounting.db`，数据卷挂载到 `./server/db-data:/data`。
+- 正式后端只监听宿主机 `127.0.0.1:3001`；发布日志、manifest 和数据库备份分别保存在 `/var/log/scorehub-deploy/`、`/var/lib/scorehub-deploy/`、`/var/backups/scorehub/`。
 
 ## 已知风险点
 
