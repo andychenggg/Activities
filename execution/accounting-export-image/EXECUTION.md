@@ -2,10 +2,10 @@
 
 ## 状态
 
-- 状态：MVP 已实现，验证通过
+- 状态：MVP 已实现，已发布生产
 - 对应计划：`future/accounting-export-image/plan/PLAN.md`
 - 开始时间：2026-07-16
-- 当前阶段：前端导出分享图已接入活动详情页
+- 当前阶段：前端导出分享图已接入活动详情页并完成生产发布
 
 ## 已完成
 
@@ -34,6 +34,9 @@
 - `cd client && npm run build`：通过；保留项目已有的单 chunk 超 500 kB 警告。
 - `git diff --check`：通过。
 - `curl http://127.0.0.1:5173/src/pages/ActivityDetail.jsx`：确认开发服务已加载“导出分享图”按钮。
+- `bash release-sh/deploy-prod.sh check`：通过；生产 schema `5 -> 5`，未执行 migration。
+- `bash release-sh/deploy-prod.sh all`：通过；release `20260715221355-d549b12785b1`，前后端健康检查通过。
+- 生产备份：`/var/backups/scorehub/20260715221355-d549b12785b1/accounting.db`。
 
 ## 阻塞与恢复提示
 
