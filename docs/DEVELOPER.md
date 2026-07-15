@@ -38,6 +38,9 @@
 - `/games/big-two`：锄大D牌局列表。
 - `/games/big-two/:gameId`：锄大D逐把记录与结算。
 - `/games/big-two/summary/:token`：无需登录的玩家公开战绩页。
+- `/games/texas-holdem`：德州扑克现金桌列表和创建页。
+- `/games/texas-holdem/:gameId`：德州扑克登录牌桌页。
+- `/?texas=<inviteToken>`：德州扑克游客加入、实时牌桌和结束后只读统计。
 - `/games/dou-dizhu`：斗地主记分入口（开发中）。
 - `/admin`：管理员控制台。
 - `/settings/profile`、`/settings/friends`、`/settings/security`：用户设置。
@@ -95,6 +98,17 @@
 - `POST /big-two/games/:gameId/players/:playerId/share` — 生成玩家 30 天公开战绩链接并使旧链接失效。
 - `GET /public/big-two/summary/:token` — 无需登录读取单个玩家的公开战绩。
 
+### 德州扑克简易现金桌
+- `GET/POST /texas-holdem/games` — 当前用户的牌局列表和创建；支持 2-10 人、初始筹码、小盲、大盲。
+- `GET /texas-holdem/games/:gameId` — 创建者读取完整牌局快照、当前手和统计。
+- `POST /texas-holdem/games/:gameId/commands` — 创建者执行开始、继续下一手、结束、逐街提交/复核、Take、补码、借贷和踢人；`end_game` 会保留最近一次完成 Take，并丢弃当前未完成手。
+- `POST /texas-holdem/games/:gameId/invite/rotate` — 创建者轮换邀请令牌。
+- `GET/POST /public/texas-holdem/:inviteToken`、`/join` — 游客读取牌桌、创建观战身份；坐下和站起通过 command 执行。
+- `POST /public/texas-holdem/:inviteToken/commands` — 游客使用观战令牌执行 `sit_down`、`stand_up` 和牌桌记录命令；创建者可通过登录命令 `kick_player` 释放座位。
+- 所有命令都需要 `expectedRevision`；版本过期返回 409。游客加入返回一次性原始座位令牌，服务端只保存令牌哈希。
+- 牌局快照的 `current_hand.positions` 返回当前实际在桌玩家的 `button_seat`、`small_blind_seat`、`big_blind_seat` 和 `under_the_gun_seat`；等待开局时前端按 `game.button_seat` 预览第一手位置。
+- `submit_street` 成功后立即保留该玩家的提交状态；任一提交存在时前端展示全员本街明细。`street_decision` 只有创建者可执行，但服务端仍要求所有未弃牌玩家确认本街。
+
 ### 管理员
 - `POST /admin/users` — 创建用户（role 固定 user）
 - `POST /admin/users/reset-password` — 重置用户密码
@@ -117,9 +131,11 @@
 - `configs / config_persons`（模板）
 - `share_links(activity_id, token UNIQUE, expires_at, created_at)`
 - `big_two_games / big_two_players / big_two_rounds / big_two_round_results / big_two_summary_shares` 保存牌局、玩家、逐把输入和公开战绩令牌；schema v2 通过显式 migration 升级。
+- `texas_holdem_games / texas_holdem_participants / texas_holdem_seats / texas_holdem_invites / texas_holdem_hands / texas_holdem_hand_players / texas_holdem_street_entries / texas_holdem_take_results / texas_holdem_loans / texas_holdem_loan_confirmations / texas_holdem_bankroll_votes / texas_holdem_events` 保存现金桌配置、参与者观战身份、座位、四街投入、Take、借贷确认和协作事件；schema v5 通过显式 migration 升级。
 
 ## 前端要点
 - 普通用户登录后进入 Dashboard，再进入具体子功能；受保护路由会在登录后恢复原目标 URL。
+- 德扑创建者牌桌页提供返回 `/games/texas-holdem` 的入口；返回只改变前端路由，不发送结束牌局命令。
 - 活动算账采用列表页与详情页两级路由，不使用常驻侧边栏；详情页通过 `useParams()` 获取活动 ID。
 - 管理员模式：强制进入 Admin 页，不显示普通工作台。
 - 公共分享页：`/?share=<token>`，无顶部菜单/退出按钮，支持滚动。
@@ -129,5 +145,8 @@
 ## 开发提示
 - 角色/权限依赖 `auth/status`；确保前端请求带 `withCredentials`.
 - 分享链接不会自动废弃旧 token，如需强制单链可在 `/activities/:id/share` 插入前先删除旧记录。
+- 德扑邀请链接是单个可轮换令牌；牌局结束后仍可访问，但只读。德扑金额统一使用非负整数虚拟筹码，不做人民币换算。
+- 德扑四街输入代表实际入池额，未跟注退回需在录入前扣除；系统根据累计投入层级计算主池和边池，Take 页面按每人总额输入并由服务端验证池级资格。
+- 德扑底池资格展示使用座位索引标签（例如“座位 3、座位 4”），不直接暴露内部 seat id。
 - 更新依赖或构建时请使用 Node 20+，避免 better-sqlite3 引擎警告。
 - 正式数据库迁移必须由统一发布脚本显式执行，不得依赖应用启动自动升级，也不得用开发数据库覆盖生产数据库。

@@ -34,6 +34,7 @@ function openDatabase(dbPath) {
 function migrate(dbPath) {
     const db = openDatabase(dbPath);
     const beforeCounts = getTableCounts(db);
+    const beforeTables = Object.fromEntries(Object.keys(beforeCounts).map(table => [table, tableExists(db, table)]));
     const beforeVersion = getCurrentVersion(db);
 
     if (!tableExists(db, 'users')) {
@@ -51,7 +52,7 @@ function migrate(dbPath) {
     if (integrity !== 'ok') throw new Error(`integrity_check 失败: ${integrity}`);
     if (foreignKeyIssues.length > 0) throw new Error(`foreign_key_check 发现 ${foreignKeyIssues.length} 个问题`);
 
-    for (const [table, count] of Object.entries(beforeCounts)) {
+    for (const [table, count] of Object.entries(beforeCounts).filter(([table]) => beforeTables[table])) {
         if (afterCounts[table] !== count) {
             throw new Error(`迁移前后 ${table} 行数不一致: ${count} -> ${afterCounts[table]}`);
         }

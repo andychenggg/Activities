@@ -14,6 +14,7 @@ const {
 } = require('./auth');
 const { insertAudit, registerUserSystemRoutes, validatePassword } = require('./user-system');
 const { buildSummary, normalizeRules, parseRules } = require('./big-two');
+const { registerTexasHoldemRoutes } = require('./texas-holdem-routes');
 
 const app = express();
 const corsOptions = {
@@ -877,6 +878,8 @@ app.get('/activities/:id/stats', requireLogin, (req, res) => {
         persons: results
     });
 });
+
+registerTexasHoldemRoutes(app, { db, requireLogin });
 
 /* ======================================================
    SERVER START

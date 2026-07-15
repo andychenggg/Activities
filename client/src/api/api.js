@@ -114,4 +114,16 @@ export const api = {
     reopenBigTwoGame: (gameId) => axios.post(`${API_BASE}/big-two/games/${gameId}/reopen`),
     createBigTwoSummaryShare: (gameId, playerId) => axios.post(`${API_BASE}/big-two/games/${gameId}/players/${playerId}/share`),
     getPublicBigTwoSummary: (token) => axios.get(`${API_BASE}/public/big-two/summary/${token}`),
+
+    // --- 德州扑克简易现金桌 ---
+    getTexasHoldemGames: (q = "") => axios.get(`${API_BASE}/texas-holdem/games`, { params: q ? { q } : {} }),
+    createTexasHoldemGame: (data) => axios.post(`${API_BASE}/texas-holdem/games`, data),
+    getTexasHoldemGame: (gameId) => axios.get(`${API_BASE}/texas-holdem/games/${gameId}`),
+    texasHoldemCommand: (gameId, data) => axios.post(`${API_BASE}/texas-holdem/games/${gameId}/commands`, data),
+    rotateTexasHoldemInvite: (gameId, data) => axios.post(`${API_BASE}/texas-holdem/games/${gameId}/invite/rotate`, data),
+    getPublicTexasHoldem: (token, participantToken = "") => axios.get(`${API_BASE}/public/texas-holdem/${token}`, {
+        params: participantToken ? { participantToken } : {},
+    }),
+    joinPublicTexasHoldem: (token, data) => axios.post(`${API_BASE}/public/texas-holdem/${token}/join`, data),
+    publicTexasHoldemCommand: (token, data) => axios.post(`${API_BASE}/public/texas-holdem/${token}/commands`, data),
 };

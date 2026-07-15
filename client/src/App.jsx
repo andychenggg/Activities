@@ -38,6 +38,9 @@ import Login from "./pages/Login";
 import Notifications from "./pages/Notifications";
 import PublicShare from "./pages/PublicShare";
 import Settings from "./pages/Settings";
+import TexasHoldemGame from "./pages/TexasHoldemGame";
+import TexasHoldemHome from "./pages/TexasHoldemHome";
+import TexasHoldemPublic from "./pages/TexasHoldemPublic";
 import { api } from "./api/api";
 
 const theme = createTheme({
@@ -95,7 +98,9 @@ function AuthenticatedLayout({ userInfo, unreadCount, onLogout }) {
     const location = useLocation();
     const navigate = useNavigate();
     const [userMenuAnchor, setUserMenuAnchor] = useState(null);
-    const isWorkspace = location.pathname.startsWith("/accounting") || location.pathname.startsWith("/games/big-two");
+    const isWorkspace = location.pathname.startsWith("/accounting")
+        || location.pathname.startsWith("/games/big-two")
+        || location.pathname.startsWith("/games/texas-holdem");
     const homePath = userInfo?.role === "admin" ? "/admin" : "/";
 
     const goHome = () => {
@@ -232,9 +237,10 @@ export default function App() {
     const [unreadCount, setUnreadCount] = useState(0);
     const shareToken = new URLSearchParams(location.search).get("share");
     const bigTwoSummaryToken = location.pathname.match(/^\/games\/big-two\/summary\/([a-f0-9]+)$/i)?.[1];
+    const texasHoldemInviteToken = new URLSearchParams(location.search).get("texas");
 
     useEffect(() => {
-        if (shareToken) return undefined;
+        if (shareToken || texasHoldemInviteToken) return undefined;
 
         let active = true;
         api.authStatus()
@@ -260,7 +266,7 @@ export default function App() {
         return () => {
             active = false;
         };
-    }, [shareToken]);
+    }, [shareToken, texasHoldemInviteToken]);
 
     const refreshUnreadCount = useCallback(async () => {
         try {
@@ -331,6 +337,15 @@ export default function App() {
             <ThemeProvider theme={theme}>
                 <CssBaseline />
                 <BigTwoPublicSummary token={bigTwoSummaryToken} />
+            </ThemeProvider>
+        );
+    }
+
+    if (texasHoldemInviteToken) {
+        return (
+            <ThemeProvider theme={theme}>
+                <CssBaseline />
+                <TexasHoldemPublic token={texasHoldemInviteToken} />
             </ThemeProvider>
         );
     }
@@ -415,6 +430,16 @@ export default function App() {
                         <Route
                             path="/games/dou-dizhu"
                             element={<Dashboard userInfo={userInfo} comingSoonFeature="斗地主记分" />}
+                        />
+                        <Route
+                            path="/games/mahjong"
+                            element={<Dashboard userInfo={userInfo} comingSoonFeature="麻将" />}
+                        />
+                        <Route path="/games/texas-holdem" element={<TexasHoldemHome />} />
+                        <Route path="/games/texas-holdem/:gameId" element={<TexasHoldemGame />} />
+                        <Route
+                            path="/insights/personal-spending"
+                            element={<Dashboard userInfo={userInfo} comingSoonFeature="个人消费统计" />}
                         />
                         <Route path="/admin" element={<Navigate to="/" replace />} />
                         <Route path="*" element={<Navigate to="/" replace />} />

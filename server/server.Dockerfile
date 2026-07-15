@@ -12,6 +12,8 @@ RUN npm ci --only=production
 COPY app.js .
 COPY auth.js .
 COPY big-two.js .
+COPY texas-holdem.js .
+COPY texas-holdem-routes.js .
 COPY db.js .
 COPY schema.sql .
 COPY user-system.js .

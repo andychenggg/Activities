@@ -12,8 +12,10 @@ import {
     Typography,
 } from "@mui/material";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
 import CasinoOutlinedIcon from "@mui/icons-material/CasinoOutlined";
 import ConstructionOutlinedIcon from "@mui/icons-material/ConstructionOutlined";
+import QueryStatsOutlinedIcon from "@mui/icons-material/QueryStatsOutlined";
 import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
 import StyleOutlinedIcon from "@mui/icons-material/StyleOutlined";
 import { useNavigate } from "react-router-dom";
@@ -48,6 +50,37 @@ const FEATURES = [
         accent: "#0d9488",
         tint: "#e7f8f5",
         icon: CasinoOutlinedIcon,
+    },
+    {
+        id: "mahjong",
+        name: "麻将",
+        description: "记录每局得分、番数变化和整场牌局结果。",
+        path: "/games/mahjong",
+        status: "development",
+        accent: "#7c3aed",
+        tint: "#f2edff",
+        icon: GridViewOutlinedIcon,
+    },
+    {
+        id: "texas-holdem",
+        name: "德州扑克",
+        description: "记录玩家筹码、盲注变化和多轮牌局结果。",
+        path: "/games/texas-holdem",
+        status: "available",
+        statusLabel: "简易模式·可用",
+        accent: "#2563eb",
+        tint: "#eaf2ff",
+        icon: CasinoOutlinedIcon,
+    },
+    {
+        id: "personal-spending",
+        name: "个人消费统计",
+        description: "汇总个人参与活动的支出、趋势和分类数据。",
+        path: "/insights/personal-spending",
+        status: "development",
+        accent: "#d97706",
+        tint: "#fff5df",
+        icon: QueryStatsOutlinedIcon,
     },
 ];
 
@@ -144,7 +177,7 @@ export default function Dashboard({ userInfo, comingSoonFeature }) {
                                     </Box>
                                     <Chip
                                         size="small"
-                                        label={available ? "可用" : "开发中"}
+                                        label={available ? (feature.statusLabel || "可用") : "开发中"}
                                         icon={available ? undefined : <ConstructionOutlinedIcon />}
                                         sx={{
                                             height: 28,

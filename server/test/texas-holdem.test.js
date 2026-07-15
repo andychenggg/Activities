@@ -1,0 +1,85 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+    allLivePlayersAllIn,
+    buildPots,
+    computeNetResults,
+    getBlindAssignments,
+    getPositionAssignments,
+    getNextButtonSeat,
+    validateTakeTotals,
+} = require('../texas-holdem');
+
+test('calculates blinds and rotates button, including heads-up', () => {
+    const players = [
+        { id: 1, seat_index: 0, status: 'seated' },
+        { id: 2, seat_index: 1, status: 'seated' },
+        { id: 3, seat_index: 2, status: 'seated' },
+    ];
+    const blinds = getBlindAssignments(players, 0);
+    assert.equal(blinds.button.id, 1);
+    assert.equal(blinds.smallBlind.id, 2);
+    assert.equal(blinds.bigBlind.id, 3);
+    assert.equal(getNextButtonSeat(players, 0), 1);
+
+    const headsUp = getBlindAssignments(players.slice(0, 2), 0);
+    assert.equal(headsUp.smallBlind.id, 1);
+    assert.equal(headsUp.bigBlind.id, 2);
+
+    const positions = getPositionAssignments(players, 0);
+    assert.equal(positions.button.id, 1);
+    assert.equal(positions.smallBlind.id, 2);
+    assert.equal(positions.bigBlind.id, 3);
+    assert.equal(positions.underTheGun.id, 1);
+
+    const headsUpPositions = getPositionAssignments(players.slice(0, 2), 0);
+    assert.equal(headsUpPositions.button.id, 1);
+    assert.equal(headsUpPositions.smallBlind.id, 1);
+    assert.equal(headsUpPositions.bigBlind.id, 2);
+    assert.equal(headsUpPositions.underTheGun.id, 1);
+});
+
+test('builds main and side pots while excluding folded players from eligibility', () => {
+    const pots = buildPots([
+        { id: 1, total_contribution: 50, folded: true },
+        { id: 2, total_contribution: 100, folded: false },
+        { id: 3, total_contribution: 150, folded: false },
+        { id: 4, total_contribution: 150, folded: false },
+    ]);
+    assert.deepEqual(pots.map(pot => pot.amount), [200, 150, 100]);
+    assert.deepEqual(pots.map(pot => pot.eligible_player_ids), [[2, 3, 4], [2, 3, 4], [3, 4]]);
+});
+
+test('validates total Take amounts against pool eligibility and returns pool allocations', () => {
+    const players = [
+        { id: 1, total_contribution: 50, folded: true },
+        { id: 2, total_contribution: 100, folded: false },
+        { id: 3, total_contribution: 150, folded: false },
+    ];
+    const pots = buildPots(players);
+    const valid = validateTakeTotals(players, pots, [
+        { playerId: 2, amount: 150 },
+        { playerId: 3, amount: 150 },
+    ]);
+    assert.equal(valid.valid, true);
+    assert.equal(valid.allocations.reduce((sum, item) => sum + item.amount, 0), 300);
+
+    const invalid = validateTakeTotals(players, pots, [
+        { playerId: 1, amount: 1 },
+        { playerId: 2, amount: 149 },
+        { playerId: 3, amount: 150 },
+    ]);
+    assert.equal(invalid.valid, false);
+});
+
+test('computes loan-adjusted net results and detects all-in players', () => {
+    const result = computeNetResults([
+        { id: 1, name: 'A', final_stack: 20, total_buy_in: 100, current_stack: 0 },
+        { id: 2, name: 'B', final_stack: 180, total_buy_in: 100, current_stack: 180 },
+    ], [{ borrower_id: 1, lender_id: 2, amount: 50 }]);
+    assert.deepEqual(result.map(item => item.net_result), [-130, 130]);
+    assert.equal(allLivePlayersAllIn([
+        { folded: false, status: 'seated', current_stack: 0 },
+        { folded: false, status: 'seated', current_stack: 0 },
+    ]), true);
+});

@@ -124,6 +124,190 @@ CREATE TABLE IF NOT EXISTS big_two_summary_shares (
     UNIQUE(game_id, player_id)
 );
 
+CREATE TABLE IF NOT EXISTS texas_holdem_games (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    seat_count INTEGER NOT NULL CHECK (seat_count BETWEEN 2 AND 10),
+    initial_stack INTEGER NOT NULL CHECK (initial_stack > 0),
+    small_blind INTEGER NOT NULL CHECK (small_blind > 0),
+    big_blind INTEGER NOT NULL CHECK (big_blind > small_blind),
+    status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'active', 'settled')),
+    button_seat INTEGER NOT NULL DEFAULT 0 CHECK (button_seat BETWEEN 0 AND 9),
+    revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    started_at DATETIME,
+    settled_at DATETIME,
+    FOREIGN KEY(owner_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS texas_holdem_invites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL UNIQUE,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    revoked_at DATETIME,
+    FOREIGN KEY(game_id) REFERENCES texas_holdem_games(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS texas_holdem_participants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    user_id INTEGER,
+    name TEXT NOT NULL,
+    participant_token_hash TEXT UNIQUE,
+    status TEXT NOT NULL DEFAULT 'spectator' CHECK (status IN ('spectator', 'seated')),
+    current_stack INTEGER NOT NULL DEFAULT 0 CHECK (current_stack >= 0),
+    total_buy_in INTEGER NOT NULL DEFAULT 0 CHECK (total_buy_in >= 0),
+    last_seen_at DATETIME,
+    joined_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(game_id) REFERENCES texas_holdem_games(id) ON DELETE CASCADE,
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL,
+    UNIQUE(game_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS texas_holdem_seats (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    seat_index INTEGER NOT NULL CHECK (seat_index BETWEEN 0 AND 9),
+    participant_id INTEGER UNIQUE,
+    user_id INTEGER,
+    name TEXT,
+    participant_token_hash TEXT UNIQUE,
+    status TEXT NOT NULL DEFAULT 'empty' CHECK (status IN ('empty', 'seated', 'waiting', 'left')),
+    current_stack INTEGER NOT NULL DEFAULT 0 CHECK (current_stack >= 0),
+    total_buy_in INTEGER NOT NULL DEFAULT 0 CHECK (total_buy_in >= 0),
+    leave_requested INTEGER NOT NULL DEFAULT 0 CHECK (leave_requested IN (0, 1)),
+    last_seen_at DATETIME,
+    joined_at DATETIME,
+    left_at DATETIME,
+    FOREIGN KEY(game_id) REFERENCES texas_holdem_games(id) ON DELETE CASCADE,
+    FOREIGN KEY(participant_id) REFERENCES texas_holdem_participants(id) ON DELETE SET NULL,
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL,
+    UNIQUE(game_id, seat_index),
+    UNIQUE(game_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS texas_holdem_hands (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    hand_number INTEGER NOT NULL,
+    button_seat INTEGER NOT NULL CHECK (button_seat BETWEEN 0 AND 9),
+    status TEXT NOT NULL CHECK (status IN ('preflop', 'street_review', 'flop', 'turn', 'river', 'take_entry', 'take_review', 'completed', 'bankroll_decision')),
+    current_street TEXT NOT NULL CHECK (current_street IN ('preflop', 'flop', 'turn', 'river')),
+    phase_revision INTEGER NOT NULL DEFAULT 0 CHECK (phase_revision >= 0),
+    pot_snapshot_json TEXT NOT NULL DEFAULT '[]',
+    take_allocations_json TEXT NOT NULL DEFAULT '[]',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    completed_at DATETIME,
+    FOREIGN KEY(game_id) REFERENCES texas_holdem_games(id) ON DELETE CASCADE,
+    UNIQUE(game_id, hand_number)
+);
+
+CREATE TABLE IF NOT EXISTS texas_holdem_hand_players (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hand_id INTEGER NOT NULL,
+    seat_id INTEGER NOT NULL,
+    participant_id INTEGER NOT NULL,
+    starting_stack INTEGER NOT NULL CHECK (starting_stack >= 0),
+    ending_stack INTEGER,
+    folded INTEGER NOT NULL DEFAULT 0 CHECK (folded IN (0, 1)),
+    FOREIGN KEY(hand_id) REFERENCES texas_holdem_hands(id) ON DELETE CASCADE,
+    FOREIGN KEY(seat_id) REFERENCES texas_holdem_seats(id) ON DELETE CASCADE,
+    FOREIGN KEY(participant_id) REFERENCES texas_holdem_participants(id) ON DELETE RESTRICT,
+    UNIQUE(hand_id, seat_id)
+);
+
+CREATE TABLE IF NOT EXISTS texas_holdem_street_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hand_id INTEGER NOT NULL,
+    seat_id INTEGER NOT NULL,
+    street TEXT NOT NULL CHECK (street IN ('preflop', 'flop', 'turn', 'river')),
+    forced_amount INTEGER NOT NULL DEFAULT 0 CHECK (forced_amount >= 0),
+    contribution INTEGER NOT NULL DEFAULT 0 CHECK (contribution >= 0),
+    folded INTEGER NOT NULL DEFAULT 0 CHECK (folded IN (0, 1)),
+    submitted INTEGER NOT NULL DEFAULT 0 CHECK (submitted IN (0, 1)),
+    confirmed INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0, 1)),
+    decision TEXT CHECK (decision IN ('next', 'take')),
+    is_forced_blind INTEGER NOT NULL DEFAULT 0 CHECK (is_forced_blind IN (0, 1)),
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(hand_id) REFERENCES texas_holdem_hands(id) ON DELETE CASCADE,
+    FOREIGN KEY(seat_id) REFERENCES texas_holdem_seats(id) ON DELETE CASCADE,
+    UNIQUE(hand_id, seat_id, street)
+);
+
+CREATE TABLE IF NOT EXISTS texas_holdem_take_results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hand_id INTEGER NOT NULL,
+    seat_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL DEFAULT 0 CHECK (amount >= 0),
+    submitted INTEGER NOT NULL DEFAULT 0 CHECK (submitted IN (0, 1)),
+    confirmed INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0, 1)),
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(hand_id) REFERENCES texas_holdem_hands(id) ON DELETE CASCADE,
+    FOREIGN KEY(seat_id) REFERENCES texas_holdem_seats(id) ON DELETE CASCADE,
+    UNIQUE(hand_id, seat_id)
+);
+
+CREATE TABLE IF NOT EXISTS texas_holdem_loans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    hand_id INTEGER,
+    borrower_seat_id INTEGER NOT NULL,
+    lender_seat_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    borrower_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (borrower_confirmed IN (0, 1)),
+    lender_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (lender_confirmed IN (0, 1)),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'cancelled')),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    confirmed_at DATETIME,
+    FOREIGN KEY(game_id) REFERENCES texas_holdem_games(id) ON DELETE CASCADE,
+    FOREIGN KEY(hand_id) REFERENCES texas_holdem_hands(id) ON DELETE SET NULL,
+    FOREIGN KEY(borrower_seat_id) REFERENCES texas_holdem_seats(id) ON DELETE CASCADE,
+    FOREIGN KEY(lender_seat_id) REFERENCES texas_holdem_seats(id) ON DELETE CASCADE,
+    CHECK (borrower_seat_id <> lender_seat_id)
+);
+
+CREATE TABLE IF NOT EXISTS texas_holdem_loan_confirmations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    loan_id INTEGER NOT NULL,
+    seat_id INTEGER NOT NULL,
+    confirmed INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0, 1)),
+    confirmed_at DATETIME,
+    FOREIGN KEY(loan_id) REFERENCES texas_holdem_loans(id) ON DELETE CASCADE,
+    FOREIGN KEY(seat_id) REFERENCES texas_holdem_seats(id) ON DELETE CASCADE,
+    UNIQUE(loan_id, seat_id)
+);
+
+CREATE TABLE IF NOT EXISTS texas_holdem_bankroll_votes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hand_id INTEGER NOT NULL,
+    seat_id INTEGER NOT NULL,
+    choice TEXT NOT NULL CHECK (choice IN ('end', 'topup')),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(hand_id) REFERENCES texas_holdem_hands(id) ON DELETE CASCADE,
+    FOREIGN KEY(seat_id) REFERENCES texas_holdem_seats(id) ON DELETE CASCADE,
+    UNIQUE(hand_id, seat_id)
+);
+
+CREATE TABLE IF NOT EXISTS texas_holdem_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    hand_id INTEGER,
+    revision INTEGER NOT NULL,
+    event_type TEXT NOT NULL,
+    actor_user_id INTEGER,
+    actor_seat_id INTEGER,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(game_id) REFERENCES texas_holdem_games(id) ON DELETE CASCADE,
+    FOREIGN KEY(hand_id) REFERENCES texas_holdem_hands(id) ON DELETE SET NULL,
+    FOREIGN KEY(actor_user_id) REFERENCES users(id) ON DELETE SET NULL,
+    FOREIGN KEY(actor_seat_id) REFERENCES texas_holdem_seats(id) ON DELETE SET NULL
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
@@ -205,3 +389,8 @@ WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications(recipient_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_notifications_unread ON notifications(recipient_id, read_at, id DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_texas_holdem_games_owner_updated ON texas_holdem_games(owner_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_texas_holdem_seats_game_status ON texas_holdem_seats(game_id, status, seat_index);
+CREATE INDEX IF NOT EXISTS idx_texas_holdem_hands_game_number ON texas_holdem_hands(game_id, hand_number DESC);
+CREATE INDEX IF NOT EXISTS idx_texas_holdem_entries_hand_street ON texas_holdem_street_entries(hand_id, street, seat_id);
+CREATE INDEX IF NOT EXISTS idx_texas_holdem_events_game_revision ON texas_holdem_events(game_id, revision DESC);
