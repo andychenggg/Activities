@@ -21,9 +21,12 @@ import CloseIcon from '@mui/icons-material/Close'; // ⭐ 新增图标
 import ShareIcon from '@mui/icons-material/Share';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
+import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
 import PersonTable from "../components/PersonTable";
 import ExpenseTable from "../components/ExpenseTable";
 import StatsCard from "../components/StatsCard";
+import { buildTransferPlan } from "../utils/accountingSettlement";
+import { createAccountingShareImage, downloadAccountingShareImage } from "../utils/accountingExport";
 
 export default function ActivityDetail({ id, goBack, onUpdate }) {
     const theme = useTheme();
@@ -33,6 +36,8 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
     const [shareInfo, setShareInfo] = useState(null);
     const [shareLoading, setShareLoading] = useState(false);
     const [shareError, setShareError] = useState("");
+    const [exportLoading, setExportLoading] = useState(false);
+    const [exportMessage, setExportMessage] = useState("");
     const [loadError, setLoadError] = useState("");
 
     // ⭐ 新增：控制标题编辑状态
@@ -120,6 +125,44 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
             setShareError("链接已复制到剪贴板");
         } catch {
             setShareError("复制失败，请手动复制");
+        }
+    };
+
+    const handleExportImage = async () => {
+        if (!detail || !stats || exportLoading) return;
+        setExportLoading(true);
+        setExportMessage("");
+        try {
+            const result = await createAccountingShareImage({
+                activity: detail.activity,
+                persons: detail.persons,
+                expenses: detail.expenses,
+                stats,
+                transferPlan: buildTransferPlan(stats),
+            });
+
+            const canShareFile = typeof navigator.share === "function"
+                && typeof navigator.canShare === "function"
+                && navigator.canShare({ files: [result.file] });
+
+            if (canShareFile) {
+                await navigator.share({
+                    title: `${detail.activity.name}结算单`,
+                    text: "活动账本结算单",
+                    files: [result.file],
+                });
+                setExportMessage("分享面板已打开");
+            } else {
+                downloadAccountingShareImage(result.blob, result.file.name);
+                setExportMessage("分享图已下载，请直接发送给他人");
+            }
+        } catch (error) {
+            if (error?.name !== "AbortError") {
+                console.error("导出分享图失败", error);
+                setExportMessage("导出失败，请稍后重试");
+            }
+        } finally {
+            setExportLoading(false);
         }
     };
 
@@ -244,22 +287,34 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                                 </Typography>
                             </Box>
                             
-                            <IconButton 
-                                size="small" 
-                                onClick={() => {
-                                    setEditName(detail.activity.name); // 确保编辑状态是最新名字
-                                    setIsEditing(true);
-                                }}
-                                sx={{ 
-                                    opacity: 0.9,
-                                    transition: '0.2s',
-                                    border: `1px solid ${theme.palette.divider}`,
-                                    bgcolor: '#fff',
-                                    '&:hover': { opacity: 1, bgcolor: theme.palette.primary.light, color: theme.palette.primary.main }
-                                }}
-                            >
-                                <EditIcon fontSize={isMobile ? "small" : "medium"} />
-                            </IconButton>
+                            <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }}>
+                                <Button
+                                    size="small"
+                                    variant="outlined"
+                                    startIcon={<ImageOutlinedIcon />}
+                                    onClick={handleExportImage}
+                                    disabled={exportLoading || !stats}
+                                    sx={{ whiteSpace: "nowrap" }}
+                                >
+                                    {exportLoading ? "生成中..." : "导出分享图"}
+                                </Button>
+                                <IconButton
+                                    size="small"
+                                    onClick={() => {
+                                        setEditName(detail.activity.name); // 确保编辑状态是最新名字
+                                        setIsEditing(true);
+                                    }}
+                                    sx={{
+                                        opacity: 0.9,
+                                        transition: '0.2s',
+                                        border: `1px solid ${theme.palette.divider}`,
+                                        bgcolor: '#fff',
+                                        '&:hover': { opacity: 1, bgcolor: theme.palette.primary.light, color: theme.palette.primary.main }
+                                    }}
+                                >
+                                    <EditIcon fontSize={isMobile ? "small" : "medium"} />
+                                </IconButton>
+                            </Stack>
                         </Box>
                     )}
                 </Box>
@@ -341,6 +396,12 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                             </Button>
                         </Stack>
                     </Box>
+                )}
+
+                {exportMessage && (
+                    <Typography color={exportMessage.includes("失败") ? "error" : "primary"} sx={{ mt: 1 }}>
+                        {exportMessage}
+                    </Typography>
                 )}
             </Paper>
 

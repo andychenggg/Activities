@@ -23,6 +23,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import { useState } from "react";
+import { buildTransferPlan } from "../utils/accountingSettlement";
 
 export default function StatsCard({ stats, isMobile }) {
     const theme = useTheme();
@@ -37,71 +38,7 @@ export default function StatsCard({ stats, isMobile }) {
 
     // ⭐ 核心算法：生成最小转账列表
     const generatePlan = () => {
-        let debtors = [];
-        let creditors = [];
-
-        // 1. 计算每个人的净余额，并分类
-        stats.persons.forEach(p => {
-            // 余额 = 已支付 - 应支付
-            const balance = Number(p.total_spent) - Number(p.should_pay);
-            // 这里为了计算方便，保留2位小数精度，防止浮点数误差
-            const val = Math.round(balance * 100) / 100;
-
-            if (val < -0.01) {
-                debtors.push({ name: p.name, amount: val }); // amount 是负数
-            } else if (val > 0.01) {
-                creditors.push({ name: p.name, amount: val }); // amount 是正数
-            }
-        });
-
-        // 2. 排序：按绝对值从大到小排序（贪心策略：优先解决大额）
-        debtors.sort((a, b) => a.amount - b.amount); // 负数越小，绝对值越大，升序排列即可 (e.g. -100, -50)
-        creditors.sort((a, b) => b.amount - a.amount); // 正数越大，绝对值越大，降序
-
-        const transactions = [];
-        let i = 0; // debtor index
-        let j = 0; // creditor index
-
-        // 3. 双指针匹配
-        while (i < debtors.length && j < creditors.length) {
-            let debtor = debtors[i];
-            let creditor = creditors[j];
-
-            // 欠款绝对值 vs 收款绝对值
-            let debitAmt = Math.abs(debtor.amount);
-            let creditAmt = creditor.amount;
-
-            // 找出本次能转的最小金额（要么还清，要么收满）
-            let transferAmount = Math.min(debitAmt, creditAmt);
-            
-            // 记录转账
-            if (transferAmount > 0) {
-                transactions.push({
-                    from: debtor.name,
-                    to: creditor.name,
-                    amount: transferAmount
-                });
-            }
-
-            // 更新余额
-            debtor.amount += transferAmount;
-            creditor.amount -= transferAmount;
-
-            // 处理精度问题
-            debtor.amount = Math.round(debtor.amount * 100) / 100;
-            creditor.amount = Math.round(creditor.amount * 100) / 100;
-
-            // 如果欠款人还清了，处理下一个欠款人
-            if (Math.abs(debtor.amount) < 0.01) {
-                i++;
-            }
-            // 如果收款人收满了，处理下一个收款人
-            if (Math.abs(creditor.amount) < 0.01) {
-                j++;
-            }
-        }
-
-        setTransferPlan(transactions);
+        setTransferPlan(buildTransferPlan(stats));
         setOpenPlan(true);
     };
 
