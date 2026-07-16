@@ -2,10 +2,10 @@
 
 ## 状态
 
-- 状态：MVP 已实现，生产已发布；开发环境 bug 修复验证通过
+- 状态：MVP 已实现，生产已发布；交互 bug 修复已再次发布
 - 对应计划：`future/accounting-export-image/plan/PLAN.md`
 - 开始时间：2026-07-16
-- 当前阶段：前端导出分享图已接入活动详情页，完成生产发布并补充开发环境交互修复
+- 当前阶段：前端导出分享图已接入活动详情页，完成生产发布和交互 bug 修复发布
 
 ## 已完成
 
@@ -43,6 +43,9 @@
 - `bash release-sh/deploy-prod.sh check`：通过；生产 schema `5 -> 5`，未执行 migration。
 - `bash release-sh/deploy-prod.sh all`：通过；release `20260715221355-d549b12785b1`，前后端健康检查通过。
 - 生产备份：`/var/backups/scorehub/20260715221355-d549b12785b1/accounting.db`。
+- `bash release-sh/deploy-prod.sh check`：通过；本次生产 schema `5 -> 5`，未执行 migration。
+- `bash release-sh/deploy-prod.sh all`：通过；release `20260716154256-f296379d0495`，前后端健康检查通过。
+- 本次生产备份：`/var/backups/scorehub/20260716154256-f296379d0495/accounting.db`。
 
 ## 阻塞与恢复提示
 
