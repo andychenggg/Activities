@@ -22,6 +22,7 @@ import ShareIcon from '@mui/icons-material/Share';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
+import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
 import PersonTable from "../components/PersonTable";
 import ExpenseTable from "../components/ExpenseTable";
 import StatsCard from "../components/StatsCard";
@@ -128,38 +129,56 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
         }
     };
 
-    const handleExportImage = async () => {
+    const createExportImage = async () => createAccountingShareImage({
+        activity: detail.activity,
+        persons: detail.persons,
+        expenses: detail.expenses,
+        stats,
+        transferPlan: buildTransferPlan(stats),
+    });
+
+    const handleDownloadImage = async () => {
         if (!detail || !stats || exportLoading) return;
         setExportLoading(true);
         setExportMessage("");
         try {
-            const result = await createAccountingShareImage({
-                activity: detail.activity,
-                persons: detail.persons,
-                expenses: detail.expenses,
-                stats,
-                transferPlan: buildTransferPlan(stats),
-            });
+            const result = await createExportImage();
+            downloadAccountingShareImage(result.blob, result.file.name);
+            setExportMessage("分享图已下载，请直接发送给他人");
+        } catch (error) {
+            console.error("下载分享图失败", error);
+            setExportMessage("下载失败，请稍后重试");
+        } finally {
+            setExportLoading(false);
+        }
+    };
+
+    const handleShareImage = async () => {
+        if (!detail || !stats || exportLoading) return;
+        setExportLoading(true);
+        setExportMessage("");
+        try {
+            const result = await createExportImage();
 
             const canShareFile = typeof navigator.share === "function"
                 && typeof navigator.canShare === "function"
                 && navigator.canShare({ files: [result.file] });
 
-            if (canShareFile) {
-                await navigator.share({
-                    title: `${detail.activity.name}结算单`,
-                    text: "活动账本结算单",
-                    files: [result.file],
-                });
-                setExportMessage("分享面板已打开");
-            } else {
-                downloadAccountingShareImage(result.blob, result.file.name);
-                setExportMessage("分享图已下载，请直接发送给他人");
+            if (!canShareFile) {
+                setExportMessage("当前浏览器不支持直接分享，请使用“下载分享图”后发送。");
+                return;
             }
+
+            await navigator.share({
+                title: `${detail.activity.name}结算单`,
+                text: "活动账本结算单",
+                files: [result.file],
+            });
+            setExportMessage("分享面板已打开");
         } catch (error) {
             if (error?.name !== "AbortError") {
-                console.error("导出分享图失败", error);
-                setExportMessage("导出失败，请稍后重试");
+                console.error("分享图片失败", error);
+                setExportMessage("分享失败，请使用“下载分享图”后发送。");
             }
         } finally {
             setExportLoading(false);
@@ -287,34 +306,22 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                                 </Typography>
                             </Box>
                             
-                            <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }}>
-                                <Button
-                                    size="small"
-                                    variant="outlined"
-                                    startIcon={<ImageOutlinedIcon />}
-                                    onClick={handleExportImage}
-                                    disabled={exportLoading || !stats}
-                                    sx={{ whiteSpace: "nowrap" }}
-                                >
-                                    {exportLoading ? "生成中..." : "导出分享图"}
-                                </Button>
-                                <IconButton
-                                    size="small"
-                                    onClick={() => {
-                                        setEditName(detail.activity.name); // 确保编辑状态是最新名字
-                                        setIsEditing(true);
-                                    }}
-                                    sx={{
-                                        opacity: 0.9,
-                                        transition: '0.2s',
-                                        border: `1px solid ${theme.palette.divider}`,
-                                        bgcolor: '#fff',
-                                        '&:hover': { opacity: 1, bgcolor: theme.palette.primary.light, color: theme.palette.primary.main }
-                                    }}
-                                >
-                                    <EditIcon fontSize={isMobile ? "small" : "medium"} />
-                                </IconButton>
-                            </Stack>
+                            <IconButton
+                                size="small"
+                                onClick={() => {
+                                    setEditName(detail.activity.name); // 确保编辑状态是最新名字
+                                    setIsEditing(true);
+                                }}
+                                sx={{
+                                    opacity: 0.9,
+                                    transition: '0.2s',
+                                    border: `1px solid ${theme.palette.divider}`,
+                                    bgcolor: '#fff',
+                                    '&:hover': { opacity: 1, bgcolor: theme.palette.primary.light, color: theme.palette.primary.main }
+                                }}
+                            >
+                                <EditIcon fontSize={isMobile ? "small" : "medium"} />
+                            </IconButton>
                         </Box>
                     )}
                 </Box>
@@ -322,7 +329,7 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
 
             {/* 2. 主内容区域 */}
 
-            {/* 分享链接设置 */}
+            {/* 导出与共享 */}
             <Paper
                 elevation={3}
                 sx={{
@@ -334,38 +341,72 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                     boxShadow: '0 18px 44px rgba(15,23,42,0.06)',
                 }}
             >
-                <Stack direction={isMobile ? "column" : "row"} spacing={2} alignItems="center">
-                    <Box sx={{ flex: 1 }}>
-                        <Typography variant="h6" fontWeight={700} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                            <ShareIcon color="primary" /> 共享查看链接
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                            允许他人无需登录查看此活动，链接将在有效期后自动失效。
-                        </Typography>
-                    </Box>
+                <Stack spacing={2}>
+                    <Stack direction={isMobile ? "column" : "row"} spacing={2} alignItems={isMobile ? "stretch" : "center"}>
+                        <Box sx={{ flex: 1 }}>
+                            <Typography variant="h6" fontWeight={700} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                <ImageOutlinedIcon color="primary" /> 导出与共享
+                            </Typography>
+                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                                可下载结算图片、直接分享图片，或生成免登录查看链接。
+                            </Typography>
+                        </Box>
+                        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                            <Button
+                                variant="outlined"
+                                startIcon={<FileDownloadOutlinedIcon />}
+                                onClick={handleDownloadImage}
+                                disabled={exportLoading || !stats}
+                                sx={{ whiteSpace: "nowrap" }}
+                            >
+                                {exportLoading ? "生成中..." : "下载分享图"}
+                            </Button>
+                            <Button
+                                variant="contained"
+                                startIcon={<ShareIcon />}
+                                onClick={handleShareImage}
+                                disabled={exportLoading || !stats}
+                                sx={{ whiteSpace: "nowrap" }}
+                            >
+                                分享图片
+                            </Button>
+                        </Stack>
+                    </Stack>
 
-                    <Stack direction="row" spacing={1} alignItems="center">
-                        <TextField
-                            type="number"
-                            label="有效天数"
-                            size="small"
-                            value={shareDays}
-                            onChange={(e) => setShareDays(e.target.value)}
-                            inputProps={{ min: 1, max: 365 }}
-                            sx={{ width: 130 }}
-                        />
-                        <Button
-                            variant="contained"
-                            startIcon={<ShareIcon />}
-                            onClick={handleCreateShare}
-                            disabled={shareLoading}
-                            sx={{
-                                background: 'linear-gradient(135deg, #18d4ff 0%, #177dff 100%)',
-                                boxShadow: '0 12px 24px rgba(23,125,255,0.22)',
-                            }}
-                        >
-                            {shareLoading ? "生成中..." : "生成链接"}
-                        </Button>
+                    <Divider />
+
+                    <Stack direction={isMobile ? "column" : "row"} spacing={2} alignItems={isMobile ? "stretch" : "center"}>
+                        <Box sx={{ flex: 1 }}>
+                            <Typography sx={{ fontWeight: 800 }}>
+                                共享查看链接
+                            </Typography>
+                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.35 }}>
+                                允许他人无需登录查看此活动，链接将在有效期后自动失效。
+                            </Typography>
+                        </Box>
+                        <Stack direction={isMobile ? "column" : "row"} spacing={1} alignItems={isMobile ? "stretch" : "center"}>
+                            <TextField
+                                type="number"
+                                label="有效天数"
+                                size="small"
+                                value={shareDays}
+                                onChange={(e) => setShareDays(e.target.value)}
+                                inputProps={{ min: 1, max: 365 }}
+                                sx={{ width: isMobile ? "100%" : 130 }}
+                            />
+                            <Button
+                                variant="contained"
+                                startIcon={<ShareIcon />}
+                                onClick={handleCreateShare}
+                                disabled={shareLoading}
+                                sx={{
+                                    background: 'linear-gradient(135deg, #18d4ff 0%, #177dff 100%)',
+                                    boxShadow: '0 12px 24px rgba(23,125,255,0.22)',
+                                }}
+                            >
+                                {shareLoading ? "生成中..." : "生成链接"}
+                            </Button>
+                        </Stack>
                     </Stack>
                 </Stack>
 
@@ -399,7 +440,7 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                 )}
 
                 {exportMessage && (
-                    <Typography color={exportMessage.includes("失败") ? "error" : "primary"} sx={{ mt: 1 }}>
+                    <Typography color={exportMessage.includes("失败") || exportMessage.includes("不支持") ? "error" : "primary"} sx={{ mt: 1 }}>
                         {exportMessage}
                     </Typography>
                 )}
