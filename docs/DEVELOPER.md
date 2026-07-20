@@ -101,13 +101,18 @@
 ### 德州扑克简易现金桌
 - `GET/POST /texas-holdem/games` — 当前用户的牌局列表和创建；支持 2-10 人、初始筹码、小盲、大盲。
 - `GET /texas-holdem/games/:gameId` — 创建者读取完整牌局快照、当前手和统计。
-- `POST /texas-holdem/games/:gameId/commands` — 创建者执行开始、继续下一手、结束、逐街提交/复核、Take、补码、借贷和踢人；`end_game` 会保留最近一次完成 Take，并丢弃当前未完成手。
+- `DELETE /texas-holdem/games/:gameId` — 创建者删除自己已经结束的牌局；等待中或进行中的牌局返回 409，删除通过级联外键清理全部德扑历史数据和邀请链接。
+- `POST /texas-holdem/games/:gameId/commands` — 创建者执行开始、继续下一手、结束、逐街提交/复核、Take、补码、借贷和踢人；`back_to_street_decision` 可撤回主动进入的 Take 并返回当前街道选择；`end_game` 会保留最近一次完成 Take，并丢弃当前未完成手。
 - `POST /texas-holdem/games/:gameId/invite/rotate` — 创建者轮换邀请令牌。
 - `GET/POST /public/texas-holdem/:inviteToken`、`/join` — 游客读取牌桌、创建观战身份；坐下和站起通过 command 执行。
 - `POST /public/texas-holdem/:inviteToken/commands` — 游客使用观战令牌执行 `sit_down`、`stand_up` 和牌桌记录命令；创建者可通过登录命令 `kick_player` 释放座位。
 - 所有命令都需要 `expectedRevision`；版本过期返回 409。游客加入返回一次性原始座位令牌，服务端只保存令牌哈希。
 - 牌局快照的 `current_hand.positions` 返回当前实际在桌玩家的 `button_seat`、`small_blind_seat`、`big_blind_seat` 和 `under_the_gun_seat`；等待开局时前端按 `game.button_seat` 预览第一手位置。
-- `submit_street` 成功后立即保留该玩家的提交状态；任一提交存在时前端展示全员本街明细。`street_decision` 只有创建者可执行，但服务端仍要求所有未弃牌玩家确认本街。
+- `submit_street` 成功后立即保留该玩家的提交状态；任一提交存在时前端展示全员本街明细。`street_decision` 只有创建者可执行，但服务端要求本手所有参与者（包括已弃牌玩家）确认本街。
+- 只有创建者主动选择 `street_decision(choice=take)` 后才允许 `back_to_street_decision`；返回会删除未完成 Take 结果、清除当前街的 Take 决定并恢复 `street_review`。自动全下进入 Take 不允许返回。
+- `submit_street` 使用 `totalContribution` 记录本街总入池额，包含自动盲注；服务端将其减去 `forced_amount` 后保存为新增投入，旧字段名 `contribution` 仍可传入但同样按总入池口径解析。
+- 牌局统计只汇总 `texas_holdem_hands.status = 'completed'` 的手牌；当前手的街道入池、Take、手数和胜局不会实时进入统计，牌桌当前底池和筹码仍从实时快照展示。
+- 手末筹码调整不校验玩家筹码总和守恒，只校验所有当前在桌玩家均有非负整数调整值，用于现场兜底修正。
 
 ### 管理员
 - `POST /admin/users` — 创建用户（role 固定 user）
@@ -131,7 +136,7 @@
 - `configs / config_persons`（模板）
 - `share_links(activity_id, token UNIQUE, expires_at, created_at)`
 - `big_two_games / big_two_players / big_two_rounds / big_two_round_results / big_two_summary_shares` 保存牌局、玩家、逐把输入和公开战绩令牌；schema v2 通过显式 migration 升级。
-- `texas_holdem_games / texas_holdem_participants / texas_holdem_seats / texas_holdem_invites / texas_holdem_hands / texas_holdem_hand_players / texas_holdem_street_entries / texas_holdem_take_results / texas_holdem_loans / texas_holdem_loan_confirmations / texas_holdem_bankroll_votes / texas_holdem_events` 保存现金桌配置、参与者观战身份、座位、四街投入、Take、借贷确认和协作事件；schema v5 通过显式 migration 升级。
+- `texas_holdem_games / texas_holdem_participants / texas_holdem_seats / texas_holdem_invites / texas_holdem_hands / texas_holdem_hand_players / texas_holdem_street_entries / texas_holdem_take_results / texas_holdem_stack_adjustments / texas_holdem_loans / texas_holdem_loan_confirmations / texas_holdem_bankroll_votes / texas_holdem_events` 保存现金桌配置、参与者观战身份、座位、四街投入、Take、手末筹码复核、借贷确认和协作事件；schema v6 通过显式 migration 升级。
 
 ## 前端要点
 - 普通用户登录后进入 Dashboard，再进入具体子功能；受保护路由会在登录后恢复原目标 URL。
@@ -146,6 +151,7 @@
 - 角色/权限依赖 `auth/status`；确保前端请求带 `withCredentials`.
 - 分享链接不会自动废弃旧 token，如需强制单链可在 `/activities/:id/share` 插入前先删除旧记录。
 - 德扑邀请链接是单个可轮换令牌；牌局结束后仍可访问，但只读。德扑金额统一使用非负整数虚拟筹码，不做人民币换算。
+- 牌局进入 `settled` 后座位操作锁定；前端隐藏站起/坐下/踢出入口，后端相关 command 统一返回 `409`。
 - 德扑四街输入代表实际入池额，未跟注退回需在录入前扣除；系统根据累计投入层级计算主池和边池，Take 页面按每人总额输入并由服务端验证池级资格。
 - 德扑底池资格展示使用座位索引标签（例如“座位 3、座位 4”），不直接暴露内部 seat id。
 - 更新依赖或构建时请使用 Node 20+，避免 better-sqlite3 引擎警告。

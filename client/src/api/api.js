@@ -119,6 +119,7 @@ export const api = {
     getTexasHoldemGames: (q = "") => axios.get(`${API_BASE}/texas-holdem/games`, { params: q ? { q } : {} }),
     createTexasHoldemGame: (data) => axios.post(`${API_BASE}/texas-holdem/games`, data),
     getTexasHoldemGame: (gameId) => axios.get(`${API_BASE}/texas-holdem/games/${gameId}`),
+    deleteTexasHoldemGame: (gameId) => axios.delete(`${API_BASE}/texas-holdem/games/${gameId}`),
     texasHoldemCommand: (gameId, data) => axios.post(`${API_BASE}/texas-holdem/games/${gameId}/commands`, data),
     rotateTexasHoldemInvite: (gameId, data) => axios.post(`${API_BASE}/texas-holdem/games/${gameId}/invite/rotate`, data),
     getPublicTexasHoldem: (token, participantToken = "") => axios.get(`${API_BASE}/public/texas-holdem/${token}`, {

@@ -108,15 +108,57 @@ test('texas holdem public seating, revision locking, street review and Take flow
         });
         assert.equal(stale.response.status, 409);
 
+        const foldGame = await request('/texas-holdem/games', { method: 'POST', cookie, body: {
+            name: '弃牌确认测试桌', seatCount: 2, initialStack: 1000, smallBlind: 10, bigBlind: 20,
+        } });
+        const foldInvite = foldGame.data.inviteToken;
+        const foldJoin = await request(`/public/texas-holdem/${foldInvite}/join`, { method: 'POST', body: { name: 'FoldGuest' } });
+        const foldToken = foldJoin.data.participantToken;
+        const foldSit = await request(`/public/texas-holdem/${foldInvite}/commands`, {
+            method: 'POST', body: { command: 'sit_down', participantToken: foldToken, expectedRevision: foldJoin.data.snapshot.game.revision, seatIndex: 1 },
+        });
+        const foldStart = await request(`/texas-holdem/games/${foldGame.data.id}/commands`, {
+            method: 'POST', cookie, body: { command: 'start_game', expectedRevision: foldSit.data.snapshot.game.revision },
+        });
+        let foldSnapshot = foldStart.data.snapshot;
+        const foldedSubmit = await request(`/texas-holdem/games/${foldGame.data.id}/commands`, {
+            method: 'POST', cookie,
+            body: { command: 'submit_street', expectedRevision: foldSnapshot.game.revision, totalContribution: 30, folded: true },
+        });
+        assert.equal(foldedSubmit.response.status, 200);
+        foldSnapshot = foldedSubmit.data.snapshot;
+        assert.equal(foldSnapshot.current_hand.status, 'preflop');
+        assert.equal(foldSnapshot.current_hand.pot_total, 50);
+        assert.equal(foldSnapshot.current_hand.current_entries.find(entry => entry.seat_id === foldSnapshot.actor_seat_id)?.folded, true);
+        const liveSubmit = await request(`/public/texas-holdem/${foldInvite}/commands`, {
+            method: 'POST', body: { command: 'submit_street', participantToken: foldToken, expectedRevision: foldSnapshot.game.revision, totalContribution: 20, folded: false },
+        });
+        assert.equal(liveSubmit.response.status, 200);
+        foldSnapshot = liveSubmit.data.snapshot;
+        assert.equal(foldSnapshot.current_hand.status, 'street_review');
+        const hostFoldConfirm = await request(`/texas-holdem/games/${foldGame.data.id}/commands`, {
+            method: 'POST', cookie, body: { command: 'confirm_street', expectedRevision: foldSnapshot.game.revision },
+        });
+        assert.equal(hostFoldConfirm.response.status, 200);
+        foldSnapshot = hostFoldConfirm.data.snapshot;
+        assert.equal(foldSnapshot.current_hand.status, 'street_review');
+        const guestFoldConfirm = await request(`/public/texas-holdem/${foldInvite}/commands`, {
+            method: 'POST', body: { command: 'confirm_street', participantToken: foldToken, expectedRevision: foldSnapshot.game.revision },
+        });
+        assert.equal(guestFoldConfirm.response.status, 200);
+        foldSnapshot = guestFoldConfirm.data.snapshot;
+        assert.equal(foldSnapshot.current_hand.status, 'bankroll_decision');
+        assert.equal(foldSnapshot.stats.find(item => item.name === 'FoldGuest').total_taken, 0);
+
         const hostSubmit = await request(`/texas-holdem/games/${gameId}/commands`, {
             method: 'POST', cookie,
-            body: { command: 'submit_street', expectedRevision: snapshot.game.revision, contribution: 100, folded: false },
+            body: { command: 'submit_street', expectedRevision: snapshot.game.revision, totalContribution: 100, folded: false },
         });
         assert.equal(hostSubmit.response.status, 200);
         snapshot = hostSubmit.data.snapshot;
 
         const guestSubmit = await request(`/public/texas-holdem/${invite}/commands`, {
-            method: 'POST', body: { command: 'submit_street', participantToken: guestToken, expectedRevision: snapshot.game.revision, contribution: 100, folded: false },
+            method: 'POST', body: { command: 'submit_street', participantToken: guestToken, expectedRevision: snapshot.game.revision, totalContribution: 100, folded: false },
         });
         assert.equal(guestSubmit.response.status, 200);
         snapshot = guestSubmit.data.snapshot;
@@ -146,9 +188,35 @@ test('texas holdem public seating, revision locking, street review and Take flow
         snapshot = hostDecision.data.snapshot;
         assert.equal(snapshot.current_hand.status, 'take_entry');
 
+        const guestBackToStreetDecision = await request(`/public/texas-holdem/${invite}/commands`, {
+            method: 'POST',
+            body: { command: 'back_to_street_decision', participantToken: guestToken, expectedRevision: snapshot.game.revision },
+        });
+        assert.equal(guestBackToStreetDecision.response.status, 403);
+
+        const backToStreetDecision = await request(`/texas-holdem/games/${gameId}/commands`, {
+            method: 'POST',
+            cookie,
+            body: { command: 'back_to_street_decision', expectedRevision: snapshot.game.revision },
+        });
+        assert.equal(backToStreetDecision.response.status, 200);
+        snapshot = backToStreetDecision.data.snapshot;
+        assert.equal(snapshot.current_hand.status, 'street_review');
+        assert.equal(snapshot.current_hand.take_results.length, 0);
+        assert.equal(snapshot.current_hand.current_entries.every(entry => entry.confirmed), true);
+
+        const hostDecisionAgain = await request(`/texas-holdem/games/${gameId}/commands`, {
+            method: 'POST',
+            cookie,
+            body: { command: 'street_decision', choice: 'take', expectedRevision: snapshot.game.revision },
+        });
+        assert.equal(hostDecisionAgain.response.status, 200);
+        snapshot = hostDecisionAgain.data.snapshot;
+        assert.equal(snapshot.current_hand.status, 'take_entry');
+
         const takeCommands = [
             [`/texas-holdem/games/${gameId}/commands`, cookie, { amount: 0 }],
-            [`/public/texas-holdem/${invite}/commands`, null, { participantToken: guestToken, amount: 230 }],
+            [`/public/texas-holdem/${invite}/commands`, null, { participantToken: guestToken, amount: 200 }],
         ];
         for (const [route, actorCookie, extra] of takeCommands) {
             const submitted = await request(route, { method: 'POST', cookie: actorCookie || undefined, body: { command: 'submit_take', expectedRevision: snapshot.game.revision, ...extra } });
@@ -164,7 +232,37 @@ test('texas holdem public seating, revision locking, street review and Take flow
             snapshot = confirmed.data.snapshot;
         }
         assert.equal(snapshot.current_hand.status, 'bankroll_decision');
-        assert.equal(snapshot.stats.find(item => item.name === 'Bob').total_taken, 230);
+        assert.equal(snapshot.stats.find(item => item.name === 'Bob').total_taken, 0);
+        const blockedBeforeAdjustment = await request(`/texas-holdem/games/${gameId}/commands`, {
+            method: 'POST', cookie,
+            body: { command: 'start_next_hand', expectedRevision: snapshot.game.revision },
+        });
+        assert.equal(blockedBeforeAdjustment.response.status, 409);
+        const adjustmentValues = snapshot.current_hand.stack_adjustments.map(adjustment => ({ seatId: adjustment.seat_id, stack: adjustment.proposed_stack }));
+        const adjustmentOriginalTotal = adjustmentValues.reduce((sum, adjustment) => sum + adjustment.stack, 0);
+        adjustmentValues[0].stack += 1;
+        const adjustmentSubmit = await request(`/texas-holdem/games/${gameId}/commands`, {
+            method: 'POST', cookie,
+            body: {
+                command: 'submit_stack_adjustment',
+                expectedRevision: snapshot.game.revision,
+                adjustments: adjustmentValues,
+            },
+        });
+        assert.equal(adjustmentSubmit.response.status, 200);
+        assert.notEqual(adjustmentValues.reduce((sum, adjustment) => sum + adjustment.stack, 0), adjustmentOriginalTotal);
+        snapshot = adjustmentSubmit.data.snapshot;
+        for (const [route, actorCookie, extra] of [
+            [`/texas-holdem/games/${gameId}/commands`, cookie, {}],
+            [`/public/texas-holdem/${invite}/commands`, null, { participantToken: guestToken }],
+        ]) {
+            const confirmed = await request(route, { method: 'POST', cookie: actorCookie || undefined, body: { command: 'confirm_stack_adjustment', expectedRevision: snapshot.game.revision, ...extra } });
+            assert.equal(confirmed.response.status, 200);
+            snapshot = confirmed.data.snapshot;
+        }
+        assert.equal(snapshot.current_hand.stack_adjustment_complete, true);
+        assert.equal(snapshot.seats.find(seat => seat.id === adjustmentValues[0].seatId).current_stack, adjustmentValues[0].stack);
+        assert.equal(snapshot.seats.find(seat => seat.id === adjustmentValues[1].seatId).current_stack, adjustmentValues[1].stack);
         const guestContinue = await request(`/public/texas-holdem/${invite}/commands`, {
             method: 'POST',
             body: { command: 'start_next_hand', participantToken: guestToken, expectedRevision: snapshot.game.revision },
@@ -178,10 +276,14 @@ test('texas holdem public seating, revision locking, street review and Take flow
         assert.equal(continued.response.status, 200);
         snapshot = continued.data.snapshot;
         assert.equal(snapshot.current_hand.hand_number, 2);
+        const bobStatsBeforeCurrentHand = snapshot.stats.find(item => item.name === 'Bob');
+        assert.equal(bobStatsBeforeCurrentHand.total_contributed, 100);
+        assert.equal(bobStatsBeforeCurrentHand.total_taken, 200);
+        assert.equal(bobStatsBeforeCurrentHand.hands_played, 1);
         const partialNextHand = await request(`/texas-holdem/games/${gameId}/commands`, {
             method: 'POST',
             cookie,
-            body: { command: 'submit_street', expectedRevision: snapshot.game.revision, contribution: 10, folded: false },
+            body: { command: 'submit_street', expectedRevision: snapshot.game.revision, totalContribution: 20, folded: false },
         });
         assert.equal(partialNextHand.response.status, 200);
         snapshot = partialNextHand.data.snapshot;
@@ -193,10 +295,38 @@ test('texas holdem public seating, revision locking, street review and Take flow
         assert.equal(ended.response.status, 200);
         assert.equal(ended.data.snapshot.game.status, 'settled');
         assert.equal(ended.data.snapshot.current_hand, null);
+        const standAfterEnd = await request(`/texas-holdem/games/${gameId}/commands`, {
+            method: 'POST',
+            cookie,
+            body: { command: 'stand_up', expectedRevision: ended.data.snapshot.game.revision },
+        });
+        assert.equal(standAfterEnd.response.status, 409);
+        const kickAfterEnd = await request(`/texas-holdem/games/${gameId}/commands`, {
+            method: 'POST',
+            cookie,
+            body: { command: 'kick_player', seatId: guestSeat.id, expectedRevision: ended.data.snapshot.game.revision },
+        });
+        assert.equal(kickAfterEnd.response.status, 409);
+
+        const deleted = await request(`/texas-holdem/games/${gameId}`, {
+            method: 'DELETE',
+            cookie,
+        });
+        assert.equal(deleted.response.status, 200);
+        assert.deepEqual(deleted.data, { deleted: true, id: gameId });
+        const deletedView = await request(`/texas-holdem/games/${gameId}`, { cookie });
+        assert.equal(deletedView.response.status, 404);
+        const deletedPublicView = await request(`/public/texas-holdem/${invite}`);
+        assert.equal(deletedPublicView.response.status, 404);
 
         const loanGame = await request('/texas-holdem/games', { method: 'POST', cookie, body: {
             name: '借贷测试桌', seatCount: 4, initialStack: 10, smallBlind: 5, bigBlind: 10,
         } });
+        const deleteWaiting = await request(`/texas-holdem/games/${loanGame.data.id}`, {
+            method: 'DELETE',
+            cookie,
+        });
+        assert.equal(deleteWaiting.response.status, 409);
         const loanInvite = loanGame.data.inviteToken;
         const loanJoin = await request(`/public/texas-holdem/${loanInvite}/join`, { method: 'POST', body: { name: 'Bob' } });
         const loanGuestToken = loanJoin.data.participantToken;
@@ -251,11 +381,11 @@ test('texas holdem public seating, revision locking, street review and Take flow
             body: { command: 'change_seat', participantToken: loanGuestToken, expectedRevision: loanSnapshot.game.revision, seatIndex: 1 },
         });
         assert.equal(movedAfterStart.response.status, 409);
-        const loanHostSubmit = await request(`/texas-holdem/games/${loanGame.data.id}/commands`, { method: 'POST', cookie, body: { command: 'submit_street', expectedRevision: loanSnapshot.game.revision, contribution: 10, folded: false } });
+        const loanHostSubmit = await request(`/texas-holdem/games/${loanGame.data.id}/commands`, { method: 'POST', cookie, body: { command: 'submit_street', expectedRevision: loanSnapshot.game.revision, totalContribution: 10, folded: false } });
         loanSnapshot = loanHostSubmit.data.snapshot;
-        const loanGuestSubmit = await request(`/public/texas-holdem/${loanInvite}/commands`, { method: 'POST', body: { command: 'submit_street', participantToken: loanGuestToken, expectedRevision: loanSnapshot.game.revision, contribution: 0, folded: false } });
+        const loanGuestSubmit = await request(`/public/texas-holdem/${loanInvite}/commands`, { method: 'POST', body: { command: 'submit_street', participantToken: loanGuestToken, expectedRevision: loanSnapshot.game.revision, totalContribution: 10, folded: false } });
         loanSnapshot = loanGuestSubmit.data.snapshot;
-        const loanThirdSubmit = await request(`/public/texas-holdem/${loanInvite}/commands`, { method: 'POST', body: { command: 'submit_street', participantToken: loanGuestTokenTwo, expectedRevision: loanSnapshot.game.revision, contribution: 5, folded: false } });
+        const loanThirdSubmit = await request(`/public/texas-holdem/${loanInvite}/commands`, { method: 'POST', body: { command: 'submit_street', participantToken: loanGuestTokenTwo, expectedRevision: loanSnapshot.game.revision, totalContribution: 10, folded: false } });
         loanSnapshot = loanThirdSubmit.data.snapshot;
         for (const [route, actorCookie, extra] of [
             [`/texas-holdem/games/${loanGame.data.id}/commands`, cookie, {}],
@@ -290,6 +420,28 @@ test('texas holdem public seating, revision locking, street review and Take flow
             loanSnapshot = confirmed.data.snapshot;
         }
         assert.equal(loanSnapshot.current_hand.status, 'bankroll_decision');
+        const loanBlockedBeforeAdjustment = await request(`/texas-holdem/games/${loanGame.data.id}/commands`, { method: 'POST', cookie, body: { command: 'propose_loan', expectedRevision: loanSnapshot.game.revision, borrowerSeatId: loanHostSeat, lenderSeatId: loanGuestSeat, amount: 10 } });
+        assert.equal(loanBlockedBeforeAdjustment.response.status, 409);
+        const loanAdjustmentSubmit = await request(`/texas-holdem/games/${loanGame.data.id}/commands`, {
+            method: 'POST', cookie,
+            body: {
+                command: 'submit_stack_adjustment',
+                expectedRevision: loanSnapshot.game.revision,
+                adjustments: loanSnapshot.current_hand.stack_adjustments.map(adjustment => ({ seatId: adjustment.seat_id, stack: adjustment.proposed_stack })),
+            },
+        });
+        assert.equal(loanAdjustmentSubmit.response.status, 200);
+        loanSnapshot = loanAdjustmentSubmit.data.snapshot;
+        for (const [route, actorCookie, extra] of [
+            [`/texas-holdem/games/${loanGame.data.id}/commands`, cookie, {}],
+            [`/public/texas-holdem/${loanInvite}/commands`, null, { participantToken: loanGuestToken }],
+            [`/public/texas-holdem/${loanInvite}/commands`, null, { participantToken: loanGuestTokenTwo }],
+        ]) {
+            const confirmed = await request(route, { method: 'POST', cookie: actorCookie || undefined, body: { command: 'confirm_stack_adjustment', expectedRevision: loanSnapshot.game.revision, ...extra } });
+            assert.equal(confirmed.response.status, 200);
+            loanSnapshot = confirmed.data.snapshot;
+        }
+        assert.equal(loanSnapshot.current_hand.stack_adjustment_complete, true);
         const guestCannotInitialize = await request(`/public/texas-holdem/${loanInvite}/commands`, { method: 'POST', body: { command: 'propose_loan', participantToken: loanGuestToken, expectedRevision: loanSnapshot.game.revision, borrowerSeatId: loanHostSeat, lenderSeatId: loanGuestSeat, amount: 10 } });
         assert.equal(guestCannotInitialize.response.status, 403);
         const proposedLoan = await request(`/texas-holdem/games/${loanGame.data.id}/commands`, { method: 'POST', cookie, body: { command: 'propose_loan', expectedRevision: loanSnapshot.game.revision, borrowerSeatId: loanHostSeat, lenderSeatId: loanGuestSeat, amount: 10 } });

@@ -251,6 +251,20 @@ CREATE TABLE IF NOT EXISTS texas_holdem_take_results (
     UNIQUE(hand_id, seat_id)
 );
 
+CREATE TABLE IF NOT EXISTS texas_holdem_stack_adjustments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hand_id INTEGER NOT NULL,
+    seat_id INTEGER NOT NULL,
+    proposed_stack INTEGER NOT NULL CHECK (proposed_stack >= 0),
+    submitted INTEGER NOT NULL DEFAULT 1 CHECK (submitted IN (0, 1)),
+    confirmed INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0, 1)),
+    applied INTEGER NOT NULL DEFAULT 0 CHECK (applied IN (0, 1)),
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(hand_id) REFERENCES texas_holdem_hands(id) ON DELETE CASCADE,
+    FOREIGN KEY(seat_id) REFERENCES texas_holdem_seats(id) ON DELETE CASCADE,
+    UNIQUE(hand_id, seat_id)
+);
+
 CREATE TABLE IF NOT EXISTS texas_holdem_loans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     game_id INTEGER NOT NULL,

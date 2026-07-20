@@ -267,6 +267,12 @@ function finalizeHand(db, game, hand, allocations, takeTotals) {
     const nextButton = getNextButtonSeat(activeBeforeNext, hand.button_seat);
     db.prepare(`UPDATE texas_holdem_games SET button_seat = ? WHERE id = ?`).run(nextButton, game.id);
     db.prepare(`UPDATE texas_holdem_hands SET status = 'bankroll_decision', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(hand.id);
+    db.prepare(`DELETE FROM texas_holdem_stack_adjustments WHERE hand_id = ?`).run(hand.id);
+    const insertAdjustment = db.prepare(`
+        INSERT INTO texas_holdem_stack_adjustments (hand_id, seat_id, proposed_stack, submitted, confirmed, applied)
+        VALUES (?, ?, ?, 1, 0, 0)
+    `);
+    activeBeforeNext.forEach(seat => insertAdjustment.run(hand.id, seat.id, seat.current_stack));
     return 'bankroll_decision';
 }
 
@@ -306,7 +312,7 @@ function getStats(db, game) {
         FROM texas_holdem_street_entries e
         JOIN texas_holdem_hands h ON h.id = e.hand_id
         JOIN texas_holdem_hand_players hp ON hp.hand_id = e.hand_id AND hp.seat_id = e.seat_id
-        WHERE h.game_id = ?
+        WHERE h.game_id = ? AND h.status = 'completed'
         GROUP BY hp.participant_id
     `).all(game.id);
     const takeRows = db.prepare(`
@@ -314,7 +320,7 @@ function getStats(db, game) {
         FROM texas_holdem_take_results t
         JOIN texas_holdem_hands h ON h.id = t.hand_id
         JOIN texas_holdem_hand_players hp ON hp.hand_id = t.hand_id AND hp.seat_id = t.seat_id
-        WHERE h.game_id = ?
+        WHERE h.game_id = ? AND h.status = 'completed'
         GROUP BY hp.participant_id
     `).all(game.id);
     const handRows = db.prepare(`
@@ -323,7 +329,7 @@ function getStats(db, game) {
         FROM texas_holdem_hand_players hp
         JOIN texas_holdem_hands h ON h.id = hp.hand_id
         LEFT JOIN texas_holdem_take_results t ON t.hand_id = hp.hand_id AND t.seat_id = hp.seat_id
-        WHERE h.game_id = ?
+        WHERE h.game_id = ? AND h.status = 'completed'
         GROUP BY hp.participant_id
     `).all(game.id);
     const loans = db.prepare(`
@@ -369,6 +375,13 @@ function getSnapshot(db, game) {
         const entries = getEntries(db, hand.id);
         const currentEntries = entries.filter(entry => entry.street === hand.current_street);
         const takeResults = db.prepare(`SELECT * FROM texas_holdem_take_results WHERE hand_id = ? ORDER BY seat_id`).all(hand.id);
+        const stackAdjustments = db.prepare(`
+            SELECT a.*, s.seat_index, s.name, s.status AS seat_status, s.current_stack
+            FROM texas_holdem_stack_adjustments a
+            JOIN texas_holdem_seats s ON s.id = a.seat_id
+            WHERE a.hand_id = ?
+            ORDER BY s.seat_index
+        `).all(hand.id);
         const votes = db.prepare(`SELECT * FROM texas_holdem_bankroll_votes WHERE hand_id = ? ORDER BY seat_id`).all(hand.id);
         const loans = db.prepare(`SELECT * FROM texas_holdem_loans WHERE hand_id = ? AND status <> 'cancelled' ORDER BY id DESC`).all(hand.id);
         const loanConfirmations = db.prepare(`
@@ -431,6 +444,17 @@ function getSnapshot(db, game) {
                 updated_at: entry.updated_at,
             })),
             take_results: takeResults.map(result => ({ ...result, amount: Number(result.amount), submitted: Boolean(result.submitted), confirmed: Boolean(result.confirmed) })),
+            stack_adjustments: stackAdjustments.map(adjustment => ({
+                seat_id: adjustment.seat_id,
+                seat_index: adjustment.seat_index,
+                name: adjustment.name,
+                proposed_stack: Number(adjustment.proposed_stack),
+                submitted: Boolean(adjustment.submitted),
+                confirmed: Boolean(adjustment.confirmed),
+                applied: Boolean(adjustment.applied),
+                current_stack: Number(adjustment.current_stack),
+            })),
+            stack_adjustment_complete: stackAdjustments.length > 0 && stackAdjustments.every(adjustment => adjustment.submitted && adjustment.confirmed && adjustment.applied),
             bankroll_votes: votes.map(vote => ({ seat_id: vote.seat_id, choice: vote.choice })),
             loans: loans.map(loan => ({
                 ...loan,
@@ -470,15 +494,42 @@ function getSnapshot(db, game) {
 }
 
 function allCurrentEntriesSubmitted(db, hand) {
-    const live = getLiveHandPlayers(getHandPlayers(db, hand.id));
+    const participants = getHandPlayers(db, hand.id).filter(player => player.seat_status !== 'left');
     const entries = db.prepare(`SELECT * FROM texas_holdem_street_entries WHERE hand_id = ? AND street = ?`).all(hand.id, hand.current_street);
-    return live.every(player => entries.find(entry => entry.seat_id === player.seat_id)?.submitted);
+    return participants.length > 0 && participants.every(player => entries.find(entry => entry.seat_id === player.seat_id)?.submitted);
 }
 
 function allCurrentEntriesConfirmed(db, hand) {
-    const live = getLiveHandPlayers(getHandPlayers(db, hand.id));
+    const participants = getHandPlayers(db, hand.id).filter(player => player.seat_status !== 'left');
     const entries = db.prepare(`SELECT * FROM texas_holdem_street_entries WHERE hand_id = ? AND street = ?`).all(hand.id, hand.current_street);
-    return live.every(player => entries.find(entry => entry.seat_id === player.seat_id)?.confirmed);
+    return participants.length > 0 && participants.every(player => {
+        const entry = entries.find(item => item.seat_id === player.seat_id);
+        return entry?.submitted && entry.confirmed;
+    });
+}
+
+function allStackAdjustmentsSubmitted(db, hand) {
+    const adjustments = db.prepare(`SELECT * FROM texas_holdem_stack_adjustments WHERE hand_id = ?`).all(hand.id);
+    return adjustments.length > 0 && adjustments.every(adjustment => adjustment.submitted);
+}
+
+function allStackAdjustmentsConfirmed(db, hand) {
+    const adjustments = db.prepare(`SELECT * FROM texas_holdem_stack_adjustments WHERE hand_id = ?`).all(hand.id);
+    return adjustments.length > 0 && adjustments.every(adjustment => adjustment.submitted && adjustment.confirmed);
+}
+
+function stackAdjustmentsComplete(db, hand) {
+    const adjustments = db.prepare(`SELECT * FROM texas_holdem_stack_adjustments WHERE hand_id = ?`).all(hand.id);
+    return adjustments.length > 0 && adjustments.every(adjustment => adjustment.submitted && adjustment.confirmed && adjustment.applied);
+}
+
+function applyStackAdjustments(db, hand) {
+    const adjustments = db.prepare(`SELECT * FROM texas_holdem_stack_adjustments WHERE hand_id = ?`).all(hand.id);
+    adjustments.forEach(adjustment => {
+        db.prepare(`UPDATE texas_holdem_seats SET current_stack = ? WHERE id = ?`).run(adjustment.proposed_stack, adjustment.seat_id);
+        db.prepare(`UPDATE texas_holdem_hand_players SET ending_stack = ? WHERE hand_id = ? AND seat_id = ?`).run(adjustment.proposed_stack, hand.id, adjustment.seat_id);
+    });
+    db.prepare(`UPDATE texas_holdem_stack_adjustments SET applied = 1, updated_at = CURRENT_TIMESTAMP WHERE hand_id = ?`).run(hand.id);
 }
 
 function allTakeSubmitted(db, hand) {
@@ -493,7 +544,7 @@ function allTakeConfirmed(db, hand) {
     return live.every(player => results.find(result => result.seat_id === player.seat_id)?.confirmed);
 }
 
-function autoWinner(db, game, hand, actor, eventPayload) {
+function autoWinner(db, game, hand, eventPayload) {
     const live = getLiveHandPlayers(getHandPlayers(db, hand.id));
     if (live.length !== 1) return false;
     const pots = getHandPots(db, hand.id);
@@ -570,7 +621,7 @@ function executeCommand(db, gameId, req, body, publicToken) {
         assertExpectedRevision(game, body);
         const actor = getActor(db, gameId, req, publicToken || body.participantToken || body.participant_token);
         const command = body.command;
-        const hostCommands = new Set(['start_game', 'start_next_hand', 'end_game', 'rotate_invite', 'kick_player']);
+        const hostCommands = new Set(['start_game', 'start_next_hand', 'end_game', 'rotate_invite', 'kick_player', 'back_to_street_decision']);
         if (hostCommands.has(command) && (!actor || !actor.is_host)) throw new TexasError(403, '只有创建者可以执行此操作');
         if (!actor && !hostCommands.has(command)) throw new TexasError(401, '需要有效的玩家令牌');
         if (actor) touchActor(db, actor);
@@ -588,6 +639,7 @@ function executeCommand(db, gameId, req, body, publicToken) {
             if (game.status !== 'active') throw new TexasError(409, '牌局当前不能继续');
             if (hand) {
                 if (hand.status !== 'bankroll_decision') throw new TexasError(409, '当前手牌尚未完成');
+                if (!stackAdjustmentsComplete(db, hand)) throw new TexasError(409, '手末筹码调整尚未完成全员确认');
                 const pendingLoan = db.prepare(`SELECT id FROM texas_holdem_loans WHERE hand_id = ? AND status = 'pending' LIMIT 1`).get(hand.id);
                 if (pendingLoan) throw new TexasError(409, '待确认借贷尚未完成');
                 const activeAfterHand = db.prepare(`SELECT * FROM texas_holdem_seats WHERE game_id = ? AND status = 'seated' ORDER BY seat_index`).all(game.id);
@@ -625,6 +677,7 @@ function executeCommand(db, gameId, req, body, publicToken) {
             payload.from_seat = actor.seat_index ?? null;
             payload.to_seat = targetSeatIndex;
         } else if (command === 'stand_up') {
+            if (game.status === 'settled') throw new TexasError(409, '牌局已经结束');
             if (!actor || !actor.id) throw new TexasError(409, '当前已经是观战状态');
             const handPlayer = hand && db.prepare(`SELECT id FROM texas_holdem_hand_players WHERE hand_id = ? AND seat_id = ?`).get(hand.id, actor.id);
             if (hand && handPlayer && hand.status !== 'completed') throw new TexasError(409, '当前手及补码决策完成后才能站起');
@@ -632,6 +685,7 @@ function executeCommand(db, gameId, req, body, publicToken) {
             payload.action = command;
             payload.seat_index = seat.seat_index;
         } else if (command === 'kick_player') {
+            if (game.status === 'settled') throw new TexasError(409, '牌局已经结束');
             if (!actor?.is_host) throw new TexasError(403, '只有创建者可以踢出玩家');
             const targetSeatId = parseId(body.seatId ?? body.seat_id, '目标座位');
             const targetSeat = db.prepare(`SELECT * FROM texas_holdem_seats WHERE id = ? AND game_id = ?`).get(targetSeatId, game.id);
@@ -646,13 +700,17 @@ function executeCommand(db, gameId, req, body, publicToken) {
             hand = ensureCurrentHand(db, game);
             if (!['preflop', 'flop', 'turn', 'river'].includes(hand.status) && hand.status !== 'street_review') throw new TexasError(409, '当前不在街道录入阶段');
             const hp = db.prepare(`SELECT * FROM texas_holdem_hand_players WHERE hand_id = ? AND seat_id = ?`).get(hand.id, actor.id);
-            if (!hp || hp.folded || actor.status !== 'seated') throw new TexasError(409, '当前玩家不能提交这一街');
+            if (!hp || actor.status !== 'seated') throw new TexasError(409, '当前玩家不能提交这一街');
             const entry = db.prepare(`SELECT * FROM texas_holdem_street_entries WHERE hand_id = ? AND seat_id = ? AND street = ?`).get(hand.id, actor.id, hand.current_street);
             if (!entry) throw new TexasError(409, '当前街记录不存在');
-            const contribution = parseAmount(body.contribution, '本街入池额');
+            if (entry.confirmed) throw new TexasError(409, '本街已经确认，不能再修改');
+            const totalContribution = parseAmount(body.totalContribution ?? body.total_contribution ?? body.contribution, '本街总入池额');
             const folded = Boolean(body.folded);
+            const forcedAmount = Number(entry.forced_amount);
+            const contribution = totalContribution - forcedAmount;
+            if (contribution < 0) throw new TexasError(400, `本街总入池额不能低于自动盲注 ${forcedAmount}`);
             const available = Number(actor.current_stack) + Number(entry.contribution);
-            if (contribution > available) throw new TexasError(400, '本街入池额不能超过当前筹码');
+            if (contribution > available) throw new TexasError(400, '本街总入池额不能超过当前可用筹码');
             db.prepare(`UPDATE texas_holdem_seats SET current_stack = ? WHERE id = ?`).run(available - contribution, actor.id);
             db.prepare(`
                 UPDATE texas_holdem_street_entries
@@ -664,14 +722,16 @@ function executeCommand(db, gameId, req, body, publicToken) {
                 db.prepare(`UPDATE texas_holdem_street_entries SET confirmed = 0, decision = NULL WHERE hand_id = ? AND street = ?`).run(hand.id, hand.current_street);
             }
             if (allCurrentEntriesSubmitted(db, hand)) db.prepare(`UPDATE texas_holdem_hands SET status = 'street_review', phase_revision = phase_revision + 1 WHERE id = ?`).run(hand.id);
-            if (autoWinner(db, game, hand, actor, payload)) payload.action = 'auto_winner';
         } else if (command === 'confirm_street') {
             hand = ensureCurrentHand(db, game);
             if (hand.status !== 'street_review') throw new TexasError(409, '当前不在街道复核阶段');
             const hp = db.prepare(`SELECT * FROM texas_holdem_hand_players WHERE hand_id = ? AND seat_id = ?`).get(hand.id, actor.id);
-            if (!hp || hp.folded) throw new TexasError(409, '弃牌玩家不需要复核');
+            const entry = db.prepare(`SELECT * FROM texas_holdem_street_entries WHERE hand_id = ? AND seat_id = ? AND street = ?`).get(hand.id, actor.id, hand.current_street);
+            if (!hp || !entry || !entry.submitted) throw new TexasError(409, '当前玩家还没有提交本街记录');
             if (!allCurrentEntriesSubmitted(db, hand)) throw new TexasError(409, '仍有玩家未提交');
+            if (getLiveHandPlayers(getHandPlayers(db, hand.id)).length === 0) throw new TexasError(400, '至少需要一名未弃牌玩家');
             db.prepare(`UPDATE texas_holdem_street_entries SET confirmed = 1 WHERE hand_id = ? AND seat_id = ? AND street = ?`).run(hand.id, actor.id, hand.current_street);
+            if (allCurrentEntriesConfirmed(db, hand) && autoWinner(db, game, hand, payload)) payload.action = 'auto_winner';
         } else if (command === 'street_decision') {
             hand = ensureCurrentHand(db, game);
             if (hand.status !== 'street_review') throw new TexasError(409, '当前不在街道复核阶段');
@@ -684,6 +744,16 @@ function executeCommand(db, gameId, req, body, publicToken) {
             db.prepare(`UPDATE texas_holdem_street_entries SET decision = ? WHERE hand_id = ? AND seat_id = ? AND street = ?`).run(choice, hand.id, actor.id, hand.current_street);
             if (choice === 'take') db.prepare(`UPDATE texas_holdem_hands SET status = 'take_entry', phase_revision = phase_revision + 1 WHERE id = ?`).run(hand.id);
             if (choice === 'next') enterNextStreet(db, hand, STREETS[index + 1]);
+        } else if (command === 'back_to_street_decision') {
+            hand = ensureCurrentHand(db, game);
+            if (!actor?.is_host) throw new TexasError(403, '只有创建者可以返回街道选择');
+            if (!['take_entry', 'take_review'].includes(hand.status)) throw new TexasError(409, '当前不在可返回的 Take 阶段');
+            const takeDecision = db.prepare(`SELECT id FROM texas_holdem_street_entries WHERE hand_id = ? AND street = ? AND decision = 'take' LIMIT 1`).get(hand.id, hand.current_street);
+            if (!takeDecision) throw new TexasError(409, '当前 Take 不是由创建者主动选择进入，不能返回街道选择');
+            db.prepare(`DELETE FROM texas_holdem_take_results WHERE hand_id = ?`).run(hand.id);
+            db.prepare(`UPDATE texas_holdem_street_entries SET decision = NULL WHERE hand_id = ? AND street = ?`).run(hand.id, hand.current_street);
+            db.prepare(`UPDATE texas_holdem_hands SET status = 'street_review', phase_revision = phase_revision + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(hand.id);
+            payload.action = command;
         } else if (command === 'submit_take') {
             hand = ensureCurrentHand(db, game);
             if (!['take_entry', 'take_review'].includes(hand.status)) throw new TexasError(409, '当前不在 Take 阶段');
@@ -712,9 +782,47 @@ function executeCommand(db, gameId, req, body, publicToken) {
                 finalizeHand(db, game, hand, validation.allocations, takeTotals);
                 payload.allocations = validation.allocations;
             }
+        } else if (command === 'submit_stack_adjustment') {
+            hand = ensureCurrentHand(db, game);
+            if (hand.status !== 'bankroll_decision') throw new TexasError(409, '当前没有手末筹码调整');
+            if (!actor?.is_host) throw new TexasError(403, '只有创建者可以提交手末筹码调整');
+            if (db.prepare(`SELECT id FROM texas_holdem_loans WHERE hand_id = ? AND status = 'pending' LIMIT 1`).get(hand.id)) throw new TexasError(409, '待确认借贷尚未完成');
+            const adjustments = body.adjustments ?? body.stackAdjustments ?? body.stack_adjustments;
+            if (!Array.isArray(adjustments)) throw new TexasError(400, '缺少手末筹码调整记录');
+            const active = db.prepare(`SELECT * FROM texas_holdem_seats WHERE game_id = ? AND status = 'seated' ORDER BY seat_index`).all(game.id);
+            if (adjustments.length !== active.length) throw new TexasError(400, '必须填写所有当前在桌玩家的筹码');
+            const activeIds = new Set(active.map(seat => seat.id));
+            const values = new Map();
+            adjustments.forEach(item => {
+                const seatId = parseId(item.seatId ?? item.seat_id, '调整座位');
+                if (!activeIds.has(seatId) || values.has(seatId)) throw new TexasError(400, '手末筹码调整座位不匹配');
+                values.set(seatId, parseAmount(item.stack ?? item.proposedStack ?? item.proposed_stack, '调整后筹码'));
+            });
+            if (values.size !== active.length) throw new TexasError(400, '必须填写所有当前在桌玩家的筹码');
+            db.prepare(`DELETE FROM texas_holdem_stack_adjustments WHERE hand_id = ?`).run(hand.id);
+            const insertAdjustment = db.prepare(`
+                INSERT INTO texas_holdem_stack_adjustments (hand_id, seat_id, proposed_stack, submitted, confirmed, applied)
+                VALUES (?, ?, ?, 1, 0, 0)
+            `);
+            active.forEach(seat => insertAdjustment.run(hand.id, seat.id, values.get(seat.id)));
+            db.prepare(`DELETE FROM texas_holdem_bankroll_votes WHERE hand_id = ?`).run(hand.id);
+            payload.action = command;
+        } else if (command === 'confirm_stack_adjustment') {
+            hand = ensureCurrentHand(db, game);
+            if (hand.status !== 'bankroll_decision') throw new TexasError(409, '当前没有手末筹码调整');
+            if (db.prepare(`SELECT id FROM texas_holdem_loans WHERE hand_id = ? AND status = 'pending' LIMIT 1`).get(hand.id)) throw new TexasError(409, '待确认借贷尚未完成');
+            const adjustment = db.prepare(`SELECT * FROM texas_holdem_stack_adjustments WHERE hand_id = ? AND seat_id = ?`).get(hand.id, actor.id);
+            if (!adjustment) throw new TexasError(409, '当前玩家不在手末筹码调整名单中');
+            if (!allStackAdjustmentsSubmitted(db, hand)) throw new TexasError(409, '创建者尚未提交完整的筹码调整');
+            db.prepare(`UPDATE texas_holdem_stack_adjustments SET confirmed = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(adjustment.id);
+            if (allStackAdjustmentsConfirmed(db, hand)) {
+                applyStackAdjustments(db, hand);
+                payload.action = 'stack_adjustment_applied';
+            }
         } else if (command === 'bankroll_vote') {
             hand = ensureCurrentHand(db, game);
             if (hand.status !== 'bankroll_decision') throw new TexasError(409, '当前没有补码决策');
+            if (!stackAdjustmentsComplete(db, hand)) throw new TexasError(409, '手末筹码调整尚未完成全员确认');
             if (!['end', 'topup'].includes(body.choice)) throw new TexasError(400, '补码决定无效');
             const active = db.prepare(`SELECT * FROM texas_holdem_seats WHERE game_id = ? AND status = 'seated'`).all(game.id);
             if (!active.some(seat => seat.id === actor.id)) throw new TexasError(409, '当前玩家不在牌局中');
@@ -737,6 +845,7 @@ function executeCommand(db, gameId, req, body, publicToken) {
         } else if (command === 'propose_loan') {
             hand = ensureCurrentHand(db, game);
             if (hand.status !== 'bankroll_decision') throw new TexasError(409, '借贷只能在一手牌结束后发起');
+            if (!stackAdjustmentsComplete(db, hand)) throw new TexasError(409, '手末筹码调整尚未完成全员确认');
             if (!actor?.is_host) throw new TexasError(403, '只有创建者可以初始化借贷');
             const borrowerId = parseId(body.borrowerSeatId ?? body.borrower_seat_id, '借款人座位');
             const lenderId = parseId(body.lenderSeatId ?? body.lender_seat_id, '出借人座位');
@@ -842,7 +951,7 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
                 for (let index = 1; index < seatCount; index += 1) emptySeat.run(gameId, index);
                 db.prepare(`INSERT INTO texas_holdem_invites (game_id, token_hash) VALUES (?, ?)`).run(gameId, hashToken(token));
                 const created = getGame(db, gameId);
-                incrementGame(db, created, 'game_created', { user_id: req.userId, id: 1 }, null);
+                incrementGame(db, created, 'game_created', { user_id: req.userId, id: Number(hostSeat.lastInsertRowid) }, null);
                 return gameId;
             })();
             res.status(201).json({ id: result, inviteToken: token });
@@ -859,6 +968,21 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
             const snapshot = getSnapshot(db, game);
             const actor = getActor(db, gameId, req, null);
             res.json({ ...snapshot, actor_seat_id: actor?.id || null, actor_status: actor?.status || null });
+        } catch (error) {
+            respondError(res, error);
+        }
+    });
+
+    app.delete('/texas-holdem/games/:gameId', requireLogin, (req, res) => {
+        try {
+            const gameId = parseId(req.params.gameId, '牌局编号');
+            const game = getOwnedGame(db, gameId, req.userId);
+            if (!game) throw new TexasError(404, '牌局不存在或无权限访问');
+            if (game.status !== 'settled') throw new TexasError(409, '只能删除已经结束的牌局');
+            db.transaction(() => {
+                db.prepare(`DELETE FROM texas_holdem_games WHERE id = ?`).run(gameId);
+            })();
+            res.json({ deleted: true, id: gameId });
         } catch (error) {
             respondError(res, error);
         }

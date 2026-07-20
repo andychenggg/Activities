@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const LATEST_SCHEMA_VERSION = 5;
+const LATEST_SCHEMA_VERSION = 6;
 
 function tableExists(db, tableName) {
     return Boolean(db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(tableName));
@@ -127,6 +127,14 @@ const migrations = [
             db.exec(fs.readFileSync(schemaPath, 'utf8'));
         },
     },
+    {
+        version: 6,
+        name: 'texas_holdem_stack_adjustments',
+        up(db) {
+            const schemaPath = path.join(__dirname, '..', 'schema.sql');
+            db.exec(fs.readFileSync(schemaPath, 'utf8'));
+        },
+    },
 ];
 
 function initializeFreshDatabase(db) {
@@ -165,7 +173,7 @@ function getTableCounts(db) {
         'texas_holdem_games', 'texas_holdem_invites', 'texas_holdem_seats', 'texas_holdem_hands',
         'texas_holdem_participants',
         'texas_holdem_hand_players', 'texas_holdem_street_entries', 'texas_holdem_take_results',
-        'texas_holdem_loans', 'texas_holdem_loan_confirmations', 'texas_holdem_bankroll_votes', 'texas_holdem_events',
+        'texas_holdem_loans', 'texas_holdem_loan_confirmations', 'texas_holdem_bankroll_votes', 'texas_holdem_stack_adjustments', 'texas_holdem_events',
     ];
     return Object.fromEntries(tables.map(table => {
         const count = tableExists(db, table) ? db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count : 0;
