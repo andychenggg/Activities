@@ -101,6 +101,8 @@ test('texas holdem public seating, revision locking, street review and Take flow
             big_blind_seat: 1,
             under_the_gun_seat: 0,
         });
+        assert.equal(snapshot.stats.find(item => item.name === 'Alice').final_stack, 1000);
+        assert.equal(snapshot.stats.find(item => item.name === 'Bob').final_stack, 1000);
 
         const stale = await request(`/texas-holdem/games/${gameId}/commands`, {
             method: 'POST', cookie,

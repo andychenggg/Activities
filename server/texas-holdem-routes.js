@@ -301,7 +301,7 @@ function startGame(db, game) {
 
 function getStats(db, game) {
     const participants = db.prepare(`
-        SELECT p.*, s.status AS seat_status, s.current_stack AS seat_stack, s.total_buy_in AS seat_total_buy_in
+        SELECT p.*, s.id AS seat_id, s.status AS seat_status, s.current_stack AS seat_stack, s.total_buy_in AS seat_total_buy_in
         FROM texas_holdem_participants p
         LEFT JOIN texas_holdem_seats s ON s.participant_id = p.id
         WHERE p.game_id = ?
@@ -339,10 +339,15 @@ function getStats(db, game) {
         JOIN texas_holdem_hand_players lender ON lender.hand_id = l.hand_id AND lender.seat_id = l.lender_seat_id
         WHERE l.game_id = ? AND l.status = 'confirmed'
     `).all(game.id);
+    const currentHand = getCurrentHand(db, game.id);
+    const currentHandContributionMap = currentHand && currentHand.status !== 'bankroll_decision'
+        ? getContributionMap(getEntries(db, currentHand.id))
+        : new Map();
     const net = computeNetResults(participants.map(participant => ({
         id: participant.id,
         name: participant.name,
-        final_stack: participant.seat_stack ?? participant.current_stack,
+        final_stack: (participant.seat_stack ?? participant.current_stack)
+            + (currentHandContributionMap.get(participant.seat_id) || 0),
         total_buy_in: participant.seat_total_buy_in ?? participant.total_buy_in,
     })), loans.map(loan => ({
         borrower_id: loan.borrower_id,
