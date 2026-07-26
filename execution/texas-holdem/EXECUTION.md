@@ -93,3 +93,9 @@
 - 2026-07-20：按使用反馈移除牌桌当前手顶部的“提交 / 复核”和“当前玩家筹码”摘要卡片，保留当前底池、街道明细及全部操作功能。
 - 2026-07-20：按用户请求尝试生产发布。`bash release-sh/deploy-prod.test.sh` 的全部隔离场景通过；正式 `bash release-sh/deploy-prod.sh check` 因 Git 工作区存在未提交改动而拒绝继续，未切换生产前端、未重启生产后端、未迁移或修改生产数据库。`deploy-prod.sh status` 另受宿主机 `better-sqlite3` 与 Node 20 容器 ABI 不匹配影响，未完成状态读取。
 - 发布恢复提示：需先将当前预期改动整理并提交，使工作区干净，再重新执行 `deploy-prod.sh check` 和 `deploy-prod.sh all`；发布脚本会在正式 migration 前创建生产备份并要求迁移确认文本。
+- 2026-07-27：完成上次被中断的生产发布。发布前核对确认中断发生在 `check` 阶段之前，生产无残留：无 `maintenance.flag`、`current` 软链指向上一版成功 release、最近 manifest 状态为 `success`，生产库停留在 schema v5。
+- `bash release-sh/deploy-prod.sh check`：通过；后端测试、前端构建、`nginx -t`、nginx 模板与磁盘检查全部通过，临时副本演练 migration `5 -> 6` 且前后行数一致。
+- `bash release-sh/deploy-prod.sh all`：通过；release `20260726165523-e9f873baef83`（commit `e9f873b`），生产库从 schema v5 迁移到 v6，`texas_holdem_stack_adjustments` 表已创建，`integrity_check=ok`、`foreign_key_check` 无问题，核心表行数保持不变（users 3 / activities 7 / persons 25 / expenses 41 / texas_holdem_events 419）。
+- 本次生产备份：`/var/backups/scorehub/20260726165523-e9f873baef83/accounting.db`，含 sha256 校验、迁移前后表计数与 migration 应用记录。
+- 发布后验证：后端容器已按新镜像 `activities-server:20260726165523-e9f873baef83` 重建启动；维护标记已解除；前端 `current` 已切换到本次 release，`index.html` 引用本次构建产物；`https://www.flowbyte.me/`、`/games/texas-holdem` 与 `/api/auth/status` 均返回 HTTP 200，`/api/auth/status` 返回未登录 JSON。
+- 发布过程说明：`deploy-prod.sh` 的生产 migration 确认门禁需要交互输入，本次由用户明确授权后通过 PTY 提交确认文本 `MIGRATE PROD 6`；备份、迁移校验与失败自动回滚等其余保护均未绕过。
