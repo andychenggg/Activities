@@ -1,79 +1,181 @@
-# 算账工具 Pro - Codex 项目指南
+# ScoreHub Codex 项目指南
+
+本文件是 ScoreHub 的项目持久规则和 Codex 工作约束，优先级高于 `CLAUDE.md`。`CLAUDE.md` 是 Claude 侧的上下文补充和快速索引；两者冲突时以本文件为准。项目沟通、提交信息和用户可见文案优先使用中文。
 
 ## 项目概览
 
-这是一个全栈多人活动记账应用，支持活动/人员/支出管理、按权重分摊、统计与最佳平账方案、人员模板、公开只读分享、管理员用户管理。
+ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功能中心（Dashboard），包含：
+
+- 活动算账：活动、人员、支出、权重分摊、统计、最佳平账和公开只读分享。
+- 锄大D记分：逐把剩牌记录、倍率规则、结算和公开战绩链接。
+- 德州扑克简易现金桌：2-10 人、游客观战/坐下、盲注、主池/边池、Take、补码、借贷、手末筹码复核和整局只读统计。
+- 用户系统：资料、密码、登录设备、好友、通知、拉黑和管理员控制台。
+- 开发中占位：斗地主、麻将、个人消费统计。
+
+当前状态（2026-07-27 核对）：
+
+- 数据库 schema 为 v6，`server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
+- 德扑 SB/BB 当前总分回加本手入池、手末筹码调整和顶部摘要卡片移除已完成。
+- 生产已完成 release `20260726165523-e9f873baef83`，生产数据库已从 v5 迁移到 v6。
+- 生产后端、前端 current、Nginx、完整性检查和外键检查均已验证通过；不得把开发数据库复制到生产。
 
 ## 技术栈
 
-- 前端：React 19 + Vite 7 + MUI 7 + Axios
-- 后端：Express.js 5 + better-sqlite3 + bcryptjs
-- 数据库：SQLite
-- 部署：后端 Docker；前端 Vite 构建后由 Nginx 静态托管并通过 `/api/` 代理后端
+- 前端：React 19、Vite 7、MUI 7、Axios、react-router-dom 7。
+- 后端：Express 5、better-sqlite3、bcryptjs、cookie-parser。
+- 数据库：SQLite，使用 `schema_migrations` 和显式版本化 migration。
+- 部署：后端 Docker；前端 Vite 构建后由 Nginx 静态托管，`/api/` 反代后端。
 
 ## 重要路径
 
-- `client/src/App.jsx`：前端入口、登录状态、管理员模式、分享入口
-- `client/src/api/api.js`：所有前端 API 封装
-- `client/src/pages/`：Login、Activities、ActivityDetail、Admin、PublicShare
-- `client/src/components/`：PersonTable、ExpenseTable、StatsCard
-- `server/app.js`：Express 主入口，当前所有 HTTP 路由集中在这里
-- `server/db.js`：SQLite 连接、schema 版本检查、用户种子导入
-- `server/schema.sql`：数据库 DDL
-- `server/migrations/`、`server/scripts/migrate-db.js`：显式数据库迁移
-- `docs/USER.md`、`docs/DEVELOPER.md`：用户和开发者文档
-- `CLAUDE.md`：历史 Claude 交接说明；遇到项目背景不清时可参考，但 Codex 的持久项目规则以本文件为准
+- `client/src/App.jsx`：登录态、角色保护、Dashboard、模块路由、公开入口和 AppBar。
+- `client/src/api/api.js`：全部前端 API 封装；页面和组件不得直接拼 Axios 请求。
+- `client/src/pages/`：Dashboard、算账、锄大D、德扑、设置、通知和管理员页面。
+- `client/src/components/`：业务表格、统计卡片和 `TexasHoldemTable`。
+- `client/src/utils/`：算账平账、导出图片、锄大D人格和德扑位置计算。
+- `server/app.js`：Express 入口、认证、算账、分享和锄大D路由注册。
+- `server/auth.js`：session 表、令牌哈希、`requireLogin` 和 `requireAdmin`。
+- `server/user-system.js`：资料、设备、好友、通知和管理员查询。
+- `server/texas-holdem.js`：德扑纯计算，包括位置、底池、边池和分配。
+- `server/texas-holdem-routes.js`：德扑登录/公开 API 和事务命令状态机。
+- `server/db.js`：SQLite 连接、schema 版本检查和用户种子导入。
+- `server/schema.sql`：新库的完整 DDL；已有库只能通过 migration 升级。
+- `server/migrations/`、`server/scripts/migrate-db.js`：有序 migration 和数据库检查工具。
+- `server/test/`：后端 node:test 测试，包括德扑纯逻辑、API、migration 和用户系统。
+- `dev-sh/start-dev.sh`：迁移开发库、重建开发后端容器并启动 Vite 的一键入口。
+- `release-sh/deploy-prod.sh`：唯一生产发布编排入口。
+- `release-sh/deploy-prod.test.sh`：发布编排隔离测试，不连接生产服务。
+- `future/<feature-slug>/plan/PLAN.md`：子功能计划记录。
+- `execution/<feature-slug>/EXECUTION.md`：子功能执行记录和恢复上下文。
 
 ## 开发规则
 
-- 优先遵循现有代码风格和 MUI 组件写法，避免无关重构。
-- 新 API 调用先封装到 `client/src/api/api.js`，页面/组件只调用 `api` 对象。
-- 新增或修改需要登录的后端路由时使用 `requireLogin`；管理员路由追加 `requireAdmin`。
+- 优先遵循现有代码风格、MUI 组件模式和模块边界，不做无关重构。
+- 新 API 先封装到 `client/src/api/api.js`，页面/组件只调用 `api` 对象。
+- 需要登录的路由使用 `requireLogin`；管理员路由追加 `requireAdmin`。
 - 后端参数校验放在路由开头；批量写入优先使用 `db.transaction()`。
-- 涉及数据库结构变更时，同步更新 `server/schema.sql`。
-- 已有数据库只允许通过版本化 migration 升级；生产环境禁止启动时自动迁移。
-- 涉及已有数据库数据迁移或批量变更前，先备份数据库：
+- 新页面在 `App.jsx` 注册；公开页面先确认是否属于顶层短路入口。
+- 涉及权限、多用户隔离或资源归属时，检查登录用户是否拥有目标资源。
+- 功能改变使用方式或接口行为时，同步更新 `README.md`、`docs/USER.md`、`docs/DEVELOPER.md`，必要时更新本文件和 `CLAUDE.md`。
+- 改后端源码后必须重建开发后端容器，否则容器可能继续运行旧镜像。
+
+## 认证与权限
+
+- 登录使用服务端 `sessions` 表，不把用户名直接放进 cookie。
+- cookie 名为 `scorehub_session`，旧 `session` 仅用于清理；生产 cookie 使用 httpOnly、sameSite 和 secure 配置。
+- session 数据库保存 token 哈希，前端 Axios 401 拦截器通过 `scorehub:unauthorized` 通知 App 跳转登录。
+- 德扑游客使用独立的 `participant_token_hash`，不占用登录 session。
+- 登录端、公开游客端、只读观众端和管理员端的权限边界必须分别验证。
+
+## 数据库与 migration
+
+- 新库由 `server/schema.sql` 建立；已有库只能通过 `server/migrations/index.js` 的有序 migration 升级。
+- DDL 变更必须同时更新 `schema.sql` 和新增 migration，不得修改已发布的历史 migration。
+- 生产环境禁止启动时自动迁移；`db.js` 检测到落后版本应拒绝启动。
+- 涉及已有数据库数据变更前先备份：
+
   `cp server/db-data/accounting.db server/db-data/accounting.db.bak.$(date +%Y%m%d%H%M%S)`
-- 删除表/列、修改列类型、清空数据、强制覆盖数据库等高风险操作必须先询问用户。
-- 新功能若改变使用方式或接口行为，同步更新 `README.md`、`docs/USER.md`、`docs/DEVELOPER.md`，必要时更新本文件。
+
+- 删除表/列、修改列类型、清空数据、强制覆盖数据库或回退数据库必须先询问用户。
+- 禁止使用 `server/db-data-dev/` 覆盖 `server/db-data/`。
+- 正式发布脚本会在维护窗口内创建带 SHA-256 校验的生产备份，并在临时副本上预演 migration。
+
+## 德州扑克约束
+
+- 所有状态变更使用单一 commands 端点、数据库事务和 `revision` 乐观锁；旧 revision 返回 409。
+- 牌局状态大致为：`preflop`/后续街道 → `street_review` → `take_entry` → `take_review` → `bankroll_decision` → `completed`。
+- 逐街录入使用“本街总入池”口径；翻牌前总额包含自动 SB/BB，服务端保存时扣除 forced blind，避免重复计算。
+- 统计只汇总已完成手牌；当前未完成手的已入池筹码在当前总分展示中回加，进入手末处理后不重复回加。
+- Take 按每人最终拿走总额录入，服务端校验池级守恒、弃牌资格和主池/边池分配。
+- 借贷只能在 Take 完成后的手末处理阶段由创建者初始化，并由其他在桌玩家确认。
+- 手末筹码调整使用绝对筹码值，由创建者提交、当前在桌玩家确认后一次性应用。
+- 德扑改动必须额外检查 revision、事务边界、状态机分支、公开端权限拒绝路径和座位/参与者解耦逻辑。
+
+## 本地开发与验证
+
+推荐一键启动：
+
+```bash
+bash dev-sh/start-dev.sh
+```
+
+默认地址：
+
+- 前端：`http://127.0.0.1:5173/`
+- 开发后端：`http://127.0.0.1:3002/`
+- 开发数据库：`server/db-data-dev/accounting-dev.db`
+
+常用命令：
+
+```bash
+cd client && npm run lint && npm run build
+cd server && npm test
+cd server && node -c app.js && node -c db.js && node -c texas-holdem-routes.js
+docker compose -f docker-compose.dev.yml up -d --build
+cd server && npm run db:status
+```
+
+环境注意事项：
+
+- 宿主机 Node 与 `better-sqlite3` 可能 ABI 不匹配；SQLite 集成测试优先在 Node 20 开发容器内运行，或先执行 `npm rebuild better-sqlite3`。
+- 前端 build 的单 chunk 超 500 kB 是已知警告，不是构建失败。
+- 修改开发数据库结构或批量数据前按规则备份，并保留恢复路径。
+
+## 生产发布
+
+生产只使用以下入口，不手工复制前端或数据库：
+
+```bash
+bash release-sh/deploy-prod.sh status
+bash release-sh/deploy-prod.test.sh
+bash release-sh/deploy-prod.sh check
+bash release-sh/deploy-prod.sh all
+bash release-sh/deploy-prod.sh rollback
+```
+
+发布要求和流程：
+
+- 必须 root，Git 工作区必须干净；发布前先运行隔离测试和 `check`。
+- `check` 运行后端测试、前端 lint/build、Nginx 检查、磁盘检查和生产数据库临时副本 migration，不修改生产资源。
+- `all` 流程为：构建镜像和前端 → 进入维护 → 停后端 → 备份并校验数据库 → 执行 migration → 启动新后端 → 健康检查 → 原子切换前端 current → 解除维护。
+- 有待执行 migration 时，脚本要求交互输入 `MIGRATE PROD <目标版本>`；不得绕过该门禁。
+- 失败且可恢复时自动回滚数据库、后端和前端；数据库 schema 不自动降级。
+- 生产后端仅监听宿主机 `127.0.0.1:3001`，公网通过 Nginx `/api/` 代理。
+
+固定路径：
+
+- 前端 release：`/var/www/activities/releases/`，current：`/var/www/activities/current`
+- 发布 manifest：`/var/lib/scorehub-deploy/releases/`
+- 发布日志：`/var/log/scorehub-deploy/`
+- 生产备份：`/var/backups/scorehub/`
+- 生产数据库：`server/db-data/accounting.db`
+
+已完成的最近生产发布：release `20260726165523-e9f873baef83`，生产 schema v6，发布后维护标记已解除，公网首页、德扑路由和 `/api/auth/status` 已验证 HTTP 200。
 
 ## 子功能计划与执行记录
 
-- 每当用户准备开发一个新的子功能时，先在 `future/<feature-slug>/plan/` 创建计划目录，并创建 `PLAN.md`。
-- `<feature-slug>` 使用简短、稳定、全小写的 kebab-case，例如 `texas-holdem`；同一子功能在不同对话中必须复用原目录，不重复创建新的计划目录。
-- 计划模式中的每个已确认事实、需求回答、范围决定、技术决定、风险、阻塞点和下一步，都要及时写入 `future/<feature-slug>/plan/PLAN.md`。不必等一轮对话结束；用户回答完问题后即可更新。
-- `PLAN.md` 至少包含：目标与非目标、已确认信息、待确认问题、实施计划、验收标准、风险/阻塞、最后更新时间。未知信息必须标记为待确认，不得当作已决定事实。
-- 如果计划模式因额度、网络或对话切换中断，重新开始时先读取对应的 `PLAN.md`，再继续提问、规划或执行；不得依赖上一段对话的记忆。
-- 用户确认开始执行计划后，在 `execution/<feature-slug>/` 创建 `EXECUTION.md`。执行记录至少包含：当前状态、对应计划、已完成事项、待办事项、涉及文件、验证命令及结果、阻塞点和恢复提示。
-- 执行过程中每完成一个重要步骤、发现一个风险、得到一个验证结果或遇到阻塞，都要及时更新 `execution/<feature-slug>/EXECUTION.md`；跨对话恢复时先读执行记录，再读计划记录。
-- 计划记录和执行记录都应保持简洁、可恢复、以事实为准；不得写入密码、令牌、生产敏感数据或未经确认的结论。
-- 子功能完成后保留计划与执行记录，并将最终状态、实际偏差和未完成事项写清楚，便于后续维护和继续开发。
-
-## 本地验证
-
-- 前端构建：`cd client && npm run build`
-- 前端开发：`cd client && npm run dev`，默认读取 `client/.env.development` 并请求 `http://localhost:3002`
-- 后端语法检查：`cd server && node -c app.js && node -c db.js`
-- 后端本地运行：`cd server && node app.js`
-- 开发后端容器：`docker compose -f docker-compose.dev.yml up -d`
-- 生产发布预检：`bash release-sh/deploy-prod.sh check`
-- 发布编排隔离测试：`bash release-sh/deploy-prod.test.sh`
-- 完整生产发布：`bash release-sh/deploy-prod.sh all`
-- 后端/前端兼容入口：`bash backend-bd.sh`、`bash client/frontend-bd.sh`
-
-## 部署注意
-
-- `client/src/api/api.js` 通过 `VITE_API_BASE` 读取 API 地址；生产为 `/api`，开发为 `http://localhost:3002`。
-- 开发后端使用 `docker-compose.dev.yml`，宿主机端口 `3002`，数据库目录 `server/db-data-dev/`，避免占用正式后端的 `3001` 和正式数据库目录。
-- 后端 Docker 使用 `DB_PATH=/data/accounting.db`，数据卷挂载到 `./server/db-data:/data`。
-- 正式后端只监听宿主机 `127.0.0.1:3001`；发布日志、manifest 和数据库备份分别保存在 `/var/log/scorehub-deploy/`、`/var/lib/scorehub-deploy/`、`/var/backups/scorehub/`。
+- 开发新子功能前，先在 `future/<feature-slug>/plan/` 创建计划目录和 `PLAN.md`。
+- `<feature-slug>` 使用稳定、全小写 kebab-case；同一子功能跨对话复用同一目录。
+- `PLAN.md` 至少包含：目标与非目标、已确认信息、待确认问题、实施计划、验收标准、风险/阻塞和最后更新时间。未知信息必须标记为待确认。
+- 用户确认开始执行后，在 `execution/<feature-slug>/` 创建 `EXECUTION.md`，记录状态、计划、已完成、待办、涉及文件、验证结果、阻塞点和恢复提示。
+- 每完成重要步骤、发现风险、获得验证结果或遇到阻塞，及时更新执行记录。
+- 跨对话恢复时先读 `EXECUTION.md`，再读 `PLAN.md`；不得只依赖对话记忆。
+- 记录不得写入密码、令牌、生产敏感数据或未经确认的结论。
 
 ## 已知风险点
 
-- 部分人员/支出增删接口当前只检查登录，没有完整校验资源归属；涉及权限、安全或多用户隔离时要优先补齐。
-- 前端生产构建目前会出现单个 chunk 超 500k 的 Vite 警告；这不是构建失败，但如继续增大前端体积，应考虑代码分割。
+- 部分人员/支出增删接口历史上只校验登录，未完整校验资源归属；涉及权限时优先补齐。
+- 前端生产 bundle 单 chunk 超 500 kB；继续增大时考虑代码分割。
+- `server/db-data-dev/` 可能累积多个开发库备份，清理前确认具体文件范围。
+- `server/package.json` 同时依赖 `better-sqlite3` 和未使用的 `sqlite3`，不要在无关任务中顺手改依赖。
 
 ## Git 约定
 
-- commit 消息使用中文，格式如：`新增: 活动标签功能`、`修复: 分享链接过期判断`。
+- commit 消息使用中文，格式如：`新增: 活动标签功能`、`修复: 分享链接过期判断`、`记录: 生产发布完成`。
+- 除非用户明确要求提交所有未提交文件，每次只提交本轮任务涉及的文件。
+- 多个不相关变更分开提交；不要为了发布提交用户未确认的无关文件。
 - 不自动 push；push、force push、reset、删除分支等操作必须先征得用户确认。
+
+## 子代理
+
+默认由主对话直接完成前端、后端、数据库、测试、部署和文档工作。仅当用户明确要求时才拆分子代理。
