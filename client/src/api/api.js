@@ -115,6 +115,17 @@ export const api = {
     createBigTwoSummaryShare: (gameId, playerId) => axios.post(`${API_BASE}/big-two/games/${gameId}/players/${playerId}/share`),
     getPublicBigTwoSummary: (token) => axios.get(`${API_BASE}/public/big-two/summary/${token}`),
 
+    // --- 斗地主记分 ---
+    getDouDizhuGames: (q = "") => axios.get(`${API_BASE}/dou-dizhu/games`, { params: q ? { q } : {} }),
+    createDouDizhuGame: (data) => axios.post(`${API_BASE}/dou-dizhu/games`, data),
+    getDouDizhuGame: (gameId) => axios.get(`${API_BASE}/dou-dizhu/games/${gameId}`),
+    deleteDouDizhuGame: (gameId) => axios.delete(`${API_BASE}/dou-dizhu/games/${gameId}`),
+    addDouDizhuRound: (gameId, data) => axios.post(`${API_BASE}/dou-dizhu/games/${gameId}/rounds`, data),
+    updateDouDizhuRound: (gameId, roundId, data) => axios.put(`${API_BASE}/dou-dizhu/games/${gameId}/rounds/${roundId}`, data),
+    deleteDouDizhuRound: (gameId, roundId) => axios.delete(`${API_BASE}/dou-dizhu/games/${gameId}/rounds/${roundId}`),
+    settleDouDizhuGame: (gameId) => axios.post(`${API_BASE}/dou-dizhu/games/${gameId}/settle`),
+    reopenDouDizhuGame: (gameId) => axios.post(`${API_BASE}/dou-dizhu/games/${gameId}/reopen`),
+
     // --- 德州扑克简易现金桌 ---
     getTexasHoldemGames: (q = "") => axios.get(`${API_BASE}/texas-holdem/games`, { params: q ? { q } : {} }),
     createTexasHoldemGame: (data) => axios.post(`${API_BASE}/texas-holdem/games`, data),

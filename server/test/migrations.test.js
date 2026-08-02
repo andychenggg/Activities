@@ -30,8 +30,8 @@ test('legacy database migrates without losing rows and migration is idempotent',
     const applied = runPendingMigrations(db);
     const after = getTableCounts(db);
 
-    assert.equal(applied.length, 6);
-    assert.equal(getCurrentVersion(db), 6);
+    assert.equal(applied.length, 7);
+    assert.equal(getCurrentVersion(db), 7);
     assert.deepEqual(after, before);
     assert.equal(db.prepare(`SELECT nickname FROM users WHERE id = 1`).get().nickname, 'alice');
     assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');

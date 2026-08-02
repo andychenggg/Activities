@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const LATEST_SCHEMA_VERSION = 6;
+const LATEST_SCHEMA_VERSION = 7;
 
 function tableExists(db, tableName) {
     return Boolean(db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(tableName));
@@ -135,6 +135,14 @@ const migrations = [
             db.exec(fs.readFileSync(schemaPath, 'utf8'));
         },
     },
+    {
+        version: 7,
+        name: 'dou_dizhu_scoring',
+        up(db) {
+            const schemaPath = path.join(__dirname, '..', 'schema.sql');
+            db.exec(fs.readFileSync(schemaPath, 'utf8'));
+        },
+    },
 ];
 
 function initializeFreshDatabase(db) {
@@ -170,6 +178,7 @@ function getTableCounts(db) {
     const tables = [
         'users', 'activities', 'persons', 'expenses', 'configs', 'share_links',
         'big_two_games', 'big_two_players', 'big_two_rounds', 'big_two_round_results', 'big_two_summary_shares',
+        'dou_dizhu_games', 'dou_dizhu_players', 'dou_dizhu_rounds', 'dou_dizhu_round_bombs',
         'texas_holdem_games', 'texas_holdem_invites', 'texas_holdem_seats', 'texas_holdem_hands',
         'texas_holdem_participants',
         'texas_holdem_hand_players', 'texas_holdem_street_entries', 'texas_holdem_take_results',

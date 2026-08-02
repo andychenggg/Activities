@@ -41,7 +41,9 @@
 - `/games/texas-holdem`：德州扑克现金桌列表和创建页。
 - `/games/texas-holdem/:gameId`：德州扑克登录牌桌页。
 - `/?texas=<inviteToken>`：德州扑克游客加入、实时牌桌和结束后只读统计。
-- `/games/dou-dizhu`：斗地主记分入口（开发中）。
+- `/games/dou-dizhu`：斗地主牌局列表与创建页。
+- `/games/dou-dizhu/:gameId`：斗地主逐把记录页。
+- `/games/dou-dizhu/:gameId/summary`：登录内战况总结与 PNG 战绩图下载页。
 - `/admin`：管理员控制台。
 - `/settings/profile`、`/settings/friends`、`/settings/security`：用户设置。
 - `/notifications`：站内通知中心。
@@ -136,6 +138,7 @@
 - `configs / config_persons`（模板）
 - `share_links(activity_id, token UNIQUE, expires_at, created_at)`
 - `big_two_games / big_two_players / big_two_rounds / big_two_round_results / big_two_summary_shares` 保存牌局、玩家、逐把输入和公开战绩令牌；schema v2 通过显式 migration 升级。
+- `dou_dizhu_games / dou_dizhu_players / dou_dizhu_rounds / dou_dizhu_round_bombs` 保存三人斗地主的固定规则、初始积分、逐把地主/胜方/春天和每位玩家炸弹次数；后端纯计算模块统一派生本把单价、分数变动和累计排行，schema v7 通过显式 migration 升级。
 - `texas_holdem_games / texas_holdem_participants / texas_holdem_seats / texas_holdem_invites / texas_holdem_hands / texas_holdem_hand_players / texas_holdem_street_entries / texas_holdem_take_results / texas_holdem_stack_adjustments / texas_holdem_loans / texas_holdem_loan_confirmations / texas_holdem_bankroll_votes / texas_holdem_events` 保存现金桌配置、参与者观战身份、座位、四街投入、Take、手末筹码复核、借贷确认和协作事件；schema v6 通过显式 migration 升级。
 
 ## 前端要点

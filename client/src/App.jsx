@@ -33,6 +33,9 @@ import Admin from "./pages/Admin";
 import BigTwoGame from "./pages/BigTwoGame";
 import BigTwoHome from "./pages/BigTwoHome";
 import BigTwoPublicSummary from "./pages/BigTwoPublicSummary";
+import DouDizhuGame from "./pages/DouDizhuGame";
+import DouDizhuHome from "./pages/DouDizhuHome";
+import DouDizhuSummary from "./pages/DouDizhuSummary";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
 import Notifications from "./pages/Notifications";
@@ -100,6 +103,7 @@ function AuthenticatedLayout({ userInfo, unreadCount, onLogout }) {
     const [userMenuAnchor, setUserMenuAnchor] = useState(null);
     const isWorkspace = location.pathname.startsWith("/accounting")
         || location.pathname.startsWith("/games/big-two")
+        || location.pathname.startsWith("/games/dou-dizhu")
         || location.pathname.startsWith("/games/texas-holdem");
     const homePath = userInfo?.role === "admin" ? "/admin" : "/";
 
@@ -427,10 +431,9 @@ export default function App() {
                         <Route path="/notifications" element={<Notifications onNotificationsChanged={refreshUnreadCount} />} />
                         <Route path="/games/big-two" element={<BigTwoHome />} />
                         <Route path="/games/big-two/:gameId" element={<BigTwoGame />} />
-                        <Route
-                            path="/games/dou-dizhu"
-                            element={<Dashboard userInfo={userInfo} comingSoonFeature="斗地主记分" />}
-                        />
+                        <Route path="/games/dou-dizhu" element={<DouDizhuHome />} />
+                        <Route path="/games/dou-dizhu/:gameId/summary" element={<DouDizhuSummary />} />
+                        <Route path="/games/dou-dizhu/:gameId" element={<DouDizhuGame />} />
                         <Route
                             path="/games/mahjong"
                             element={<Dashboard userInfo={userInfo} comingSoonFeature="麻将" />}

@@ -124,6 +124,56 @@ CREATE TABLE IF NOT EXISTS big_two_summary_shares (
     UNIQUE(game_id, player_id)
 );
 
+CREATE TABLE IF NOT EXISTS dou_dizhu_games (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    default_base_score INTEGER NOT NULL CHECK (default_base_score > 0),
+    score_mode TEXT NOT NULL CHECK (score_mode IN ('winner_only', 'zero_sum')),
+    bomb_rule TEXT NOT NULL CHECK (bomb_rule IN ('add_base', 'double')),
+    spring_rule TEXT NOT NULL CHECK (spring_rule IN ('add_base', 'double')),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'settled')),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    settled_at DATETIME,
+    FOREIGN KEY(owner_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS dou_dizhu_players (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    seat_index INTEGER NOT NULL CHECK (seat_index BETWEEN 0 AND 2),
+    name TEXT NOT NULL,
+    initial_score INTEGER NOT NULL,
+    FOREIGN KEY(game_id) REFERENCES dou_dizhu_games(id) ON DELETE CASCADE,
+    UNIQUE(game_id, seat_index)
+);
+
+CREATE TABLE IF NOT EXISTS dou_dizhu_rounds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    round_number INTEGER NOT NULL,
+    base_score INTEGER NOT NULL CHECK (base_score > 0),
+    landlord_player_id INTEGER NOT NULL,
+    winner_camp TEXT NOT NULL CHECK (winner_camp IN ('landlord', 'farmers')),
+    spring_type TEXT NOT NULL DEFAULT 'none' CHECK (spring_type IN ('none', 'spring', 'reverse_spring')),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(game_id) REFERENCES dou_dizhu_games(id) ON DELETE CASCADE,
+    FOREIGN KEY(landlord_player_id) REFERENCES dou_dizhu_players(id) ON DELETE CASCADE,
+    UNIQUE(game_id, round_number)
+);
+
+CREATE TABLE IF NOT EXISTS dou_dizhu_round_bombs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    round_id INTEGER NOT NULL,
+    player_id INTEGER NOT NULL,
+    bomb_count INTEGER NOT NULL DEFAULT 0 CHECK (bomb_count >= 0),
+    FOREIGN KEY(round_id) REFERENCES dou_dizhu_rounds(id) ON DELETE CASCADE,
+    FOREIGN KEY(player_id) REFERENCES dou_dizhu_players(id) ON DELETE CASCADE,
+    UNIQUE(round_id, player_id)
+);
+
 CREATE TABLE IF NOT EXISTS texas_holdem_games (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     owner_id INTEGER NOT NULL,

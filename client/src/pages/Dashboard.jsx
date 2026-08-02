@@ -46,7 +46,7 @@ const FEATURES = [
         name: "斗地主记分",
         description: "记录地主与农民阵营、倍数变化和多轮牌局结果。",
         path: "/games/dou-dizhu",
-        status: "development",
+        status: "available",
         accent: "#0d9488",
         tint: "#e7f8f5",
         icon: CasinoOutlinedIcon,
