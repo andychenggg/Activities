@@ -60,7 +60,7 @@ export async function createDouDizhuSummaryImage({ detail, personas, springImage
         const accent = ["#dd7b24", "#177dff", "#0d9488"][index] || "#66758a";
         parts.push(roundedRect(34, y, EXPORT_WIDTH - 68, 208, "#ffffff", 26, "#dbe7ea"));
         parts.push(roundedRect(58, y + 25, 146, 158, `${accent}18`, 20));
-        if (image) parts.push(`<image href="${image}" x="64" y="14" width="138" height="180" preserveAspectRatio="xMidYMax meet"/>`);
+        if (image) parts.push(`<image href="${image}" x="64" y="${y + 14}" width="138" height="180" preserveAspectRatio="xMidYMax meet"/>`);
         parts.push(
             text(`#${item.rank}`, 236, y + 72, 22, accent, 900),
             text(item.name, 236, y + 121, 34, "#102033", 900),

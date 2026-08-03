@@ -20,7 +20,7 @@ const dateText = (value) => new Intl.DateTimeFormat("zh-CN", { year: "numeric", 
 const defaultForm = () => ({
     playerNames: ["玩家 1", "玩家 2", "玩家 3"],
     initialScores: [0, 0, 0],
-    defaultBaseScore: 1,
+    defaultBaseScore: 3,
     scoreMode: "winner_only",
     bombRule: "double",
     springRule: "double",

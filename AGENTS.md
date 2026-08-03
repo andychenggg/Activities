@@ -8,16 +8,16 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 
 - 活动算账：活动、人员、支出、权重分摊、统计、最佳平账和公开只读分享。
 - 锄大D记分：逐把剩牌记录、倍率规则、结算和公开战绩链接。
+- 斗地主记分：三人线下实体牌局、逐把地主/农民胜负、炸弹与春天倍率、结算和登录内 PNG 战绩图。
 - 德州扑克简易现金桌：2-10 人、游客观战/坐下、盲注、主池/边池、Take、补码、借贷、手末筹码复核和整局只读统计。
 - 用户系统：资料、密码、登录设备、好友、通知、拉黑和管理员控制台。
-- 开发中占位：斗地主、麻将、个人消费统计。
+- 开发中占位：麻将、个人消费统计。
 
-当前状态（2026-07-27 核对）：
+当前状态（2026-08-03 核对）：
 
-- 数据库 schema 为 v6，`server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
-- 德扑 SB/BB 当前总分回加本手入池、手末筹码调整和顶部摘要卡片移除已完成。
-- 生产已完成 release `20260726165523-e9f873baef83`，生产数据库已从 v5 迁移到 v6。
-- 生产后端、前端 current、Nginx、完整性检查和外键检查均已验证通过；不得把开发数据库复制到生产。
+- 数据库 schema 为 v7，`server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准；斗地主已完成开发与生产发布。
+- 生产已完成 release `20260802185021-55fc94b8103b`，生产数据库已从 v6 迁移到 v7。
+- 生产后端、前端 current、Nginx、完整性检查和外键检查均已验证通过；公网首页与 `/api/auth/status` 返回 HTTP 200，匿名斗地主接口返回 HTTP 401；不得把开发数据库复制到生产。
 
 ## 技术栈
 
@@ -30,7 +30,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 
 - `client/src/App.jsx`：登录态、角色保护、Dashboard、模块路由、公开入口和 AppBar。
 - `client/src/api/api.js`：全部前端 API 封装；页面和组件不得直接拼 Axios 请求。
-- `client/src/pages/`：Dashboard、算账、锄大D、德扑、设置、通知和管理员页面。
+- `client/src/pages/`：Dashboard、算账、锄大D、斗地主、德扑、设置、通知和管理员页面。
 - `client/src/components/`：业务表格、统计卡片和 `TexasHoldemTable`。
 - `client/src/utils/`：算账平账、导出图片、锄大D人格和德扑位置计算。
 - `server/app.js`：Express 入口、认证、算账、分享和锄大D路由注册。
@@ -38,6 +38,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 - `server/user-system.js`：资料、设备、好友、通知和管理员查询。
 - `server/texas-holdem.js`：德扑纯计算，包括位置、底池、边池和分配。
 - `server/texas-holdem-routes.js`：德扑登录/公开 API 和事务命令状态机。
+- `server/dou-dizhu.js`、`server/dou-dizhu-routes.js`：斗地主纯计算和受登录保护的牌局 API。
 - `server/db.js`：SQLite 连接、schema 版本检查和用户种子导入。
 - `server/schema.sql`：新库的完整 DDL；已有库只能通过 migration 升级。
 - `server/migrations/`、`server/scripts/migrate-db.js`：有序 migration 和数据库检查工具。
@@ -150,7 +151,18 @@ bash release-sh/deploy-prod.sh rollback
 - 生产备份：`/var/backups/scorehub/`
 - 生产数据库：`server/db-data/accounting.db`
 
-已完成的最近生产发布：release `20260726165523-e9f873baef83`，生产 schema v6，发布后维护标记已解除，公网首页、德扑路由和 `/api/auth/status` 已验证 HTTP 200。
+已完成的最近生产发布：release `20260802185021-55fc94b8103b`，生产 schema v7，发布后维护标记已解除，公网首页与 `/api/auth/status` 已验证 HTTP 200，匿名斗地主接口已验证 HTTP 401。
+
+## 单人本地开发到生产工作流
+
+本项目默认由单人维护，日常开发与发布只使用 `master`，不为本地开发、GitHub 和生产服务器维护平行分支；除非用户明确要求，不创建 feature/release 分支。
+
+1. 本机在 `master` 开发、完成相应测试后，先检查 `git status`，只提交本轮相关文件；经用户确认后 `git push origin master`。
+2. 生产服务器只作为 GitHub `master` 的部署副本：SSH 使用本机已配置的 `tyl` 别名（root 登录），仓库固定在 `/root/code/Activities`。服务器不创建提交、不 push，也不使用 rsync 覆盖仓库或数据库。
+3. 发布前在服务器检查工作区干净并 `git fetch origin master`；确认将部署的 commit 后只允许 `git pull --ff-only origin master`。若有未提交改动，先停止并检查；不得用 `reset --hard` 或覆盖文件。只有确认改动已在目标 commit 中且已留存备份时，才能按用户授权清理后 fast-forward。
+4. 拉取后核对服务器 HEAD 与预期 GitHub commit 一致、工作区干净；依次执行 `bash release-sh/deploy-prod.test.sh` 与 `bash release-sh/deploy-prod.sh check`。任一失败即停止，不迁移生产库。
+5. 预检通过后仅使用 `bash release-sh/deploy-prod.sh all` 正式发布；有 pending migration 必须在交互终端输入脚本显示的 `MIGRATE PROD <版本>`，不得绕过确认门禁。
+6. 发布后运行 `bash release-sh/deploy-prod.sh status`，核对 HEAD、schema、完整性、外键、容器、Nginx 和维护标记；再验证首页、`/api/auth/status` 与新增受保护接口的匿名拒绝路径。脚本自动回滚失败时先查看 manifest、日志和备份；成功发布后的手动 rollback 必须再次获得用户确认。
 
 ## 子功能计划与执行记录
 
