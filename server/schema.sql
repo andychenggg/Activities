@@ -174,6 +174,97 @@ CREATE TABLE IF NOT EXISTS dou_dizhu_round_bombs (
     UNIQUE(round_id, player_id)
 );
 
+CREATE TABLE IF NOT EXISTS chinese_eight_ball_games (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    player_one_name TEXT NOT NULL,
+    player_two_name TEXT NOT NULL,
+    normal_score INTEGER NOT NULL CHECK (normal_score > 0),
+    break_and_run_score INTEGER NOT NULL CHECK (break_and_run_score > 0),
+    come_from_behind_score INTEGER NOT NULL CHECK (come_from_behind_score > 0),
+    end_mode TEXT NOT NULL DEFAULT 'none' CHECK (end_mode IN ('none', 'race_to_score')),
+    race_target INTEGER CHECK (race_target IS NULL OR race_target > 0),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed')),
+    timer_elapsed_ms INTEGER NOT NULL DEFAULT 0 CHECK (timer_elapsed_ms >= 0),
+    timer_started_at_ms INTEGER CHECK (timer_started_at_ms IS NULL OR timer_started_at_ms > 0),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    completed_at DATETIME,
+    FOREIGN KEY(owner_id) REFERENCES users(id) ON DELETE CASCADE,
+    CHECK ((end_mode = 'none' AND race_target IS NULL) OR (end_mode = 'race_to_score' AND race_target IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS chinese_eight_ball_score_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    side_index INTEGER NOT NULL CHECK (side_index IN (0, 1)),
+    score_type TEXT NOT NULL CHECK (score_type IN ('normal', 'break_and_run', 'come_from_behind', 'manual_deduction')),
+    score_delta INTEGER NOT NULL,
+    adjustment_data TEXT,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(game_id) REFERENCES chinese_eight_ball_games(id) ON DELETE CASCADE,
+    CHECK (
+        (score_type IN ('normal', 'break_and_run', 'come_from_behind') AND score_delta > 0 AND adjustment_data IS NULL)
+        OR (score_type = 'manual_deduction' AND score_delta = 0 AND adjustment_data IS NOT NULL)
+    )
+);
+
+CREATE TABLE IF NOT EXISTS chase_score_games (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    player_count INTEGER NOT NULL CHECK (player_count IN (2, 3)),
+    score_mode TEXT NOT NULL CHECK (score_mode IN ('individual', 'zero_sum')),
+    normal_win_score INTEGER NOT NULL CHECK (normal_win_score > 0),
+    small_gold_score INTEGER NOT NULL CHECK (small_gold_score > 0),
+    big_gold_score INTEGER NOT NULL CHECK (big_gold_score > 0),
+    golden_nine_score INTEGER NOT NULL CHECK (golden_nine_score > 0),
+    foul_score INTEGER NOT NULL CHECK (foul_score > 0),
+    multiplier_enabled INTEGER NOT NULL DEFAULT 0 CHECK (multiplier_enabled IN (0, 1)),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed')),
+    timer_elapsed_ms INTEGER NOT NULL DEFAULT 0 CHECK (timer_elapsed_ms >= 0),
+    timer_started_at_ms INTEGER CHECK (timer_started_at_ms IS NULL OR timer_started_at_ms > 0),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    completed_at DATETIME,
+    FOREIGN KEY(owner_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS chase_score_players (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    player_index INTEGER NOT NULL CHECK (player_index IN (0, 1, 2)),
+    name TEXT NOT NULL,
+    initial_score INTEGER NOT NULL,
+    FOREIGN KEY(game_id) REFERENCES chase_score_games(id) ON DELETE CASCADE,
+    UNIQUE(game_id, player_index)
+);
+
+CREATE TABLE IF NOT EXISTS chase_score_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    actor_player_id INTEGER NOT NULL,
+    score_type TEXT NOT NULL CHECK (score_type IN ('normal_win', 'small_gold', 'big_gold', 'golden_nine', 'foul')),
+    score_mode TEXT NOT NULL CHECK (score_mode IN ('individual', 'zero_sum')),
+    base_score INTEGER NOT NULL CHECK (base_score > 0),
+    multiplier INTEGER NOT NULL DEFAULT 1 CHECK (multiplier > 0),
+    is_manual INTEGER NOT NULL DEFAULT 0 CHECK (is_manual IN (0, 1)),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(game_id) REFERENCES chase_score_games(id) ON DELETE CASCADE,
+    FOREIGN KEY(actor_player_id) REFERENCES chase_score_players(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS chase_score_event_results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id INTEGER NOT NULL,
+    player_id INTEGER NOT NULL,
+    score_delta INTEGER NOT NULL CHECK (score_delta <> 0),
+    FOREIGN KEY(event_id) REFERENCES chase_score_events(id) ON DELETE CASCADE,
+    FOREIGN KEY(player_id) REFERENCES chase_score_players(id) ON DELETE CASCADE,
+    UNIQUE(event_id, player_id)
+);
+
 CREATE TABLE IF NOT EXISTS texas_holdem_games (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     owner_id INTEGER NOT NULL,

@@ -126,6 +126,34 @@ export const api = {
     settleDouDizhuGame: (gameId) => axios.post(`${API_BASE}/dou-dizhu/games/${gameId}/settle`),
     reopenDouDizhuGame: (gameId) => axios.post(`${API_BASE}/dou-dizhu/games/${gameId}/reopen`),
 
+    // --- 中式八球记分 ---
+    getChineseEightBallGames: (q = "") => axios.get(`${API_BASE}/chinese-eight-ball/games`, { params: q ? { q } : {} }),
+    createChineseEightBallGame: (data) => axios.post(`${API_BASE}/chinese-eight-ball/games`, data),
+    getChineseEightBallGame: (gameId) => axios.get(`${API_BASE}/chinese-eight-ball/games/${gameId}`),
+    updateChineseEightBallGame: (gameId, data) => axios.put(`${API_BASE}/chinese-eight-ball/games/${gameId}`, data),
+    deleteChineseEightBallGame: (gameId) => axios.delete(`${API_BASE}/chinese-eight-ball/games/${gameId}`),
+    addChineseEightBallScoreEvent: (gameId, data) => axios.post(`${API_BASE}/chinese-eight-ball/games/${gameId}/score-events`, data),
+    setChineseEightBallManualScore: (gameId, data) => axios.post(`${API_BASE}/chinese-eight-ball/games/${gameId}/manual-score`, data),
+    undoChineseEightBallScoreEvent: (gameId) => axios.post(`${API_BASE}/chinese-eight-ball/games/${gameId}/undo`),
+    startChineseEightBallTimer: (gameId) => axios.post(`${API_BASE}/chinese-eight-ball/games/${gameId}/timer/start`),
+    stopChineseEightBallTimer: (gameId) => axios.post(`${API_BASE}/chinese-eight-ball/games/${gameId}/timer/stop`),
+    finishChineseEightBallGame: (gameId) => axios.post(`${API_BASE}/chinese-eight-ball/games/${gameId}/finish`),
+    reopenChineseEightBallGame: (gameId) => axios.post(`${API_BASE}/chinese-eight-ball/games/${gameId}/reopen`),
+
+    // --- 追分记分 ---
+    getChaseScoreGames: (q = "") => axios.get(`${API_BASE}/chase-score/games`, { params: q ? { q } : {} }),
+    createChaseScoreGame: (data) => axios.post(`${API_BASE}/chase-score/games`, data),
+    getChaseScoreGame: (gameId) => axios.get(`${API_BASE}/chase-score/games/${gameId}`),
+    updateChaseScoreGame: (gameId, data) => axios.put(`${API_BASE}/chase-score/games/${gameId}`, data),
+    deleteChaseScoreGame: (gameId) => axios.delete(`${API_BASE}/chase-score/games/${gameId}`),
+    addChaseScoreEvent: (gameId, data) => axios.post(`${API_BASE}/chase-score/games/${gameId}/score-events`, data),
+    setChaseScoreManualScore: (gameId, data) => axios.post(`${API_BASE}/chase-score/games/${gameId}/manual-score-events`, data),
+    undoChaseScoreEvent: (gameId) => axios.post(`${API_BASE}/chase-score/games/${gameId}/undo`),
+    startChaseScoreTimer: (gameId) => axios.post(`${API_BASE}/chase-score/games/${gameId}/timer/start`),
+    stopChaseScoreTimer: (gameId) => axios.post(`${API_BASE}/chase-score/games/${gameId}/timer/stop`),
+    finishChaseScoreGame: (gameId) => axios.post(`${API_BASE}/chase-score/games/${gameId}/finish`),
+    reopenChaseScoreGame: (gameId) => axios.post(`${API_BASE}/chase-score/games/${gameId}/reopen`),
+
     // --- 德州扑克简易现金桌 ---
     getTexasHoldemGames: (q = "") => axios.get(`${API_BASE}/texas-holdem/games`, { params: q ? { q } : {} }),
     createTexasHoldemGame: (data) => axios.post(`${API_BASE}/texas-holdem/games`, data),

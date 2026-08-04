@@ -33,6 +33,11 @@ import Admin from "./pages/Admin";
 import BigTwoGame from "./pages/BigTwoGame";
 import BigTwoHome from "./pages/BigTwoHome";
 import BigTwoPublicSummary from "./pages/BigTwoPublicSummary";
+import BilliardsHome from "./pages/BilliardsHome";
+import ChaseScoreGame from "./pages/ChaseScoreGame";
+import ChaseScoreHome from "./pages/ChaseScoreHome";
+import ChineseEightBallGame from "./pages/ChineseEightBallGame";
+import ChineseEightBallHome from "./pages/ChineseEightBallHome";
 import DouDizhuGame from "./pages/DouDizhuGame";
 import DouDizhuHome from "./pages/DouDizhuHome";
 import DouDizhuSummary from "./pages/DouDizhuSummary";
@@ -104,6 +109,7 @@ function AuthenticatedLayout({ userInfo, unreadCount, onLogout }) {
     const isWorkspace = location.pathname.startsWith("/accounting")
         || location.pathname.startsWith("/games/big-two")
         || location.pathname.startsWith("/games/dou-dizhu")
+        || location.pathname.startsWith("/games/billiards")
         || location.pathname.startsWith("/games/texas-holdem");
     const homePath = userInfo?.role === "admin" ? "/admin" : "/";
 
@@ -434,6 +440,11 @@ export default function App() {
                         <Route path="/games/dou-dizhu" element={<DouDizhuHome />} />
                         <Route path="/games/dou-dizhu/:gameId/summary" element={<DouDizhuSummary />} />
                         <Route path="/games/dou-dizhu/:gameId" element={<DouDizhuGame />} />
+                        <Route path="/games/billiards" element={<BilliardsHome />} />
+                        <Route path="/games/billiards/chinese-eight-ball" element={<ChineseEightBallHome />} />
+                        <Route path="/games/billiards/chinese-eight-ball/:gameId" element={<ChineseEightBallGame />} />
+                        <Route path="/games/billiards/chase-score" element={<ChaseScoreHome />} />
+                        <Route path="/games/billiards/chase-score/:gameId" element={<ChaseScoreGame />} />
                         <Route
                             path="/games/mahjong"
                             element={<Dashboard userInfo={userInfo} comingSoonFeature="麻将" />}

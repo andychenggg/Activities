@@ -14,6 +14,11 @@ COPY auth.js .
 COPY big-two.js .
 COPY dou-dizhu.js .
 COPY dou-dizhu-routes.js .
+COPY chinese-eight-ball.js .
+COPY chinese-eight-ball-routes.js .
+COPY chase-score.js .
+COPY chase-score-routes.js .
+COPY billiards-match-timer.js .
 COPY texas-holdem.js .
 COPY texas-holdem-routes.js .
 COPY db.js .

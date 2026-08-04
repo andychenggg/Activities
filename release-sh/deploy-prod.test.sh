@@ -28,7 +28,7 @@ verify_case() {
         (( command_status != 0 )) || { printf '场景应失败但成功: %s\n' "$SCENARIO" >&2; result=1; }
         assert_file_equals "$PROD_DB" old-db || result=1
         assert_file_equals "$CASE_ROOT/backend-state" old-backend || result=1
-        [[ "$(readlink -f "$FRONTEND_CURRENT")" == "$CASE_ROOT/web/old-dist" ]] || result=1
+        [[ "$(readlink -f "$FRONTEND_CURRENT")" == "$(readlink -f "$CASE_ROOT/web/old-dist")" ]] || result=1
         if [[ "$EXPECT_ROLLBACK_INCOMPLETE" == 1 ]]; then
             [[ -e "$MAINTENANCE_FLAG" ]] || result=1
             assert_manifest_status failed_rollback_incomplete || result=1
@@ -43,31 +43,31 @@ verify_case() {
             check)
                 assert_file_equals "$PROD_DB" old-db || result=1
                 assert_file_equals "$CASE_ROOT/backend-state" old-backend || result=1
-                [[ "$(readlink -f "$FRONTEND_CURRENT")" == "$CASE_ROOT/web/old-dist" ]] || result=1
+                [[ "$(readlink -f "$FRONTEND_CURRENT")" == "$(readlink -f "$CASE_ROOT/web/old-dist")" ]] || result=1
                 ;;
             frontend)
                 assert_manifest_status success || result=1
                 assert_file_equals "$PROD_DB" old-db || result=1
                 assert_file_equals "$CASE_ROOT/backend-state" old-backend || result=1
-                [[ "$(readlink -f "$FRONTEND_CURRENT")" == "$NEW_FRONTEND_TARGET" ]] || result=1
+                [[ "$(readlink -f "$FRONTEND_CURRENT")" == "$(readlink -f "$NEW_FRONTEND_TARGET")" ]] || result=1
                 ;;
             backend_no_migration)
                 assert_manifest_status success || result=1
                 assert_file_equals "$PROD_DB" old-db || result=1
                 assert_file_equals "$CASE_ROOT/backend-state" new-backend || result=1
-                [[ "$(readlink -f "$FRONTEND_CURRENT")" == "$CASE_ROOT/web/old-dist" ]] || result=1
+                [[ "$(readlink -f "$FRONTEND_CURRENT")" == "$(readlink -f "$CASE_ROOT/web/old-dist")" ]] || result=1
                 ;;
             all)
                 assert_manifest_status success || result=1
                 assert_file_equals "$PROD_DB" migrated-db || result=1
                 assert_file_equals "$CASE_ROOT/backend-state" new-backend || result=1
-                [[ "$(readlink -f "$FRONTEND_CURRENT")" == "$NEW_FRONTEND_TARGET" ]] || result=1
+                [[ "$(readlink -f "$FRONTEND_CURRENT")" == "$(readlink -f "$NEW_FRONTEND_TARGET")" ]] || result=1
                 ;;
             rollback)
                 assert_manifest_status success || result=1
                 assert_file_equals "$PROD_DB" old-db || result=1
                 assert_file_equals "$CASE_ROOT/backend-state" old-backend || result=1
-                [[ "$(readlink -f "$FRONTEND_CURRENT")" == "$CASE_ROOT/web/old-dist" ]] || result=1
+                [[ "$(readlink -f "$FRONTEND_CURRENT")" == "$(readlink -f "$CASE_ROOT/web/old-dist")" ]] || result=1
                 ;;
         esac
     fi

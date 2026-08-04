@@ -10,13 +10,15 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 - 锄大D记分：逐把剩牌记录、倍率规则、结算和公开战绩链接。
 - 斗地主记分：三人线下实体牌局、逐把地主/农民胜负、炸弹与春天倍率、结算和登录内 PNG 战绩图。
 - 德州扑克简易现金桌：2-10 人、游客观战/坐下、盲注、主池/边池、Take、补码、借贷、手末筹码复核和整局只读统计。
+- 中式八球记分：双人球局、普胜/炸清/接清实际分值、抢分结束和移动端全屏记分板。
+- 追分记分：2/3 人球局、逐人初始分、个人增减或增减互补、五类底分、可选倍率、全屏记分板和不计类型统计的可回退手动改分。
 - 用户系统：资料、密码、登录设备、好友、通知、拉黑和管理员控制台。
 - 开发中占位：麻将、个人消费统计。
 
-当前状态（2026-08-03 核对）：
+当前状态（2026-08-04 核对）：
 
-- 数据库 schema 为 v7，`server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准；斗地主已完成开发与生产发布。
-- 生产已完成 release `20260802185021-55fc94b8103b`，生产数据库已从 v6 迁移到 v7。
+- 开发代码数据库最新 schema 为 v12，`server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准；v12 为中式八球与追分增加持久比赛计时，并为追分增加可重新开启的完成状态。
+- 生产已完成 release `20260802185021-55fc94b8103b`，生产数据库仍为 v7；v8 至 v12 尚未发布，禁止用开发数据库覆盖生产。
 - 生产后端、前端 current、Nginx、完整性检查和外键检查均已验证通过；公网首页与 `/api/auth/status` 返回 HTTP 200，匿名斗地主接口返回 HTTP 401；不得把开发数据库复制到生产。
 
 ## 技术栈
@@ -39,6 +41,8 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 - `server/texas-holdem.js`：德扑纯计算，包括位置、底池、边池和分配。
 - `server/texas-holdem-routes.js`：德扑登录/公开 API 和事务命令状态机。
 - `server/dou-dizhu.js`、`server/dou-dizhu-routes.js`：斗地主纯计算和受登录保护的牌局 API。
+- `server/chinese-eight-ball.js`、`server/chinese-eight-ball-routes.js`：中式八球得分汇总和受登录保护的球局 API。
+- `server/chase-score.js`、`server/chase-score-routes.js`：追分账本汇总和受登录保护的球局 API。
 - `server/db.js`：SQLite 连接、schema 版本检查和用户种子导入。
 - `server/schema.sql`：新库的完整 DDL；已有库只能通过 migration 升级。
 - `server/migrations/`、`server/scripts/migrate-db.js`：有序 migration 和数据库检查工具。
@@ -105,6 +109,16 @@ bash dev-sh/start-dev.sh
 - 前端：`http://127.0.0.1:5173/`
 - 开发后端：`http://127.0.0.1:3002/`
 - 开发数据库：`server/db-data-dev/accounting-dev.db`
+
+### 桌面收藏浏览器 UI 验收
+
+涉及移动端布局、触摸交互、横竖屏或全屏记分板的前端改动，优先直接使用桌面上已收藏的 ScoreHub 浏览器入口验收，不再默认启动 Xcode iPhone Simulator：
+
+1. 保持 `bash dev-sh/start-dev.sh` 运行，通过桌面收藏的浏览器入口打开 `http://127.0.0.1:5173/`；该浏览器可直接访问宿主机回环地址。
+2. 使用浏览器的设备模拟或窗口视口调整检查常规大屏与小屏尺寸的竖屏；涉及全屏记分或横向布局时，额外检查横屏尺寸。
+3. 重点检查安全区、底部浏览器栏、滚动、按钮可点击性、输入框、固定全视口降级、控制台错误和页面截图；涉及全屏时确认全屏进入与退出正常。
+4. 验收时优先使用已有测试球局或只读页面；除非本次明确覆盖写入流程，不新增、删除或修改用户球局数据。
+5. 只有需要验证真实 iOS Safari 特有行为、系统安全区或主屏幕 Web App 行为时，才追加 Xcode iPhone Simulator 或真实 iPhone 验收。
 
 常用命令：
 

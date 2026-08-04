@@ -131,7 +131,7 @@ initialize_release() {
     write_manifest_value RELEASE_ID "$RELEASE_ID"
     write_manifest_value GIT_COMMIT "$(git -C "$REPO_ROOT" rev-parse HEAD)"
     write_manifest_value MODE "$MODE"
-    write_manifest_value STARTED_AT "$(date --iso-8601=seconds)"
+    write_manifest_value STARTED_AT "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
     exec > >(tee -a "$LOG_ROOT/$RELEASE_ID.log") 2>&1
     log "Release: $RELEASE_ID"
@@ -356,7 +356,7 @@ backup_database() {
     local backup_status backup_version integrity foreign_key_issues
     mkdir -p "$backup_dir"
     DB_BACKUP="$backup_dir/accounting.db"
-    cp --reflink=auto --preserve=mode,timestamps "$PROD_DB" "$DB_BACKUP"
+    cp -p "$PROD_DB" "$DB_BACKUP"
     sha256sum "$PROD_DB" "$DB_BACKUP" > "$backup_dir/accounting.db.sha256"
     [[ "$(sha256sum "$PROD_DB" | awk '{print $1}')" == "$(sha256sum "$DB_BACKUP" | awk '{print $1}')" ]] \
         || fail "数据库备份 SHA-256 校验失败"
@@ -430,8 +430,19 @@ wait_for_backend() {
 switch_frontend() {
     local temp_link="$WEB_ROOT/.current.$RELEASE_ID"
     ln -s "$NEW_FRONTEND_TARGET" "$temp_link"
-    mv -Tf "$temp_link" "$FRONTEND_CURRENT"
+    replace_release_link "$temp_link" "$FRONTEND_CURRENT"
     FRONTEND_CHANGED=1
+}
+
+replace_release_link() {
+    local source="$1"
+    local target="$2"
+    # GNU mv 的 -T 在 macOS 不可用；Linux 保持原子替换，其他平台安全替换现有链接。
+    if mv -Tf "$source" "$target" 2>/dev/null; then
+        return 0
+    fi
+    [[ ! -e "$target" && ! -L "$target" ]] || rm -f "$target"
+    mv -f "$source" "$target"
 }
 
 check_frontend() {
@@ -491,15 +502,15 @@ rollback_failed_release() {
         local rollback_link="$WEB_ROOT/.rollback.$RELEASE_ID"
         ln -s "$PREVIOUS_FRONTEND_TARGET" "$rollback_link" \
             || rollback_step_failed "无法创建旧前端临时链接"
-        mv -Tf "$rollback_link" "$FRONTEND_CURRENT" \
+        replace_release_link "$rollback_link" "$FRONTEND_CURRENT" \
             || rollback_step_failed "无法恢复旧前端链接"
     fi
 
     if (( DB_MIGRATION_STARTED == 1 )) && [[ -f "$DB_BACKUP" ]]; then
         if compose stop server >/dev/null 2>&1; then
-            cp --reflink=auto "$PROD_DB" "$PROD_DB.failed.$RELEASE_ID" \
+            cp -p "$PROD_DB" "$PROD_DB.failed.$RELEASE_ID" \
                 || rollback_step_failed "无法保留失败数据库副本"
-            cp --reflink=auto "$DB_BACKUP" "$PROD_DB" \
+            cp -p "$DB_BACKUP" "$PROD_DB" \
                 || rollback_step_failed "无法恢复数据库备份"
             if [[ "$(sha256sum "$PROD_DB" | awk '{print $1}')" \
                 != "$(sha256sum "$DB_BACKUP" | awk '{print $1}')" ]]; then
@@ -669,7 +680,7 @@ run_deploy() {
 
     DEPLOYMENT_ACTIVE=0
     set_manifest_status success
-    write_manifest_value COMPLETED_AT "$(date --iso-8601=seconds)"
+    write_manifest_value COMPLETED_AT "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
     prune_frontend_releases
     prune_backend_images
     log "生产发布完成: $RELEASE_ID"
@@ -720,7 +731,7 @@ run_rollback() {
     if [[ -n "$target_frontend_target" ]]; then
         local rollback_link="$WEB_ROOT/.rollback.$RELEASE_ID"
         ln -s "$target_frontend_target" "$rollback_link"
-        mv -Tf "$rollback_link" "$FRONTEND_CURRENT"
+        replace_release_link "$rollback_link" "$FRONTEND_CURRENT"
         FRONTEND_CHANGED=1
     fi
     deactivate_maintenance

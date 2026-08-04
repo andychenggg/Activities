@@ -18,6 +18,7 @@ import ConstructionOutlinedIcon from "@mui/icons-material/ConstructionOutlined";
 import QueryStatsOutlinedIcon from "@mui/icons-material/QueryStatsOutlined";
 import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
 import StyleOutlinedIcon from "@mui/icons-material/StyleOutlined";
+import PoolOutlinedIcon from "@mui/icons-material/PoolOutlined";
 import { useNavigate } from "react-router-dom";
 
 const FEATURES = [
@@ -71,6 +72,17 @@ const FEATURES = [
         accent: "#2563eb",
         tint: "#eaf2ff",
         icon: CasinoOutlinedIcon,
+    },
+    {
+        id: "billiards",
+        name: "桌球记分",
+        description: "进入中式八球与通用追分的专属记分模块。",
+        path: "/games/billiards",
+        status: "available",
+        statusLabel: "两种可用",
+        accent: "#087463",
+        tint: "#e6f6f0",
+        icon: PoolOutlinedIcon,
     },
     {
         id: "personal-spending",

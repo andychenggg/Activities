@@ -1,0 +1,11 @@
+{
+  "name": "ScoreHub",
+  "short_name": "ScoreHub",
+  "description": "多人活动与牌局记分工具",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#020301",
+  "theme_color": "#020301"
+}

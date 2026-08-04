@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const LATEST_SCHEMA_VERSION = 7;
+const LATEST_SCHEMA_VERSION = 12;
 
 function tableExists(db, tableName) {
     return Boolean(db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(tableName));
@@ -143,6 +143,68 @@ const migrations = [
             db.exec(fs.readFileSync(schemaPath, 'utf8'));
         },
     },
+    {
+        version: 8,
+        name: 'chinese_eight_ball_scoring',
+        up(db) {
+            const schemaPath = path.join(__dirname, '..', 'schema.sql');
+            db.exec(fs.readFileSync(schemaPath, 'utf8'));
+        },
+    },
+    {
+        version: 9,
+        name: 'chase_score_scoring',
+        up(db) {
+            const schemaPath = path.join(__dirname, '..', 'schema.sql');
+            db.exec(fs.readFileSync(schemaPath, 'utf8'));
+        },
+    },
+    {
+        version: 10,
+        name: 'chinese_eight_ball_manual_score_adjustments',
+        up(db) {
+            db.exec(`
+                CREATE TABLE chinese_eight_ball_score_events_next (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    game_id INTEGER NOT NULL,
+                    side_index INTEGER NOT NULL CHECK (side_index IN (0, 1)),
+                    score_type TEXT NOT NULL CHECK (score_type IN ('normal', 'break_and_run', 'come_from_behind', 'manual_deduction')),
+                    score_delta INTEGER NOT NULL,
+                    adjustment_data TEXT,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(game_id) REFERENCES chinese_eight_ball_games(id) ON DELETE CASCADE,
+                    CHECK (
+                        (score_type IN ('normal', 'break_and_run', 'come_from_behind') AND score_delta > 0 AND adjustment_data IS NULL)
+                        OR (score_type = 'manual_deduction' AND score_delta = 0 AND adjustment_data IS NOT NULL)
+                    )
+                );
+                INSERT INTO chinese_eight_ball_score_events_next (id, game_id, side_index, score_type, score_delta, created_at)
+                SELECT id, game_id, side_index, score_type, score_delta, created_at
+                FROM chinese_eight_ball_score_events;
+                DROP TABLE chinese_eight_ball_score_events;
+                ALTER TABLE chinese_eight_ball_score_events_next RENAME TO chinese_eight_ball_score_events;
+            `);
+        },
+    },
+    {
+        version: 11,
+        name: 'chase_score_manual_adjustments',
+        up(db) {
+            addColumnIfMissing(db, 'chase_score_events', 'is_manual', 'INTEGER NOT NULL DEFAULT 0 CHECK (is_manual IN (0, 1))');
+        },
+    },
+    {
+        version: 12,
+        name: 'billiards_match_timers_and_completion',
+        up(db) {
+            addColumnIfMissing(db, 'chinese_eight_ball_games', 'timer_elapsed_ms', 'INTEGER NOT NULL DEFAULT 0 CHECK (timer_elapsed_ms >= 0)');
+            addColumnIfMissing(db, 'chinese_eight_ball_games', 'timer_started_at_ms', 'INTEGER CHECK (timer_started_at_ms IS NULL OR timer_started_at_ms > 0)');
+            addColumnIfMissing(db, 'chase_score_games', 'status', "TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed'))");
+            addColumnIfMissing(db, 'chase_score_games', 'timer_elapsed_ms', 'INTEGER NOT NULL DEFAULT 0 CHECK (timer_elapsed_ms >= 0)');
+            addColumnIfMissing(db, 'chase_score_games', 'timer_started_at_ms', 'INTEGER CHECK (timer_started_at_ms IS NULL OR timer_started_at_ms > 0)');
+            addColumnIfMissing(db, 'chase_score_games', 'completed_at', 'DATETIME');
+        },
+    },
 ];
 
 function initializeFreshDatabase(db) {
@@ -179,6 +241,8 @@ function getTableCounts(db) {
         'users', 'activities', 'persons', 'expenses', 'configs', 'share_links',
         'big_two_games', 'big_two_players', 'big_two_rounds', 'big_two_round_results', 'big_two_summary_shares',
         'dou_dizhu_games', 'dou_dizhu_players', 'dou_dizhu_rounds', 'dou_dizhu_round_bombs',
+        'chinese_eight_ball_games', 'chinese_eight_ball_score_events',
+        'chase_score_games', 'chase_score_players', 'chase_score_events', 'chase_score_event_results',
         'texas_holdem_games', 'texas_holdem_invites', 'texas_holdem_seats', 'texas_holdem_hands',
         'texas_holdem_participants',
         'texas_holdem_hand_players', 'texas_holdem_street_entries', 'texas_holdem_take_results',

@@ -44,6 +44,11 @@
 - `/games/dou-dizhu`：斗地主牌局列表与创建页。
 - `/games/dou-dizhu/:gameId`：斗地主逐把记录页。
 - `/games/dou-dizhu/:gameId/summary`：登录内战况总结与 PNG 战绩图下载页。
+- `/games/billiards`：桌球记分首页，展示中式八球和追分记分入口。
+- `/games/billiards/chinese-eight-ball`：中式八球球局列表、搜索与创建页。
+- `/games/billiards/chinese-eight-ball/:gameId`：中式八球详情、设置和全屏记分板。
+- `/games/billiards/chase-score`：追分球局列表、搜索与创建页。
+- `/games/billiards/chase-score/:gameId`：追分球局详情、设置和全屏记分板。
 - `/admin`：管理员控制台。
 - `/settings/profile`、`/settings/friends`、`/settings/security`：用户设置。
 - `/notifications`：站内通知中心。
@@ -100,6 +105,24 @@
 - `POST /big-two/games/:gameId/players/:playerId/share` — 生成玩家 30 天公开战绩链接并使旧链接失效。
 - `GET /public/big-two/summary/:token` — 无需登录读取单个玩家的公开战绩。
 
+### 中式八球记分
+- `GET/POST /chinese-eight-ball/games` — 当前用户球局列表（支持 `q` 搜索）与创建；双方昵称、三类实际分值和抢分目标均在创建或更新时校验。
+- `GET/PUT/DELETE /chinese-eight-ball/games/:gameId` — 读取详情、更新设置、删除自己的球局；删除经外键级联清除全部得分记录。
+- `POST /chinese-eight-ball/games/:gameId/score-events` — 记录一方的 `normal`、`break_and_run` 或 `come_from_behind` 得分，服务端固化当时的实际加分；抢分达标后自动完成并锁定快捷记分。
+- `POST /chinese-eight-ball/games/:gameId/manual-score` — 以 `{ sideIndex, targetScore }` 直接设定一方的非负整数总分。提高时把差额写为一条 `normal` 事件；降低时依次回扣 `normal`、`come_from_behind`、`break_and_run`，并保存可恢复的调整快照。
+- `POST /chinese-eight-ball/games/:gameId/undo` — 回退全局最近一次得分；手动减分调整会从快照恢复原事件。
+- `POST /chinese-eight-ball/games/:gameId/timer/start|stop` — 启动或暂停持久比赛计时；详情响应中的 `timer` 返回累计毫秒、启动时刻和运行状态。
+- `POST /chinese-eight-ball/games/:gameId/finish|reopen` — 手动结束或重新开启球局；结束会固化运行中的计时，重新开启保留累计时间但不自动启动。
+
+### 追分记分
+- `GET/POST /chase-score/games` — 当前用户的追分球局列表（支持 `q` 搜索）与创建；创建时校验 2/3 人、逐人昵称与初始分、五类正整数底分、算分方式和翻倍开关。
+- `GET/PUT/DELETE /chase-score/games/:gameId` — 读取详情、更新除人数以外的配置、删除自己的球局；删除经外键级联清除玩家和全部账本事件。
+- `POST /chase-score/games/:gameId/score-events` — 写入普胜、小金、大金、黄金九或犯规事件。服务端固化类型、底分、倍率、算分方式及每位玩家实际增减分；互补模式下校验对手集合。
+- `POST /chase-score/games/:gameId/manual-score-events` — 将指定玩家的当前总分直接调整到目标整数，只写入该玩家的实际差额；事件标记为手动改分，不增加五类类型次数，仍可通过全局回退撤销。
+- `POST /chase-score/games/:gameId/undo` — 回退当前球局全局最近一次记分。当前分数由逐人初始分加上历史事件实际增减分汇总，不重算旧事件。
+- `POST /chase-score/games/:gameId/timer/start|stop` — 启动或暂停持久比赛计时。
+- `POST /chase-score/games/:gameId/finish|reopen` — 结束或重新开启追分球局；完成状态拒绝记分、手动改分、回退和启动计时。
+
 ### 德州扑克简易现金桌
 - `GET/POST /texas-holdem/games` — 当前用户的牌局列表和创建；支持 2-10 人、初始筹码、小盲、大盲。
 - `GET /texas-holdem/games/:gameId` — 创建者读取完整牌局快照、当前手和统计。
@@ -139,6 +162,8 @@
 - `share_links(activity_id, token UNIQUE, expires_at, created_at)`
 - `big_two_games / big_two_players / big_two_rounds / big_two_round_results / big_two_summary_shares` 保存牌局、玩家、逐把输入和公开战绩令牌；schema v2 通过显式 migration 升级。
 - `dou_dizhu_games / dou_dizhu_players / dou_dizhu_rounds / dou_dizhu_round_bombs` 保存三人斗地主的固定规则、初始积分、逐把地主/胜方/春天和每位玩家炸弹次数；后端纯计算模块统一派生本把单价、分数变动和累计排行，schema v7 通过显式 migration 升级。
+- `chinese_eight_ball_games / chinese_eight_ball_score_events` 保存中式八球球局配置、状态、持久计时和逐次得分；事件固化实际加分，服务端聚合双方积分与普胜/炸清/接清次数。schema v10 为可回退的手动减分调整增加快照，schema v12 增加比赛计时。
+- `chase_score_games / chase_score_players / chase_score_events / chase_score_event_results` 保存 2/3 人追分配置、生命周期、持久计时、逐人初始分、事件快照和实际增减分；`is_manual` 标记直接改分账本项，汇总时不增加五类类型次数，schema v9、v11、v12 通过显式 migration 升级。
 - `texas_holdem_games / texas_holdem_participants / texas_holdem_seats / texas_holdem_invites / texas_holdem_hands / texas_holdem_hand_players / texas_holdem_street_entries / texas_holdem_take_results / texas_holdem_stack_adjustments / texas_holdem_loans / texas_holdem_loan_confirmations / texas_holdem_bankroll_votes / texas_holdem_events` 保存现金桌配置、参与者观战身份、座位、四街投入、Take、手末筹码复核、借贷确认和协作事件；schema v6 通过显式 migration 升级。
 
 ## 前端要点
