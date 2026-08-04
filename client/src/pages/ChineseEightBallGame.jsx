@@ -9,6 +9,7 @@ import {
     Container,
     IconButton,
     Paper,
+    Snackbar,
     Stack,
     TextField,
     ToggleButton,
@@ -231,7 +232,7 @@ const controlButtonSx = {
     "&.Mui-disabled": { color: "rgba(255,255,255,.42)", bgcolor: "#2C3C58", borderColor: "#45536B" },
 };
 
-function FullscreenScoreboard({ boardRef, detail, now, onExit, onUndo, onManual, onSettings, scoreType, onScoreTypeChange, manualOpen, manualSideIndex, manualTargetScore: targetScore, manualError, finishOpen, onScore, onScoreClose, onManualSideChange, onManualTargetChange, onManualConfirm, onManualClose, onTimerStart, onTimerStop, onFinishOpen, onFinishConfirm, onFinishClose, saving, error }) {
+function FullscreenScoreboard({ boardRef, detail, now, onExit, onUndo, onManual, onSettings, scoreType, onScoreTypeChange, manualOpen, manualSideIndex, manualTargetScore: targetScore, manualError, finishOpen, onScore, onScoreClose, onManualSideChange, onManualTargetChange, onManualConfirm, onManualClose, onTimerStart, onTimerStop, onFinishOpen, onFinishConfirm, onFinishClose, saving, error, onErrorClose }) {
     const { game, sides, race, timer } = detail;
     const completed = game.status === "completed";
     const timerRunning = Boolean(timer?.running);
@@ -268,7 +269,15 @@ function FullscreenScoreboard({ boardRef, detail, now, onExit, onUndo, onManual,
                     <Button onClick={onExit} sx={{ ...controlButtonSx, mt: 3, minWidth: 128 }}>退出全屏</Button>
                 </Box>
             </Box>
-            {error ? <Alert severity="error" sx={{ position: "absolute", zIndex: 8, left: "50%", bottom: 72, width: "min(520px, calc(100% - 32px))", transform: "translateX(-50%)", borderRadius: 0 }}>{error}</Alert> : null}
+            <Snackbar
+                open={Boolean(error)}
+                autoHideDuration={2200}
+                onClose={onErrorClose}
+                anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+                sx={{ zIndex: 1450, bottom: "calc(clamp(44px, 8vh, 64px) + clamp(42px, 7vh, 60px) + 14px) !important", pointerEvents: "none" }}
+            >
+                <Alert severity="error" onClose={onErrorClose} sx={{ width: "min(520px, calc(100vw - 32px))", borderRadius: 0, pointerEvents: "auto" }}>{error}</Alert>
+            </Snackbar>
             {selectedOption ? <ScoreMenu key={selectedOption.type} option={selectedOption} sides={sides} game={game} onScore={onScore} onClose={onScoreClose} saving={saving} /> : null}
             {manualOpen ? <ManualScoreMenu sides={sides} sideIndex={manualSideIndex} targetScore={targetScore} error={manualError} onSideChange={onManualSideChange} onTargetChange={onManualTargetChange} onConfirm={onManualConfirm} onClose={onManualClose} saving={saving} /> : null}
             {finishOpen ? <FinishGameMenu onConfirm={onFinishConfirm} onClose={onFinishClose} saving={saving} /> : null}
@@ -558,7 +567,7 @@ export default function ChineseEightBallGame() {
                     <Stack direction="row" spacing={0.4}><Tooltip title="编辑球局设置"><IconButton aria-label="编辑球局设置" onClick={openSettings}><EditOutlinedIcon /></IconButton></Tooltip>{!active && <Tooltip title="重新开启"><IconButton aria-label="重新开启球局" color="primary" onClick={reopenGame}><ReplayIcon /></IconButton></Tooltip>}</Stack>
                 </Stack>
 
-                {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>{error}</Alert>}
+                {error && !fullscreenOpen && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>{error}</Alert>}
                 {!active && <Alert severity="success" sx={{ mb: 2 }}>{currentWinner ? `${currentWinner.name} 已达到${race.target}分，本局完成。` : "本局已完成。"} 重新开启后可继续记分或回退。</Alert>}
 
                 <Paper elevation={0} sx={{ overflow: "hidden", border: "1px solid #cfe1da", borderRadius: "14px", bgcolor: "#fff" }}>
@@ -589,7 +598,7 @@ export default function ChineseEightBallGame() {
             </Container>
 
             <Box component="div" sx={{ display: fullscreenOpen ? "block" : "none" }}>
-                {fullscreenOpen && <FullscreenScoreboard boardRef={boardRef} detail={detail} now={timerNow} onExit={closeFullscreen} onUndo={undoScore} onManual={openManual} onSettings={openSettingsFromFullscreen} scoreType={selectedScoreType} onScoreTypeChange={(scoreType) => { setManualOpen(false); setFinishOpen(false); setSelectedScoreType(scoreType); }} manualOpen={manualOpen} manualSideIndex={manualSideIndex} manualTargetScore={manualTargetScore} manualError={manualError} finishOpen={finishOpen} onScore={(sideIndex) => recordScore(sideIndex, selectedScoreType)} onScoreClose={() => setSelectedScoreType(null)} onManualSideChange={changeManualSide} onManualTargetChange={changeManualTarget} onManualConfirm={saveManualScore} onManualClose={() => { setManualOpen(false); setManualError(""); }} onTimerStart={startTimer} onTimerStop={stopTimer} onFinishOpen={() => { setSelectedScoreType(null); setManualOpen(false); setFinishOpen(true); }} onFinishConfirm={finishGame} onFinishClose={() => setFinishOpen(false)} saving={scoring || controlBusy} error={error} />}
+                {fullscreenOpen && <FullscreenScoreboard boardRef={boardRef} detail={detail} now={timerNow} onExit={closeFullscreen} onUndo={undoScore} onManual={openManual} onSettings={openSettingsFromFullscreen} scoreType={selectedScoreType} onScoreTypeChange={(scoreType) => { setManualOpen(false); setFinishOpen(false); setSelectedScoreType(scoreType); }} manualOpen={manualOpen} manualSideIndex={manualSideIndex} manualTargetScore={manualTargetScore} manualError={manualError} finishOpen={finishOpen} onScore={(sideIndex) => recordScore(sideIndex, selectedScoreType)} onScoreClose={() => setSelectedScoreType(null)} onManualSideChange={changeManualSide} onManualTargetChange={changeManualTarget} onManualConfirm={saveManualScore} onManualClose={() => { setManualOpen(false); setManualError(""); }} onTimerStart={startTimer} onTimerStop={stopTimer} onFinishOpen={() => { setSelectedScoreType(null); setManualOpen(false); setFinishOpen(true); }} onFinishConfirm={finishGame} onFinishClose={() => setFinishOpen(false)} saving={scoring || controlBusy} error={error} onErrorClose={() => setError("")} />}
             </Box>
 
             <Box role="dialog" aria-label="编辑球局设置" sx={{ display: settingsOpen ? "block" : "none" }}>

@@ -13,6 +13,7 @@ import {
     DialogTitle,
     IconButton,
     Paper,
+    Snackbar,
     Stack,
     TextField,
     ToggleButton,
@@ -223,7 +224,23 @@ function FullscreenControlButton({ children, onClick, disabled, danger = false }
     );
 }
 
-function FullscreenScoreboard({ boardRef, detail, elapsedMs, onExit, onUndo, onEdit, onManual, onSelectScoreType, onStartTimer, onStopTimer, onFinish, saving, error }) {
+function FinishGameOverlay({ gameName, onConfirm, onClose, saving }) {
+    return (
+        <Box sx={{ position: "absolute", zIndex: 40, inset: 0, display: "grid", placeItems: "center", p: 2, bgcolor: "rgba(2,3,1,.78)" }}>
+            <Paper role="dialog" aria-modal="true" aria-label="结束比赛" elevation={0} sx={{ width: "min(420px, 100%)", p: { xs: 1.6, sm: 2.2 }, border: `2px solid ${FULLSCREEN_COLORS.control}`, borderRadius: 0, color: FULLSCREEN_COLORS.white, bgcolor: FULLSCREEN_COLORS.footer }}>
+                <Typography sx={{ fontSize: "clamp(18px, 3vw, 24px)", fontWeight: 900 }}>结束比赛</Typography>
+                <Typography sx={{ mt: 0.7, color: "#D9E4F6", fontSize: 14 }}>确定结束“{gameName}”吗？计时将停止，并自动退出全屏。</Typography>
+                <Typography sx={{ mt: 0.55, color: "rgba(217,228,246,.76)", fontSize: 12 }}>结束后仍可从详情页重新开启并继续记分。</Typography>
+                <Stack direction="row" justifyContent="flex-end" spacing={1} sx={{ mt: 2 }}>
+                    <Button onClick={onClose} disabled={saving} sx={{ borderRadius: 0, color: FULLSCREEN_COLORS.white }}>取消</Button>
+                    <Button variant="contained" onClick={onConfirm} disabled={saving} sx={{ borderRadius: 0, bgcolor: "#B4214F", boxShadow: "none", "&:hover": { bgcolor: "#B4214F", boxShadow: "none" } }}>{saving ? "正在结束" : "确定结束"}</Button>
+                </Stack>
+            </Paper>
+        </Box>
+    );
+}
+
+function FullscreenScoreboard({ boardRef, detail, elapsedMs, onExit, onUndo, onEdit, onManual, onSelectScoreType, onStartTimer, onStopTimer, onFinish, finishOpen, onFinishConfirm, onFinishClose, saving, error, onErrorClose }) {
     const { game, players } = detail;
     const isCompleted = game.status === "completed";
     const timerRunning = Boolean(detail.timer?.running);
@@ -262,7 +279,16 @@ function FullscreenScoreboard({ boardRef, detail, elapsedMs, onExit, onUndo, onE
                     <Button onClick={onExit} sx={{ mt: 3, minWidth: 150, minHeight: 46, border: "1px solid #fff", borderRadius: "1px", bgcolor: FULLSCREEN_COLORS.control, color: "#fff", fontWeight: 900 }}>退出全屏</Button>
                 </Box>
             </Box>
-            {error && <Alert severity="error" sx={{ position: "absolute", zIndex: 5, left: "50%", bottom: 18, width: "min(480px, calc(100% - 32px))", transform: "translateX(-50%)" }}>{error}</Alert>}
+            {finishOpen && <FinishGameOverlay gameName={game.name} onConfirm={onFinishConfirm} onClose={onFinishClose} saving={saving} />}
+            <Snackbar
+                open={Boolean(error)}
+                autoHideDuration={2200}
+                onClose={onErrorClose}
+                anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+                sx={{ zIndex: 1450, bottom: "calc(clamp(44px, 8vh, 64px) + clamp(47px, 9vh, 72px) + 14px) !important", pointerEvents: "none" }}
+            >
+                <Alert severity="error" onClose={onErrorClose} sx={{ width: "min(480px, calc(100vw - 32px))", pointerEvents: "auto" }}>{error}</Alert>
+            </Snackbar>
         </Box>
     );
 }
@@ -335,13 +361,23 @@ export default function ChaseScoreGame() {
     }, [detail?.timer?.running, detail?.timer?.started_at_ms]);
 
     const closeFullscreen = async () => {
-        if (document.fullscreenElement) {
-            try { await document.exitFullscreen(); } catch { /* the fallback overlay still closes below */ }
-        }
+        const nativeFullscreen = Boolean(document.fullscreenElement);
+
+        // 先关闭 React 全屏层，避免 iOS Safari/Simulator 的原生退出 Promise
+        // 不返回时把结束比赛和重新开启的页面状态一起锁住。
         setFullscreenOpen(false);
         setAction(null);
         setManualAction(null);
         setFinishDialogOpen(false);
+
+        if (nativeFullscreen) {
+            try {
+                await Promise.race([
+                    document.exitFullscreen(),
+                    new Promise((resolve) => window.setTimeout(resolve, 500)),
+                ]);
+            } catch { /* fallback overlay 已经关闭，原生退出失败不应阻塞页面 */ }
+        }
     };
 
     const openFullscreen = async () => {
@@ -535,7 +571,7 @@ export default function ChaseScoreGame() {
                     </Stack>
                 </Stack>
 
-                {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>{error}</Alert>}
+                {error && !fullscreenOpen && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>{error}</Alert>}
 
                 <Paper elevation={0} sx={{ overflow: "hidden", border: "1px solid #d8e0f0", borderRadius: "14px", bgcolor: "#fff" }}>
                     <Box sx={{ p: { xs: 1.5, sm: 2.5 }, color: "#fff", bgcolor: FULLSCREEN_COLORS.footer }}>
@@ -556,17 +592,9 @@ export default function ChaseScoreGame() {
                 </Paper>
             </Container>
 
-            {fullscreenOpen && <FullscreenScoreboard boardRef={setBoardElement} detail={detail} elapsedMs={elapsedMs} onExit={closeFullscreen} onUndo={undoScore} onEdit={openSettingsFromFullscreen} onManual={openManualScore} onSelectScoreType={openScoreAction} onStartTimer={startTimer} onStopTimer={stopTimer} onFinish={() => setFinishDialogOpen(true)} saving={scoring} error={error} />}
+            {fullscreenOpen && <FullscreenScoreboard boardRef={setBoardElement} detail={detail} elapsedMs={elapsedMs} onExit={closeFullscreen} onUndo={undoScore} onEdit={openSettingsFromFullscreen} onManual={openManualScore} onSelectScoreType={openScoreAction} onStartTimer={startTimer} onStopTimer={stopTimer} onFinish={() => setFinishDialogOpen(true)} finishOpen={finishDialogOpen} onFinishConfirm={finishGame} onFinishClose={() => setFinishDialogOpen(false)} saving={scoring} error={error} onErrorClose={() => setError("")} />}
             <ScoreActionDialog action={action} detail={detail} onChange={setAction} onClose={() => setAction(null)} onConfirm={submitScore} saving={scoring} container={fullscreenContainer} />
             <ManualScoreDialog action={manualAction} detail={detail} onChange={setManualAction} onClose={() => setManualAction(null)} onConfirm={submitManualScore} saving={scoring} container={fullscreenContainer} />
-            <Dialog open={finishDialogOpen} onClose={() => !scoring && setFinishDialogOpen(false)} container={fullscreenContainer} fullWidth maxWidth="xs" sx={{ zIndex: 1500 }} PaperProps={{ sx: { borderRadius: "2px", border: `2px solid ${FULLSCREEN_COLORS.control}` } }}>
-                <DialogTitle sx={{ bgcolor: FULLSCREEN_COLORS.footer, color: "#fff", fontWeight: 900 }}>结束比赛</DialogTitle>
-                <DialogContent dividers sx={{ pt: 2 }}>
-                    <Typography sx={{ color: "#1A264E", fontWeight: 800 }}>确定结束“{game.name}”吗？</Typography>
-                    <Typography sx={{ mt: 1, color: "#68758B", fontSize: 13 }}>结束后将停止计时、退出全屏并锁定记分操作；之后仍可从详情页重新开启。</Typography>
-                </DialogContent>
-                <DialogActions sx={{ p: 1.5 }}><Button onClick={() => setFinishDialogOpen(false)} disabled={scoring} sx={{ color: "#1A264E" }}>取消</Button><Button variant="contained" onClick={finishGame} disabled={scoring} sx={{ borderRadius: "1px", bgcolor: "#B4214F", "&:hover": { bgcolor: "#B4214F" } }}>{scoring ? "正在结束" : "确定结束"}</Button></DialogActions>
-            </Dialog>
             <Dialog open={settingsOpen} onClose={() => !savingSettings && setSettingsOpen(false)} fullWidth maxWidth="sm" PaperProps={{ sx: { borderRadius: "12px" } }}>
                 <DialogTitle sx={{ fontWeight: 900 }}>编辑追分球局</DialogTitle>
                 <DialogContent dividers>{settingsError && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setSettingsError("")}>{settingsError}</Alert>}{settingsForm && <ChaseScoreFormFields form={settingsForm} onChange={updateSettings} playerCountLocked />}</DialogContent>
