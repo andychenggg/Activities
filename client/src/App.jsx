@@ -5,10 +5,12 @@ import {
     Badge,
     Box,
     CircularProgress,
+    Chip,
     CssBaseline,
     IconButton,
     Menu,
     MenuItem,
+    Stack,
     ThemeProvider,
     Toolbar,
     Tooltip,
@@ -19,6 +21,7 @@ import HomeOutlinedIcon from "@mui/icons-material/HomeOutlined";
 import LogoutIcon from "@mui/icons-material/Logout";
 import NotificationsNoneIcon from "@mui/icons-material/NotificationsNone";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
+import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOutlined";
 import {
     Navigate,
     Outlet,
@@ -46,10 +49,13 @@ import Login from "./pages/Login";
 import Notifications from "./pages/Notifications";
 import PublicShare from "./pages/PublicShare";
 import Settings from "./pages/Settings";
+import StockCostBook from "./pages/StockCostBook";
+import StockCostHome from "./pages/StockCostHome";
 import TexasHoldemGame from "./pages/TexasHoldemGame";
 import TexasHoldemHome from "./pages/TexasHoldemHome";
 import TexasHoldemPublic from "./pages/TexasHoldemPublic";
 import { api } from "./api/api";
+import { isActiveMember, membershipDescription, membershipTitle } from "./utils/membership";
 
 const theme = createTheme({
     palette: {
@@ -110,8 +116,10 @@ function AuthenticatedLayout({ userInfo, unreadCount, onLogout }) {
         || location.pathname.startsWith("/games/big-two")
         || location.pathname.startsWith("/games/dou-dizhu")
         || location.pathname.startsWith("/games/billiards")
-        || location.pathname.startsWith("/games/texas-holdem");
+        || location.pathname.startsWith("/games/texas-holdem")
+        || location.pathname.startsWith("/investments/stock-cost");
     const homePath = userInfo?.role === "admin" ? "/admin" : "/";
+    const memberActive = userInfo?.role !== "admin" && isActiveMember(userInfo?.membership);
 
     const goHome = () => {
         navigate(homePath);
@@ -196,15 +204,58 @@ function AuthenticatedLayout({ userInfo, unreadCount, onLogout }) {
 
                     <Tooltip title="用户菜单">
                         <IconButton onClick={(event) => setUserMenuAnchor(event.currentTarget)} sx={{ p: 0.5 }}>
-                            <Avatar sx={{ width: 38, height: 38, bgcolor: "#177dff", fontWeight: 900 }}>
-                                {Array.from(userInfo?.nickname || userInfo?.username || "用")[0]}
-                            </Avatar>
+                            <Badge
+                                overlap="circular"
+                                invisible={!memberActive}
+                                badgeContent={<WorkspacePremiumOutlinedIcon sx={{ fontSize: 13 }} />}
+                                sx={{
+                                    "& .MuiBadge-badge": {
+                                        width: 20,
+                                        height: 20,
+                                        minWidth: 20,
+                                        p: 0,
+                                        color: "#5b3a00",
+                                        bgcolor: "#f6c453",
+                                        border: "2px solid #fff",
+                                        boxShadow: "0 3px 8px rgba(91, 58, 0, 0.24)",
+                                    },
+                                }}
+                            >
+                                <Avatar sx={{ width: 38, height: 38, bgcolor: "#177dff", fontWeight: 900 }}>
+                                    {Array.from(userInfo?.nickname || userInfo?.username || "用")[0]}
+                                </Avatar>
+                            </Badge>
                         </IconButton>
                     </Tooltip>
                     <Menu anchorEl={userMenuAnchor} open={Boolean(userMenuAnchor)} onClose={() => setUserMenuAnchor(null)}>
-                        <Box sx={{ px: 2, py: 1, minWidth: 210 }}>
-                            <Typography sx={{ fontWeight: 900, color: "#102033" }}>{userInfo?.nickname || userInfo?.username}</Typography>
-                            <Typography variant="caption" color="text.secondary">@{userInfo?.username} · {userInfo?.role}</Typography>
+                        <Box sx={{ px: 2, py: 1.25, minWidth: 230 }}>
+                            <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+                                <Box sx={{ minWidth: 0 }}>
+                                    <Typography noWrap sx={{ fontWeight: 900, color: "#102033" }}>{userInfo?.nickname || userInfo?.username}</Typography>
+                                    <Typography variant="caption" color="text.secondary">@{userInfo?.username}</Typography>
+                                </Box>
+                                {userInfo?.role === "admin" ? (
+                                    <Chip size="small" label="管理员" sx={{ fontWeight: 800 }} />
+                                ) : (
+                                    <Chip
+                                        size="small"
+                                        icon={memberActive ? <WorkspacePremiumOutlinedIcon /> : undefined}
+                                        label={membershipTitle(userInfo?.membership)}
+                                        sx={memberActive ? {
+                                            color: "#5b3a00",
+                                            bgcolor: "#fff3c4",
+                                            border: "1px solid #edc45b",
+                                            fontWeight: 900,
+                                            "& .MuiChip-icon": { color: "#9a6500" },
+                                        } : { fontWeight: 800 }}
+                                    />
+                                )}
+                            </Stack>
+                            {userInfo?.role !== "admin" && (
+                                <Typography sx={{ mt: 0.75, color: "#8491a3", fontSize: 12 }}>
+                                    {membershipDescription(userInfo?.membership)}
+                                </Typography>
+                            )}
                         </Box>
                         {userInfo?.role !== "admin" && (
                             <MenuItem onClick={() => { setUserMenuAnchor(null); navigate("/settings/profile"); }}>
@@ -258,7 +309,7 @@ export default function App() {
                 if (!active) return;
                 if (data.authenticated) {
                     setLoggedIn(true);
-                    setUserInfo({ id: data.id, username: data.username, nickname: data.nickname || data.username, role: data.role });
+                    setUserInfo({ id: data.id, username: data.username, nickname: data.nickname || data.username, role: data.role, membership: data.membership });
                 } else {
                     setLoggedIn(false);
                     setUserInfo(null);
@@ -307,7 +358,7 @@ export default function App() {
 
     const handleLogin = async () => {
         const { data } = await api.authStatus();
-        const nextUser = { id: data.id, username: data.username, nickname: data.nickname || data.username, role: data.role };
+        const nextUser = { id: data.id, username: data.username, nickname: data.nickname || data.username, role: data.role, membership: data.membership };
         setLoggedIn(true);
         setUserInfo(nextUser);
 
@@ -332,6 +383,10 @@ export default function App() {
             navigate("/login", { replace: true });
         }
     };
+
+    const handleMembershipLoaded = useCallback((membership) => {
+        setUserInfo(current => current ? { ...current, membership } : current);
+    }, []);
 
     if (shareToken) {
         return (
@@ -407,6 +462,7 @@ export default function App() {
                                 <Settings
                                     section="profile"
                                     onProfileUpdated={(nickname) => setUserInfo(current => ({ ...current, nickname }))}
+                                    onMembershipLoaded={handleMembershipLoaded}
                                     onPasswordChanged={handleLogout}
                                     onNotificationsChanged={refreshUnreadCount}
                                 />
@@ -451,6 +507,8 @@ export default function App() {
                         />
                         <Route path="/games/texas-holdem" element={<TexasHoldemHome />} />
                         <Route path="/games/texas-holdem/:gameId" element={<TexasHoldemGame />} />
+                        <Route path="/investments/stock-cost" element={<StockCostHome />} />
+                        <Route path="/investments/stock-cost/:bookId" element={<StockCostBook />} />
                         <Route
                             path="/insights/personal-spending"
                             element={<Dashboard userInfo={userInfo} comingSoonFeature="个人消费统计" />}

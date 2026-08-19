@@ -18,6 +18,8 @@ const { registerDouDizhuRoutes } = require('./dou-dizhu-routes');
 const { registerChineseEightBallRoutes } = require('./chinese-eight-ball-routes');
 const { registerChaseScoreRoutes } = require('./chase-score-routes');
 const { registerTexasHoldemRoutes } = require('./texas-holdem-routes');
+const { createRequireActiveMember } = require('./membership');
+const { registerStockPositionCostRoutes } = require('./stock-position-cost-routes');
 
 const app = express();
 const corsOptions = {
@@ -30,6 +32,7 @@ app.use(cookieParser());
 
 const requireLogin = createRequireLogin(db);
 const requireAdmin = createRequireAdmin();
+const requireStockCostMember = createRequireActiveMember('stock_position_cost');
 
 // 登录
 app.post('/login', (req, res) => {
@@ -81,6 +84,7 @@ app.get('/auth/status', (req, res) => {
         username: session.username,
         nickname: session.nickname || session.username,
         role: session.role,
+        membership: session.membership,
     });
 });
 
@@ -886,6 +890,7 @@ registerDouDizhuRoutes(app, { db, requireLogin });
 registerChineseEightBallRoutes(app, { db, requireLogin });
 registerChaseScoreRoutes(app, { db, requireLogin });
 registerTexasHoldemRoutes(app, { db, requireLogin });
+registerStockPositionCostRoutes(app, { db, requireLogin, requireActiveMember: requireStockCostMember });
 
 /* ======================================================
    SERVER START

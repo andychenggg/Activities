@@ -97,7 +97,25 @@ export const api = {
     adminGetStats: () => axios.get(`${API_BASE}/admin/stats`),
     adminGetUsers: (params = {}) => axios.get(`${API_BASE}/admin/users`, { params }),
     adminGetUser: (id) => axios.get(`${API_BASE}/admin/users/${id}`),
+    adminUpdateMembership: (id, data) => axios.patch(`${API_BASE}/admin/users/${id}/membership`, data),
     adminGetAuditLogs: (limit = 30) => axios.get(`${API_BASE}/admin/audit-logs`, { params: { limit } }),
+
+    // --- 股票仓位成本分析 ---
+    getStockCostBooks: (q = "") => axios.get(`${API_BASE}/stock-cost/books`, { params: q ? { q } : {} }),
+    createStockCostBook: (data) => axios.post(`${API_BASE}/stock-cost/books`, data),
+    getStockCostBook: (bookId) => axios.get(`${API_BASE}/stock-cost/books/${bookId}`),
+    updateStockCostBook: (bookId, data) => axios.patch(`${API_BASE}/stock-cost/books/${bookId}`, data),
+    createStockCostPosition: (bookId, data) => axios.post(`${API_BASE}/stock-cost/books/${bookId}/positions`, data),
+    getStockCostPosition: (positionId) => axios.get(`${API_BASE}/stock-cost/positions/${positionId}`),
+    deleteStockCostPosition: (positionId) => axios.delete(`${API_BASE}/stock-cost/positions/${positionId}`),
+    addStockCostTrade: (positionId, data) => axios.post(`${API_BASE}/stock-cost/positions/${positionId}/trades`, data),
+    updateStockCostTrade: (positionId, tradeId, data) => axios.patch(`${API_BASE}/stock-cost/positions/${positionId}/trades/${tradeId}`, data),
+    deleteStockCostTrade: (positionId, tradeId) => axios.delete(`${API_BASE}/stock-cost/positions/${positionId}/trades/${tradeId}`),
+    closeStockCostPosition: (positionId, data = {}) => axios.post(`${API_BASE}/stock-cost/positions/${positionId}/close`, data),
+    reopenStockCostPosition: (positionId) => axios.post(`${API_BASE}/stock-cost/positions/${positionId}/reopen`),
+    splitStockCostPosition: (bookId, data) => axios.post(`${API_BASE}/stock-cost/books/${bookId}/splits`, data),
+    mergeStockCostPositions: (bookId, data) => axios.post(`${API_BASE}/stock-cost/books/${bookId}/merges`, data),
+    undoStockCostOperation: (bookId, operationId) => axios.post(`${API_BASE}/stock-cost/books/${bookId}/operations/${operationId}/undo`),
 
     // --- 活动分享 ---
     createShareLink: (activityId, validDays) => axios.post(`${API_BASE}/activities/${activityId}/share`, { validDays }),

@@ -5,6 +5,7 @@ import {
     Box,
     Button,
     CircularProgress,
+    Chip,
     Container,
     Dialog,
     DialogActions,
@@ -38,8 +39,10 @@ import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
 import PersonSearchOutlinedIcon from "@mui/icons-material/PersonSearchOutlined";
 import SearchIcon from "@mui/icons-material/Search";
 import ShieldOutlinedIcon from "@mui/icons-material/ShieldOutlined";
+import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOutlined";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/api";
+import { isActiveMember, membershipDescription, membershipTitle } from "../utils/membership";
 
 const SETTINGS_TABS = [
     { value: "profile", label: "个人资料", icon: <PersonOutlineIcon /> },
@@ -63,7 +66,7 @@ function SectionPaper({ title, description, children }) {
     );
 }
 
-function ProfileSettings({ onProfileUpdated }) {
+function ProfileSettings({ onProfileUpdated, onMembershipLoaded = () => {} }) {
     const [profile, setProfile] = useState(null);
     const [nickname, setNickname] = useState("");
     const [message, setMessage] = useState(null);
@@ -76,10 +79,11 @@ function ProfileSettings({ onProfileUpdated }) {
                 if (!active) return;
                 setProfile(data);
                 setNickname(data.nickname || data.username);
+                onMembershipLoaded(data.membership);
             })
             .catch(() => active && setMessage({ type: "error", text: "个人资料加载失败" }));
         return () => { active = false; };
-    }, []);
+    }, [onMembershipLoaded]);
 
     if (!profile) return <Box sx={{ py: 8, textAlign: "center" }}><CircularProgress /></Box>;
 
@@ -138,6 +142,45 @@ function ProfileSettings({ onProfileUpdated }) {
                     </Stack>
                 </Stack>
             </SectionPaper>
+
+            <Paper
+                elevation={0}
+                sx={{
+                    position: "relative",
+                    overflow: "hidden",
+                    border: isActiveMember(profile.membership) ? "1px solid #e6bd52" : "1px solid #dfe7f0",
+                    borderRadius: "8px",
+                    background: isActiveMember(profile.membership)
+                        ? "linear-gradient(115deg, #fffdf5 0%, #fff4c8 100%)"
+                        : "#fff",
+                }}
+            >
+                {isActiveMember(profile.membership) && (
+                    <Box sx={{ position: "absolute", width: 180, height: 180, border: "32px solid rgba(178, 116, 0, 0.06)", borderRadius: "50%", top: -110, right: -45 }} />
+                )}
+                <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "flex-start", sm: "center" }} justifyContent="space-between" spacing={2.5} sx={{ position: "relative", p: { xs: 2.25, md: 3 } }}>
+                    <Stack direction="row" spacing={2} alignItems="center">
+                        <Box sx={{ width: 52, height: 52, display: "grid", placeItems: "center", borderRadius: "50%", color: isActiveMember(profile.membership) ? "#6b4600" : "#66758a", bgcolor: isActiveMember(profile.membership) ? "#f6c453" : "#edf2f7" }}>
+                            <WorkspacePremiumOutlinedIcon sx={{ fontSize: 28 }} />
+                        </Box>
+                        <Box>
+                            <Typography sx={{ color: "#102033", fontSize: 18, fontWeight: 950 }}>会员状态</Typography>
+                            <Typography sx={{ mt: 0.35, color: "#66758a", fontSize: 14 }}>{membershipDescription(profile.membership)}</Typography>
+                        </Box>
+                    </Stack>
+                    <Chip
+                        icon={isActiveMember(profile.membership) ? <WorkspacePremiumOutlinedIcon /> : undefined}
+                        label={membershipTitle(profile.membership)}
+                        sx={isActiveMember(profile.membership) ? {
+                            color: "#5b3a00",
+                            bgcolor: "#fff",
+                            border: "1px solid #dfb94d",
+                            fontWeight: 900,
+                            "& .MuiChip-icon": { color: "#9a6500" },
+                        } : { fontWeight: 800 }}
+                    />
+                </Stack>
+            </Paper>
 
             <SectionPaper title="好友隐私" description="关闭后，其他用户无法向你发起新的好友申请。">
                 <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2}>
@@ -456,7 +499,7 @@ function SecuritySettings({ onPasswordChanged }) {
     );
 }
 
-export default function Settings({ section, onProfileUpdated, onPasswordChanged, onNotificationsChanged }) {
+export default function Settings({ section, onProfileUpdated, onMembershipLoaded, onPasswordChanged, onNotificationsChanged }) {
     const navigate = useNavigate();
 
     return (
@@ -472,7 +515,7 @@ export default function Settings({ section, onProfileUpdated, onPasswordChanged,
                     </Tabs>
                 </Paper>
 
-                {section === "profile" && <ProfileSettings onProfileUpdated={onProfileUpdated} />}
+                {section === "profile" && <ProfileSettings onProfileUpdated={onProfileUpdated} onMembershipLoaded={onMembershipLoaded} />}
                 {section === "friends" && <FriendsSettings onNotificationsChanged={onNotificationsChanged} />}
                 {section === "security" && <SecuritySettings onPasswordChanged={onPasswordChanged} />}
             </Container>

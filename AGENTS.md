@@ -15,16 +15,16 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 - 用户系统：资料、密码、登录设备、好友、通知、拉黑和管理员控制台。
 - 开发中占位：麻将、个人消费统计。
 
-当前状态（2026-08-04 核对）：
+当前状态（2026-08-20 核对）：
 
-- 开发代码数据库最新 schema 为 v12，`server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准；v12 为中式八球与追分增加持久比赛计时，并为追分增加可重新开启的完成状态。
-- 生产已完成 release `20260802185021-55fc94b8103b`，生产数据库仍为 v7；v8 至 v12 尚未发布，禁止用开发数据库覆盖生产。
+- 开发代码数据库最新 schema 为 v14，`server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准；v14 增加会员专属股票仓位成本分析，包括固定仓位买卖、摊薄成本、分仓合仓血缘和平仓结算。
+- 生产已完成 release `20260802185021-55fc94b8103b`，生产数据库仍为 v7；v8 至 v14 尚未发布，禁止用开发数据库覆盖生产。
 - 生产后端、前端 current、Nginx、完整性检查和外键检查均已验证通过；公网首页与 `/api/auth/status` 返回 HTTP 200，匿名斗地主接口返回 HTTP 401；不得把开发数据库复制到生产。
 
 ## 技术栈
 
 - 前端：React 19、Vite 7、MUI 7、Axios、react-router-dom 7。
-- 后端：Express 5、better-sqlite3、bcryptjs、cookie-parser。
+- 后端：Express 5、better-sqlite3、bcryptjs、cookie-parser、decimal.js。
 - 数据库：SQLite，使用 `schema_migrations` 和显式版本化 migration。
 - 部署：后端 Docker；前端 Vite 构建后由 Nginx 静态托管，`/api/` 反代后端。
 
@@ -38,6 +38,8 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 - `server/app.js`：Express 入口、认证、算账、分享和锄大D路由注册。
 - `server/auth.js`：session 表、令牌哈希、`requireLogin` 和 `requireAdmin`。
 - `server/user-system.js`：资料、设备、好友、通知和管理员查询。
+- `server/membership.js`：会员状态实时计算、数据库时间规范化和有效会员 SQL 条件。
+- `server/stock-position-cost.js`、`server/stock-position-cost-routes.js`：股票仓位十进制计算、owner 隔离、会员写权限及分合仓状态机。
 - `server/texas-holdem.js`：德扑纯计算，包括位置、底池、边池和分配。
 - `server/texas-holdem-routes.js`：德扑登录/公开 API 和事务命令状态机。
 - `server/dou-dizhu.js`、`server/dou-dizhu-routes.js`：斗地主纯计算和受登录保护的牌局 API。

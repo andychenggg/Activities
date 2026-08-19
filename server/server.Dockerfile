@@ -11,6 +11,9 @@ RUN npm ci --only=production
 # 复制应用代码
 COPY app.js .
 COPY auth.js .
+COPY membership.js .
+COPY stock-position-cost.js .
+COPY stock-position-cost-routes.js .
 COPY big-two.js .
 COPY dou-dizhu.js .
 COPY dou-dizhu-routes.js .

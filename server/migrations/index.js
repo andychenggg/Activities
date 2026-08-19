@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const LATEST_SCHEMA_VERSION = 12;
+const LATEST_SCHEMA_VERSION = 14;
 
 function tableExists(db, tableName) {
     return Boolean(db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(tableName));
@@ -205,6 +205,22 @@ const migrations = [
             addColumnIfMissing(db, 'chase_score_games', 'completed_at', 'DATETIME');
         },
     },
+    {
+        version: 13,
+        name: 'user_membership_identity',
+        up(db) {
+            const schemaPath = path.join(__dirname, '..', 'schema.sql');
+            db.exec(fs.readFileSync(schemaPath, 'utf8'));
+        },
+    },
+    {
+        version: 14,
+        name: 'stock_position_cost_analysis',
+        up(db) {
+            const schemaPath = path.join(__dirname, '..', 'schema.sql');
+            db.exec(fs.readFileSync(schemaPath, 'utf8'));
+        },
+    },
 ];
 
 function initializeFreshDatabase(db) {
@@ -238,7 +254,9 @@ function runPendingMigrations(db) {
 
 function getTableCounts(db) {
     const tables = [
-        'users', 'activities', 'persons', 'expenses', 'configs', 'share_links',
+        'users', 'user_memberships',
+        'stock_cost_books', 'stock_cost_positions', 'stock_cost_trades', 'stock_cost_operations', 'stock_cost_lineage',
+        'activities', 'persons', 'expenses', 'configs', 'share_links',
         'big_two_games', 'big_two_players', 'big_two_rounds', 'big_two_round_results', 'big_two_summary_shares',
         'dou_dizhu_games', 'dou_dizhu_players', 'dou_dizhu_rounds', 'dou_dizhu_round_bombs',
         'chinese_eight_ball_games', 'chinese_eight_ball_score_events',

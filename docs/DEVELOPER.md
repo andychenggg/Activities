@@ -143,6 +143,7 @@
 - `POST /admin/users` — 创建用户（role 固定 user）
 - `POST /admin/users/reset-password` — 重置用户密码
 - `GET /admin/stats`、`GET /admin/users`、`GET /admin/users/:id` — 元数据与聚合统计
+- `PATCH /admin/users/:id/membership` — 限时续期、指定到期、永久会员和取消会员；仅允许目标角色为 user
 - `GET /admin/audit-logs` — 最近安全操作
 - 管理员登录后只显示管理界面，不能使用普通记账功能
 
@@ -153,8 +154,17 @@
 - 拉黑：`GET/POST /blocks`、`DELETE /blocks/:userId`。
 - 通知：列表、未读数、单条已读和全部已读。
 
+### 股票仓位成本分析
+
+- `GET /stock-cost/books`、`GET /stock-cost/books/:bookId`、`GET /stock-cost/positions/:positionId` 只要求登录并校验 owner，会员到期后保持只读。
+- `POST/PATCH/DELETE /stock-cost/*` 写接口追加 `createRequireActiveMember('stock_position_cost')`；失效时返回 403、`membership_required` 和 feature code。
+- 仓位固定数量，交易严格买卖交替；分仓、合仓、平仓和撤销使用数据库事务。所有数量、价格、净成本和利润率由 `decimal.js` 计算并以十进制字符串传输。
+- 模块只处理手工成本账本，不调用行情、OpenD 或真实/模拟交易接口。
+
 ## 数据库 schema 要点
 - `users(username UNIQUE, password, role, nickname, privacy, login timestamps)`
+- `user_memberships(user_id PRIMARY KEY, kind, started_at, expires_at, revoked_at, updated_by_user_id)` 保存当前会员周期；schema v13 增加。会员有效状态按读取时间实时计算，schema v14 起用于股票成本写接口鉴权。
+- `stock_cost_books / stock_cost_positions / stock_cost_trades / stock_cost_operations / stock_cost_lineage` 保存股票标的、固定仓位、买卖账本、分合仓操作和分支血缘；schema v14 增加。股票数据按 owner 隔离，来源分支转换后只读，成本与利润率基数在结构操作中守恒。
 - `sessions` 保存随机 token 的 SHA-256 哈希，Cookie 不再存用户 ID。
 - `friend_requests / friendships / user_blocks / notifications / audit_logs`。
 - `activities / persons / expenses`（外键级联）
@@ -168,6 +178,7 @@
 
 ## 前端要点
 - 普通用户登录后进入 Dashboard，再进入具体子功能；受保护路由会在登录后恢复原目标 URL。
+- `/auth/status` 与 `/me` 返回统一 `membership` 快照；用户头像、账号菜单和个人资料显示会员身份，管理员详情负责手动调整。股票成本写入由会员中间件限制，其余现有业务路由不区分会员。
 - 德扑创建者牌桌页提供返回 `/games/texas-holdem` 的入口；返回只改变前端路由，不发送结束牌局命令。
 - 活动算账采用列表页与详情页两级路由，不使用常驻侧边栏；详情页通过 `useParams()` 获取活动 ID。
 - 管理员模式：强制进入 Admin 页，不显示普通工作台。

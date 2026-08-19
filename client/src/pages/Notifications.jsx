@@ -16,6 +16,7 @@ import {
 import DoneAllIcon from "@mui/icons-material/DoneAll";
 import NotificationsNoneIcon from "@mui/icons-material/NotificationsNone";
 import { api } from "../api/api";
+import { membershipDescription, membershipTitle } from "../utils/membership";
 
 const notificationCopy = {
     friend_request: actor => `${actor} 向你发送了好友申请`,
@@ -23,6 +24,9 @@ const notificationCopy = {
     friend_rejected: actor => `${actor} 拒绝了你的好友申请`,
     friend_removed: actor => `${actor} 删除了与你的好友关系`,
     security_password_changed: () => "你的账号密码已修改，所有设备已退出登录",
+    membership_activated: (_, item) => `会员已开通：${membershipTitle(item.data?.membership)}，${membershipDescription(item.data?.membership)}`,
+    membership_updated: (_, item) => `会员状态已更新：${membershipTitle(item.data?.membership)}，${membershipDescription(item.data?.membership)}`,
+    membership_revoked: () => "你的会员身份已取消，账号已恢复为普通用户",
 };
 
 const actorName = item => item.actor_nickname || item.actor_username || "系统";
@@ -62,7 +66,7 @@ export default function Notifications({ onNotificationsChanged }) {
                     <Box>
                         <Typography sx={{ color: "#177dff", fontSize: 13, fontWeight: 800 }}>NOTIFICATIONS</Typography>
                         <Typography component="h1" variant="h4" sx={{ mt: 0.75, color: "#102033", fontWeight: 900 }}>通知中心</Typography>
-                        <Typography sx={{ mt: 1, color: "#66758a" }}>好友关系和账号安全事件会显示在这里。</Typography>
+                        <Typography sx={{ mt: 1, color: "#66758a" }}>好友关系、账号安全和会员状态变化会显示在这里。</Typography>
                     </Box>
                     <Button variant="outlined" startIcon={<DoneAllIcon />} onClick={markAllRead} disabled={!items.some(item => !item.read_at)}>
                         全部标为已读
@@ -104,7 +108,7 @@ export default function Notifications({ onNotificationsChanged }) {
                                             </Avatar>
                                         </ListItemAvatar>
                                         <ListItemText
-                                            primary={copy(actorName(item))}
+                                            primary={copy(actorName(item), item)}
                                             secondary={new Date(item.created_at).toLocaleString("zh-CN")}
                                             primaryTypographyProps={{ fontWeight: item.read_at ? 600 : 900, color: "#102033" }}
                                             secondaryTypographyProps={{ color: "#8491a3", mt: 0.4 }}

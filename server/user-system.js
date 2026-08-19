@@ -1,5 +1,38 @@
 const bcrypt = require('bcryptjs');
 const { clearSessionCookies } = require('./auth');
+const {
+    ACTIVE_MEMBERSHIP_SQL,
+    getMembership,
+    membershipSnapshot,
+    timestampMs,
+} = require('./membership');
+
+const MEMBERSHIP_JOIN_COLUMNS = `
+    m.kind AS membership_kind,
+    m.started_at AS membership_started_at,
+    m.expires_at AS membership_expires_at,
+    m.revoked_at AS membership_revoked_at
+`;
+
+function withMembership(row, { includeRevokedAt = false } = {}) {
+    if (!row) return row;
+    const {
+        membership_kind,
+        membership_started_at,
+        membership_expires_at,
+        membership_revoked_at,
+        ...user
+    } = row;
+    return {
+        ...user,
+        membership: membershipSnapshot({
+            kind: membership_kind,
+            started_at: membership_started_at,
+            expires_at: membership_expires_at,
+            revoked_at: membership_revoked_at,
+        }, { includeRevokedAt }),
+    };
+}
 
 function validatePassword(password) {
     if (typeof password !== 'string' || Array.from(password).length < 8) {
@@ -56,7 +89,11 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin }) {
             FROM users WHERE id = ?
         `).get(req.userId);
         if (!user) return res.status(404).json({ error: '用户不存在' });
-        res.json({ ...user, allow_friend_requests: Boolean(user.allow_friend_requests) });
+        res.json({
+            ...user,
+            allow_friend_requests: Boolean(user.allow_friend_requests),
+            membership: req.currentUser.membership,
+        });
     });
 
     app.patch('/me/profile', requireLogin, (req, res) => {
@@ -444,6 +481,18 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin }) {
             users: scalar(`SELECT COUNT(*) AS count FROM users`),
             normalUsers: scalar(`SELECT COUNT(*) AS count FROM users WHERE role = 'user'`),
             admins: scalar(`SELECT COUNT(*) AS count FROM users WHERE role = 'admin'`),
+            activeMembers: scalar(`
+                SELECT COUNT(*) AS count
+                FROM user_memberships m JOIN users u ON u.id = m.user_id
+                WHERE u.role = 'user' AND ${ACTIVE_MEMBERSHIP_SQL}
+            `),
+            expiringMembers30d: scalar(`
+                SELECT COUNT(*) AS count
+                FROM user_memberships m JOIN users u ON u.id = m.user_id
+                WHERE u.role = 'user' AND ${ACTIVE_MEMBERSHIP_SQL}
+                  AND m.kind = 'timed'
+                  AND julianday(m.expires_at) <= julianday('now', '+30 day')
+            `),
             newUsers7d: scalar(`SELECT COUNT(*) AS count FROM users WHERE datetime(created_at) >= datetime('now', '-7 day')`),
             activeUsers7d: scalar(`SELECT COUNT(*) AS count FROM users WHERE datetime(last_login_at) >= datetime('now', '-7 day')`),
             activeUsers30d: scalar(`SELECT COUNT(*) AS count FROM users WHERE datetime(last_login_at) >= datetime('now', '-30 day')`),
@@ -459,6 +508,7 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin }) {
         const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
         const query = typeof req.query.query === 'string' ? req.query.query.trim() : '';
         const role = ['user', 'admin'].includes(req.query.role) ? req.query.role : null;
+        const membership = ['member', 'standard'].includes(req.query.membership) ? req.query.membership : null;
         const conditions = [];
         const params = [];
         if (query) {
@@ -469,19 +519,29 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin }) {
             conditions.push(`u.role = ?`);
             params.push(role);
         }
+        if (membership) conditions.push(`u.role = 'user'`);
+        if (membership === 'member') conditions.push(`COALESCE((${ACTIVE_MEMBERSHIP_SQL}), 0) = 1`);
+        if (membership === 'standard') conditions.push(`COALESCE((${ACTIVE_MEMBERSHIP_SQL}), 0) = 0`);
         const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-        const total = db.prepare(`SELECT COUNT(*) AS count FROM users u ${where}`).get(...params).count;
+        const total = db.prepare(`
+            SELECT COUNT(*) AS count FROM users u
+            LEFT JOIN user_memberships m ON m.user_id = u.id
+            ${where}
+        `).get(...params).count;
         const rows = db.prepare(`
             SELECT u.id, u.username, COALESCE(u.nickname, u.username) AS nickname, u.role,
                    u.allow_friend_requests, u.created_at, u.updated_at, u.last_login_at,
+                   ${MEMBERSHIP_JOIN_COLUMNS},
                    (SELECT COUNT(*) FROM activities a WHERE a.owner_id = u.id) AS activity_count,
                    (SELECT COUNT(*) FROM expenses e JOIN activities a ON a.id = e.activity_id WHERE a.owner_id = u.id) AS expense_count,
                    (SELECT COUNT(*) FROM configs c WHERE c.owner_id = u.id) AS config_count,
                    (SELECT COUNT(*) FROM friendships f WHERE f.user_low_id = u.id OR f.user_high_id = u.id) AS friend_count,
                    (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND julianday(s.expires_at) > julianday('now')) AS session_count
-            FROM users u ${where}
+            FROM users u
+            LEFT JOIN user_memberships m ON m.user_id = u.id
+            ${where}
             ORDER BY u.id ASC LIMIT ? OFFSET ?
-        `).all(...params, limit, (page - 1) * limit);
+        `).all(...params, limit, (page - 1) * limit).map(row => withMembership(row));
         res.json({ items: rows, page, limit, total, totalPages: Math.max(Math.ceil(total / limit), 1) });
     });
 
@@ -489,16 +549,139 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin }) {
         const user = db.prepare(`
             SELECT u.id, u.username, COALESCE(u.nickname, u.username) AS nickname, u.role,
                    u.allow_friend_requests, u.created_at, u.updated_at, u.last_login_at,
+                   ${MEMBERSHIP_JOIN_COLUMNS},
                    (SELECT COUNT(*) FROM activities a WHERE a.owner_id = u.id) AS activity_count,
                    (SELECT COUNT(*) FROM expenses e JOIN activities a ON a.id = e.activity_id WHERE a.owner_id = u.id) AS expense_count,
                    (SELECT COUNT(*) FROM configs c WHERE c.owner_id = u.id) AS config_count,
                    (SELECT COUNT(*) FROM share_links sl JOIN activities a ON a.id = sl.activity_id WHERE a.owner_id = u.id) AS share_count,
                    (SELECT COUNT(*) FROM friendships f WHERE f.user_low_id = u.id OR f.user_high_id = u.id) AS friend_count,
                    (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND julianday(s.expires_at) > julianday('now')) AS session_count
-            FROM users u WHERE u.id = ?
+            FROM users u
+            LEFT JOIN user_memberships m ON m.user_id = u.id
+            WHERE u.id = ?
         `).get(req.params.id);
         if (!user) return res.status(404).json({ error: '用户不存在' });
-        res.json(user);
+        res.json(withMembership(user, { includeRevokedAt: true }));
+    });
+
+    app.patch('/admin/users/:id/membership', requireLogin, requireAdmin, (req, res) => {
+        const targetId = Number(req.params.id);
+        if (!Number.isInteger(targetId) || targetId <= 0) return res.status(400).json({ error: '无效用户 ID' });
+
+        const target = db.prepare(`SELECT id, role FROM users WHERE id = ?`).get(targetId);
+        if (!target) return res.status(404).json({ error: '用户不存在' });
+        if (target.role !== 'user') return res.status(400).json({ error: '管理员账号不适用会员身份' });
+
+        const action = req.body?.action;
+        if (!['extend', 'setExpiry', 'setLifetime', 'revoke'].includes(action)) {
+            return res.status(400).json({ error: '不支持的会员操作' });
+        }
+
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        const before = getMembership(db, targetId, { includeRevokedAt: true, nowMs });
+        let nextRecord = null;
+
+        if (action === 'extend') {
+            const durationDays = Number(req.body.durationDays);
+            if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 3650) {
+                return res.status(400).json({ error: '续期天数需为 1-3650 的整数' });
+            }
+            if (before.is_member && before.kind === 'lifetime') {
+                return res.status(409).json({ error: '永久会员无需续期' });
+            }
+            const baseMs = before.is_member && before.kind === 'timed'
+                ? Math.max(timestampMs(before.expires_at), nowMs)
+                : nowMs;
+            nextRecord = {
+                kind: 'timed',
+                started_at: before.is_member ? before.started_at : nowIso,
+                expires_at: new Date(baseMs + durationDays * 24 * 60 * 60 * 1000).toISOString(),
+            };
+        }
+
+        if (action === 'setExpiry') {
+            const expiresAt = req.body.expiresAt;
+            const isoPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
+            const expiresMs = typeof expiresAt === 'string' && isoPattern.test(expiresAt)
+                ? timestampMs(expiresAt)
+                : NaN;
+            if (!Number.isFinite(expiresMs) || expiresMs <= nowMs) {
+                return res.status(400).json({ error: '到期时间必须晚于当前时间' });
+            }
+            nextRecord = {
+                kind: 'timed',
+                started_at: before.is_member ? before.started_at : nowIso,
+                expires_at: new Date(expiresMs).toISOString(),
+            };
+        }
+
+        if (action === 'setLifetime') {
+            nextRecord = {
+                kind: 'lifetime',
+                started_at: before.is_member ? before.started_at : nowIso,
+                expires_at: null,
+            };
+        }
+
+        if (action === 'revoke' && !before.is_member) {
+            return res.status(409).json({ error: '该用户当前不是有效会员' });
+        }
+
+        const result = db.transaction(() => {
+            if (action === 'revoke') {
+                db.prepare(`
+                    UPDATE user_memberships
+                    SET revoked_at = ?, updated_by_user_id = ?, updated_at = ?
+                    WHERE user_id = ?
+                `).run(nowIso, req.userId, nowIso, targetId);
+            } else {
+                db.prepare(`
+                    INSERT INTO user_memberships
+                        (user_id, kind, started_at, expires_at, revoked_at, updated_by_user_id, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, NULL, ?, ?, ?)
+                    ON CONFLICT(user_id) DO UPDATE SET
+                        kind = excluded.kind,
+                        started_at = excluded.started_at,
+                        expires_at = excluded.expires_at,
+                        revoked_at = NULL,
+                        updated_by_user_id = excluded.updated_by_user_id,
+                        updated_at = excluded.updated_at
+                `).run(
+                    targetId,
+                    nextRecord.kind,
+                    nextRecord.started_at,
+                    nextRecord.expires_at,
+                    req.userId,
+                    nowIso,
+                    nowIso,
+                );
+            }
+
+            const after = getMembership(db, targetId, { includeRevokedAt: true, nowMs });
+            const event = action === 'revoke'
+                ? 'revoked'
+                : before.is_member ? 'updated' : 'activated';
+            const metadata = { operation: action, before, after };
+
+            insertAudit(db, {
+                actorUserId: req.userId,
+                targetUserId: targetId,
+                action: `admin.membership_${event}`,
+                metadata,
+            });
+            insertNotification(db, {
+                recipientId: targetId,
+                actorId: req.userId,
+                type: `membership_${event}`,
+                entityType: 'user_membership',
+                entityId: targetId,
+                data: { membership: after },
+            });
+            return after;
+        })();
+
+        res.json({ success: true, membership: result });
     });
 
     app.get('/admin/audit-logs', requireLogin, requireAdmin, (req, res) => {

@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { membershipRecordFromJoinedRow, membershipSnapshot } = require('./membership');
 
 const SESSION_COOKIE = 'scorehub_session';
 const LEGACY_SESSION_COOKIE = 'session';
@@ -48,9 +49,14 @@ function getAuthenticatedSession(db, req) {
             u.username,
             u.nickname,
             u.role,
-            u.allow_friend_requests
+            u.allow_friend_requests,
+            m.kind AS membership_kind,
+            m.started_at AS membership_started_at,
+            m.expires_at AS membership_expires_at,
+            m.revoked_at AS membership_revoked_at
         FROM sessions s
         JOIN users u ON u.id = s.user_id
+        LEFT JOIN user_memberships m ON m.user_id = u.id
         WHERE s.token_hash = ?
     `).get(hashToken(token));
 
@@ -65,7 +71,10 @@ function getAuthenticatedSession(db, req) {
         db.prepare(`UPDATE sessions SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ?`).run(session.session_id);
     }
 
-    return session;
+    return {
+        ...session,
+        membership: membershipSnapshot(membershipRecordFromJoinedRow(session)),
+    };
 }
 
 function createRequireLogin(db) {
@@ -84,6 +93,7 @@ function createRequireLogin(db) {
             nickname: session.nickname || session.username,
             role: session.role,
             allow_friend_requests: Boolean(session.allow_friend_requests),
+            membership: session.membership,
         };
         next();
     };

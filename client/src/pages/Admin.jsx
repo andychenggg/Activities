@@ -3,12 +3,14 @@ import {
     Alert,
     Box,
     Button,
+    Chip,
     CircularProgress,
     Container,
     Dialog,
     DialogActions,
     DialogContent,
     DialogTitle,
+    Divider,
     FormControl,
     InputLabel,
     MenuItem,
@@ -31,9 +33,47 @@ import HistoryOutlinedIcon from "@mui/icons-material/HistoryOutlined";
 import PersonAddAlt1Icon from "@mui/icons-material/PersonAddAlt1";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
 import SearchIcon from "@mui/icons-material/Search";
+import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOutlined";
 import { api } from "../api/api";
+import { formatMembershipTime, isActiveMember, membershipDescription, membershipTitle } from "../utils/membership";
 
 const errorText = (error, fallback) => error?.response?.data?.error || fallback;
+const auditLabels = {
+    "admin.membership_activated": "开通会员",
+    "admin.membership_updated": "调整会员",
+    "admin.membership_revoked": "取消会员",
+};
+
+function MembershipChip({ membership, role }) {
+    if (role === "admin") return <Chip size="small" label="不适用" sx={{ fontWeight: 800 }} />;
+    const active = isActiveMember(membership);
+    return (
+        <Chip
+            size="small"
+            icon={active ? <WorkspacePremiumOutlinedIcon /> : undefined}
+            label={membershipTitle(membership)}
+            sx={active ? {
+                color: "#5b3a00",
+                bgcolor: "#fff3c4",
+                border: "1px solid #edc45b",
+                fontWeight: 900,
+                "& .MuiChip-icon": { color: "#9a6500" },
+            } : { fontWeight: 800 }}
+        />
+    );
+}
+
+function dateEndIso(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+    const [year, month, day] = value.split("-").map(Number);
+    const date = new Date(year, month - 1, day, 23, 59, 59, 999);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function localDateInputValue(date = new Date()) {
+    const local = new Date(date.getTime() - date.getTimezoneOffset() * 60 * 1000);
+    return local.toISOString().slice(0, 10);
+}
 
 function StatTile({ label, value, accent = "#177dff" }) {
     return (
@@ -51,7 +91,12 @@ export default function Admin({ userInfo }) {
     const [users, setUsers] = useState({ items: [], page: 1, total: 0, totalPages: 1 });
     const [query, setQuery] = useState("");
     const [role, setRole] = useState("");
+    const [membership, setMembership] = useState("");
     const [selectedUser, setSelectedUser] = useState(null);
+    const [customExpiry, setCustomExpiry] = useState("");
+    const [membershipSaving, setMembershipSaving] = useState(false);
+    const [membershipMessage, setMembershipMessage] = useState(null);
+    const [confirmRevoke, setConfirmRevoke] = useState(false);
     const [message, setMessage] = useState(null);
     const [loading, setLoading] = useState(true);
 
@@ -65,7 +110,13 @@ export default function Admin({ userInfo }) {
     };
 
     const loadUsers = async (page = 1) => {
-        const { data } = await api.adminGetUsers({ page, limit: 20, query: query.trim() || undefined, role: role || undefined });
+        const { data } = await api.adminGetUsers({
+            page,
+            limit: 20,
+            query: query.trim() || undefined,
+            role: role || undefined,
+            membership: membership || undefined,
+        });
         setUsers(data);
     };
 
@@ -110,6 +161,32 @@ export default function Admin({ userInfo }) {
     const openUser = async (id) => {
         const { data } = await api.adminGetUser(id);
         setSelectedUser(data);
+        setCustomExpiry("");
+        setMembershipMessage(null);
+    };
+
+    const updateMembership = async (payload, successText) => {
+        if (!selectedUser) return;
+        setMembershipSaving(true);
+        setMembershipMessage(null);
+        try {
+            await api.adminUpdateMembership(selectedUser.id, payload);
+            await Promise.all([openUser(selectedUser.id), loadOverview(), loadUsers(users.page)]);
+            setMembershipMessage({ type: "success", text: successText });
+        } catch (error) {
+            setMembershipMessage({ type: "error", text: errorText(error, "会员状态更新失败") });
+        } finally {
+            setMembershipSaving(false);
+        }
+    };
+
+    const setCustomMembershipExpiry = () => {
+        const expiresAt = dateEndIso(customExpiry);
+        if (!expiresAt) {
+            setMembershipMessage({ type: "error", text: "请选择有效的到期日期" });
+            return;
+        }
+        updateMembership({ action: "setExpiry", expiresAt }, "会员到期时间已更新");
     };
 
     if (loading) return <Box sx={{ flex: 1, display: "grid", placeItems: "center" }}><CircularProgress /></Box>;
@@ -148,9 +225,11 @@ export default function Admin({ userInfo }) {
                             <StatTile label="支出记录" value={stats?.expenses} accent="#e04f36" />
                             <StatTile label="好友关系" value={stats?.friendships} accent="#7c3aed" />
                             <StatTile label="待处理申请" value={stats?.pendingFriendRequests} accent="#7c3aed" />
-                            <StatTile label="普通用户" value={stats?.normalUsers} />
+                            <StatTile label="普通账号" value={stats?.normalUsers} />
                             <StatTile label="管理员" value={stats?.admins} />
                             <StatTile label="7 天新增" value={stats?.newUsers7d} />
+                            <StatTile label="有效会员" value={stats?.activeMembers} accent="#c58a13" />
+                            <StatTile label="30 天内到期" value={stats?.expiringMembers30d} accent="#c58a13" />
                         </Box>
 
                         <Paper elevation={0} sx={{ border: "1px solid #dfe7f0", borderRadius: "8px", overflow: "hidden" }}>
@@ -171,20 +250,31 @@ export default function Admin({ userInfo }) {
                                 <InputLabel>角色</InputLabel>
                                 <Select label="角色" value={role} onChange={event => setRole(event.target.value)}>
                                     <MenuItem value="">全部</MenuItem>
-                                    <MenuItem value="user">普通用户</MenuItem>
+                                    <MenuItem value="user">普通账号</MenuItem>
                                     <MenuItem value="admin">管理员</MenuItem>
+                                </Select>
+                            </FormControl>
+                            <FormControl sx={{ minWidth: 150 }}>
+                                <InputLabel>会员</InputLabel>
+                                <Select label="会员" value={membership} onChange={event => setMembership(event.target.value)}>
+                                    <MenuItem value="">全部</MenuItem>
+                                    <MenuItem value="member">有效会员</MenuItem>
+                                    <MenuItem value="standard">普通用户</MenuItem>
                                 </Select>
                             </FormControl>
                             <Button variant="contained" startIcon={<SearchIcon />} onClick={() => loadUsers(1)}>查询</Button>
                         </Stack>
                         <Box sx={{ overflowX: "auto" }}>
                             <Table>
-                                <TableHead><TableRow><TableCell>用户</TableCell><TableCell>角色</TableCell><TableCell>活动</TableCell><TableCell>支出记录</TableCell><TableCell>好友</TableCell><TableCell>最后登录</TableCell><TableCell /></TableRow></TableHead>
+                                <TableHead><TableRow><TableCell>用户</TableCell><TableCell>角色</TableCell><TableCell>会员</TableCell><TableCell>到期时间</TableCell><TableCell>活动</TableCell><TableCell>好友</TableCell><TableCell>最后登录</TableCell><TableCell /></TableRow></TableHead>
                                 <TableBody>
                                     {users.items.map(user => (
                                         <TableRow key={user.id} hover>
                                             <TableCell><Typography sx={{ fontWeight: 800 }}>{user.nickname}</Typography><Typography variant="caption" color="text.secondary">@{user.username}</Typography></TableCell>
-                                            <TableCell>{user.role}</TableCell><TableCell>{user.activity_count}</TableCell><TableCell>{user.expense_count}</TableCell><TableCell>{user.friend_count}</TableCell>
+                                            <TableCell>{user.role}</TableCell>
+                                            <TableCell><MembershipChip membership={user.membership} role={user.role} /></TableCell>
+                                            <TableCell sx={{ whiteSpace: "nowrap" }}>{user.membership?.kind === "lifetime" && user.membership?.is_member ? "永久" : user.membership?.expires_at ? formatMembershipTime(user.membership.expires_at) : "—"}</TableCell>
+                                            <TableCell>{user.activity_count}</TableCell><TableCell>{user.friend_count}</TableCell>
                                             <TableCell>{user.last_login_at ? new Date(user.last_login_at).toLocaleString("zh-CN") : "从未"}</TableCell>
                                             <TableCell><Button onClick={() => openUser(user.id)}>查看</Button></TableCell>
                                         </TableRow>
@@ -221,11 +311,12 @@ export default function Admin({ userInfo }) {
                     </FormPanel>
                 )}
 
-                <Dialog open={Boolean(selectedUser)} onClose={() => setSelectedUser(null)} fullWidth maxWidth="sm">
+                <Dialog open={Boolean(selectedUser)} onClose={() => setSelectedUser(null)} fullWidth maxWidth="md">
                     <DialogTitle sx={{ fontWeight: 900 }}>用户数据</DialogTitle>
                     <DialogContent>
                         {selectedUser && (
                             <Stack spacing={2} sx={{ mt: 1 }}>
+                                {membershipMessage && <Alert severity={membershipMessage.type}>{membershipMessage.text}</Alert>}
                                 <Typography variant="h6" fontWeight={900}>{selectedUser.nickname} (@{selectedUser.username})</Typography>
                                 <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 1.5 }}>
                                     <StatTile label="活动" value={selectedUser.activity_count} /><StatTile label="支出记录" value={selectedUser.expense_count} />
@@ -234,10 +325,94 @@ export default function Admin({ userInfo }) {
                                 </Box>
                                 <Typography color="text.secondary">创建时间：{selectedUser.created_at || "未知"}</Typography>
                                 <Typography color="text.secondary">最后登录：{selectedUser.last_login_at || "从未"}</Typography>
+                                {selectedUser.role === "user" && (
+                                    <Paper
+                                        elevation={0}
+                                        sx={{
+                                            mt: 1,
+                                            p: { xs: 2, sm: 2.5 },
+                                            border: isActiveMember(selectedUser.membership) ? "1px solid #e4bc52" : "1px solid #dfe7f0",
+                                            borderRadius: "8px",
+                                            background: isActiveMember(selectedUser.membership) ? "linear-gradient(125deg, #fffdf7 0%, #fff4c8 100%)" : "#f8fafc",
+                                        }}
+                                    >
+                                        <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "flex-start", sm: "center" }} justifyContent="space-between" spacing={1.5}>
+                                            <Box>
+                                                <Stack direction="row" alignItems="center" spacing={1}>
+                                                    <WorkspacePremiumOutlinedIcon sx={{ color: "#9a6500" }} />
+                                                    <Typography sx={{ color: "#102033", fontWeight: 950, fontSize: 18 }}>会员管理</Typography>
+                                                </Stack>
+                                                <Typography sx={{ mt: 0.6, color: "#66758a", fontSize: 14 }}>{membershipDescription(selectedUser.membership)}</Typography>
+                                                {selectedUser.membership?.started_at && (
+                                                    <Typography sx={{ mt: 0.25, color: "#8491a3", fontSize: 12 }}>本周期开始：{formatMembershipTime(selectedUser.membership.started_at)}</Typography>
+                                                )}
+                                            </Box>
+                                            <MembershipChip membership={selectedUser.membership} role={selectedUser.role} />
+                                        </Stack>
+                                        <Divider sx={{ my: 2 }} />
+                                        <Typography sx={{ mb: 1, color: "#66758a", fontSize: 13, fontWeight: 800 }}>快捷开通或续期</Typography>
+                                        <Stack direction="row" flexWrap="wrap" gap={1}>
+                                            {[30, 90, 365].map(days => (
+                                                <Button
+                                                    key={days}
+                                                    variant="outlined"
+                                                    disabled={membershipSaving || (selectedUser.membership?.kind === "lifetime" && selectedUser.membership?.is_member)}
+                                                    onClick={() => updateMembership({ action: "extend", durationDays: days }, `会员已续期 ${days} 天`)}
+                                                >
+                                                    +{days} 天
+                                                </Button>
+                                            ))}
+                                            <Button
+                                                variant="outlined"
+                                                disabled={membershipSaving || (selectedUser.membership?.kind === "lifetime" && selectedUser.membership?.is_member)}
+                                                onClick={() => updateMembership({ action: "setLifetime" }, "已设置为永久会员")}
+                                            >
+                                                设置永久会员
+                                            </Button>
+                                        </Stack>
+                                        <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }} sx={{ mt: 2 }}>
+                                            <TextField
+                                                label="自定义到期日期"
+                                                type="date"
+                                                value={customExpiry}
+                                                onChange={event => setCustomExpiry(event.target.value)}
+                                                InputLabelProps={{ shrink: true }}
+                                                inputProps={{ min: localDateInputValue() }}
+                                                size="small"
+                                                sx={{ minWidth: 220 }}
+                                            />
+                                            <Button variant="contained" disabled={membershipSaving || !customExpiry} onClick={setCustomMembershipExpiry}>应用日期</Button>
+                                            {isActiveMember(selectedUser.membership) && (
+                                                <Button color="error" disabled={membershipSaving} onClick={() => setConfirmRevoke(true)}>取消会员</Button>
+                                            )}
+                                        </Stack>
+                                    </Paper>
+                                )}
                             </Stack>
                         )}
                     </DialogContent>
                     <DialogActions><Button onClick={() => setSelectedUser(null)}>关闭</Button></DialogActions>
+                </Dialog>
+
+                <Dialog open={confirmRevoke} onClose={() => setConfirmRevoke(false)}>
+                    <DialogTitle sx={{ fontWeight: 900 }}>取消会员</DialogTitle>
+                    <DialogContent>
+                        <Typography color="text.secondary">确认取消 {selectedUser?.nickname} 的会员身份吗？历史记录会保留，用户将立即恢复为普通用户。</Typography>
+                    </DialogContent>
+                    <DialogActions>
+                        <Button onClick={() => setConfirmRevoke(false)}>返回</Button>
+                        <Button
+                            color="error"
+                            variant="contained"
+                            disabled={membershipSaving}
+                            onClick={async () => {
+                                setConfirmRevoke(false);
+                                await updateMembership({ action: "revoke" }, "会员身份已取消");
+                            }}
+                        >
+                            确认取消
+                        </Button>
+                    </DialogActions>
                 </Dialog>
             </Container>
         </Box>
@@ -258,7 +433,7 @@ function ListLikeLogs({ logs }) {
     if (logs.length === 0) return <Typography sx={{ p: 3, color: "#8491a3" }}>暂无安全操作记录</Typography>;
     return logs.map(log => (
         <Stack key={log.id} direction={{ xs: "column", sm: "row" }} justifyContent="space-between" spacing={1} sx={{ px: 2.5, py: 1.5, borderBottom: "1px solid #edf2f7" }}>
-            <Box><Typography sx={{ fontWeight: 800, color: "#33445a" }}>{log.action}</Typography><Typography variant="caption" color="text.secondary">{log.actor_nickname || "系统"} → {log.target_nickname || "-"}</Typography></Box>
+            <Box><Typography sx={{ fontWeight: 800, color: "#33445a" }}>{auditLabels[log.action] || log.action}</Typography><Typography variant="caption" color="text.secondary">{log.actor_nickname || "系统"} → {log.target_nickname || "-"}</Typography></Box>
             <Typography variant="caption" color="text.secondary">{new Date(log.created_at).toLocaleString("zh-CN")}</Typography>
         </Stack>
     ));

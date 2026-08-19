@@ -30,8 +30,8 @@ test('legacy database migrates without losing rows and migration is idempotent',
     const applied = runPendingMigrations(db);
     const after = getTableCounts(db);
 
-    assert.equal(applied.length, 12);
-    assert.equal(getCurrentVersion(db), 12);
+    assert.equal(applied.length, 14);
+    assert.equal(getCurrentVersion(db), 14);
     assert.deepEqual(after, before);
     assert.equal(db.prepare(`SELECT nickname FROM users WHERE id = 1`).get().nickname, 'alice');
     assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
@@ -42,7 +42,7 @@ test('legacy database migrates without losing rows and migration is idempotent',
     fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
-test('v8 database migrates chase score tables through v12', () => {
+test('v8 database migrates chase score tables through v14', () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scorehub-v8-'));
     const dbPath = path.join(tempDir, 'v8.db');
     const db = new Database(dbPath);
@@ -58,8 +58,8 @@ test('v8 database migrates chase score tables through v12', () => {
     `);
 
     assert.equal(getCurrentVersion(db), 8);
-    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [9, 10, 11, 12]);
-    assert.equal(getCurrentVersion(db), 12);
+    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [9, 10, 11, 12, 13, 14]);
+    assert.equal(getCurrentVersion(db), 14);
     ['chase_score_games', 'chase_score_players', 'chase_score_events', 'chase_score_event_results']
         .forEach(table => assert.equal(tableExists(db, table), true));
     assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
@@ -97,8 +97,8 @@ test('v9 database migrates Chinese eight-ball events for manual score adjustment
         VALUES (1, 1, 0, 'normal', 1);
     `);
 
-    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [10, 11, 12]);
-    assert.equal(getCurrentVersion(db), 12);
+    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [10, 11, 12, 13, 14]);
+    assert.equal(getCurrentVersion(db), 14);
     assert.deepEqual(db.prepare(`SELECT score_type, score_delta, adjustment_data FROM chinese_eight_ball_score_events WHERE id = 1`).get(), {
         score_type: 'normal', score_delta: 1, adjustment_data: null,
     });
@@ -144,8 +144,8 @@ test('v10 database adds the chase manual adjustment marker and billiards lifecyc
     `);
 
     assert.equal(getCurrentVersion(db), 10);
-    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [11, 12]);
-    assert.equal(getCurrentVersion(db), 12);
+    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [11, 12, 13, 14]);
+    assert.equal(getCurrentVersion(db), 14);
     assert.equal(db.prepare(`PRAGMA table_info(chase_score_events)`).all().some(column => column.name === 'is_manual'), true);
     assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
     assert.equal(db.pragma('foreign_key_check').length, 0);
@@ -169,8 +169,8 @@ test('v11 database adds persistent billiards timers and chase completion state',
         INSERT INTO chase_score_games (id) VALUES (1);
     `);
 
-    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [12]);
-    assert.equal(getCurrentVersion(db), 12);
+    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [12, 13, 14]);
+    assert.equal(getCurrentVersion(db), 14);
     assert.deepEqual(db.prepare(`
         SELECT timer_elapsed_ms, timer_started_at_ms FROM chinese_eight_ball_games WHERE id = 1
     `).get(), { timer_elapsed_ms: 0, timer_started_at_ms: null });
@@ -178,5 +178,53 @@ test('v11 database adds persistent billiards timers and chase completion state',
         SELECT status, timer_elapsed_ms, timer_started_at_ms, completed_at FROM chase_score_games WHERE id = 1
     `).get(), { status: 'active', timer_elapsed_ms: 0, timer_started_at_ms: null, completed_at: null });
     assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
+    db.close();
+});
+
+test('v12 database adds membership identity and stock cost tables without changing existing users', () => {
+    const db = new Database(':memory:');
+    initializeFreshDatabase(db);
+    db.exec(`
+        DROP TABLE user_memberships;
+        DELETE FROM schema_migrations;
+        INSERT INTO schema_migrations (version, name) VALUES (12, 'billiards_match_timers_and_completion');
+        INSERT INTO users (username, password, role, nickname) VALUES ('alice', 'hash', 'user', 'Alice');
+    `);
+
+    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [13, 14]);
+    assert.equal(getCurrentVersion(db), 14);
+    assert.equal(tableExists(db, 'user_memberships'), true);
+    assert.equal(db.prepare(`SELECT COUNT(*) AS count FROM user_memberships`).get().count, 0);
+    assert.equal(db.prepare(`SELECT nickname FROM users WHERE username = 'alice'`).get().nickname, 'Alice');
+    assert.equal(runPendingMigrations(db).length, 0);
+    assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
+    assert.equal(db.pragma('foreign_key_check').length, 0);
+    db.close();
+});
+
+test('v13 database adds stock position cost tables without changing memberships', () => {
+    const db = new Database(':memory:');
+    initializeFreshDatabase(db);
+    db.exec(`
+        DROP TABLE stock_cost_lineage;
+        DROP TABLE stock_cost_trades;
+        DROP TABLE stock_cost_positions;
+        DROP TABLE stock_cost_operations;
+        DROP TABLE stock_cost_books;
+        DELETE FROM schema_migrations;
+        INSERT INTO schema_migrations (version, name) VALUES (13, 'user_membership_identity');
+        INSERT INTO users (id, username, password, role, nickname) VALUES (1, 'alice', 'hash', 'user', 'Alice');
+        INSERT INTO user_memberships (user_id, kind, started_at, updated_by_user_id)
+        VALUES (1, 'lifetime', CURRENT_TIMESTAMP, NULL);
+    `);
+
+    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [14]);
+    assert.equal(getCurrentVersion(db), 14);
+    ['stock_cost_books', 'stock_cost_positions', 'stock_cost_trades', 'stock_cost_operations', 'stock_cost_lineage']
+        .forEach(table => assert.equal(tableExists(db, table), true));
+    assert.equal(db.prepare(`SELECT kind FROM user_memberships WHERE user_id = 1`).get().kind, 'lifetime');
+    assert.equal(runPendingMigrations(db).length, 0);
+    assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
+    assert.equal(db.pragma('foreign_key_check').length, 0);
     db.close();
 });

@@ -16,6 +16,96 @@ CREATE TABLE IF NOT EXISTS users (
     last_login_at DATETIME
 );
 
+CREATE TABLE IF NOT EXISTS user_memberships (
+    user_id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('timed', 'lifetime')),
+    started_at DATETIME NOT NULL,
+    expires_at DATETIME,
+    revoked_at DATETIME,
+    updated_by_user_id INTEGER,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (
+        (kind = 'timed' AND expires_at IS NOT NULL)
+        OR (kind = 'lifetime' AND expires_at IS NULL)
+    ),
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY(updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS stock_cost_books (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL,
+    market TEXT NOT NULL CHECK (market IN ('CN', 'HK', 'US', 'OTHER')),
+    symbol TEXT NOT NULL,
+    name TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(owner_id) REFERENCES users(id) ON DELETE CASCADE,
+    UNIQUE(owner_id, market, symbol)
+);
+
+CREATE TABLE IF NOT EXISTS stock_cost_operations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    book_id INTEGER NOT NULL,
+    operation_type TEXT NOT NULL CHECK (operation_type IN ('split', 'merge')),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'undone')),
+    details_json TEXT NOT NULL DEFAULT '{}',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    undone_at DATETIME,
+    FOREIGN KEY(book_id) REFERENCES stock_cost_books(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS stock_cost_positions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    book_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    fixed_quantity TEXT NOT NULL,
+    opening_quantity TEXT NOT NULL DEFAULT '0',
+    opening_total_buy TEXT NOT NULL DEFAULT '0',
+    opening_total_sell TEXT NOT NULL DEFAULT '0',
+    opening_profit_rate_basis TEXT NOT NULL DEFAULT '0',
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed', 'transformed')),
+    created_from_operation_id INTEGER,
+    closed_at DATETIME,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(book_id) REFERENCES stock_cost_books(id) ON DELETE CASCADE,
+    FOREIGN KEY(created_from_operation_id) REFERENCES stock_cost_operations(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS stock_cost_trades (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    position_id INTEGER NOT NULL,
+    sequence_no INTEGER NOT NULL,
+    side TEXT NOT NULL CHECK (side IN ('buy', 'sell')),
+    price TEXT NOT NULL,
+    traded_at DATETIME NOT NULL,
+    note TEXT,
+    entry_source TEXT NOT NULL DEFAULT 'manual' CHECK (entry_source IN ('manual', 'close')),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(position_id) REFERENCES stock_cost_positions(id) ON DELETE CASCADE,
+    UNIQUE(position_id, sequence_no)
+);
+
+CREATE TABLE IF NOT EXISTS stock_cost_lineage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    operation_id INTEGER NOT NULL,
+    source_position_id INTEGER NOT NULL,
+    target_position_id INTEGER NOT NULL,
+    transferred_quantity TEXT NOT NULL,
+    transferred_total_buy TEXT NOT NULL,
+    transferred_total_sell TEXT NOT NULL,
+    transferred_profit_rate_basis TEXT NOT NULL,
+    FOREIGN KEY(operation_id) REFERENCES stock_cost_operations(id) ON DELETE CASCADE,
+    FOREIGN KEY(source_position_id) REFERENCES stock_cost_positions(id) ON DELETE CASCADE,
+    FOREIGN KEY(target_position_id) REFERENCES stock_cost_positions(id) ON DELETE CASCADE,
+    UNIQUE(operation_id, source_position_id, target_position_id)
+);
+
 CREATE TABLE IF NOT EXISTS activities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -532,6 +622,13 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_user_memberships_expires_at ON user_memberships(expires_at);
+CREATE INDEX IF NOT EXISTS idx_stock_cost_books_owner_status ON stock_cost_books(owner_id, status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_stock_cost_positions_book_status ON stock_cost_positions(book_id, status, id);
+CREATE INDEX IF NOT EXISTS idx_stock_cost_trades_position_sequence ON stock_cost_trades(position_id, sequence_no);
+CREATE INDEX IF NOT EXISTS idx_stock_cost_operations_book ON stock_cost_operations(book_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_stock_cost_lineage_source ON stock_cost_lineage(source_position_id, operation_id);
+CREATE INDEX IF NOT EXISTS idx_stock_cost_lineage_target ON stock_cost_lineage(target_position_id, operation_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_friend_requests_receiver_status ON friend_requests(receiver_id, status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_friend_requests_sender_status ON friend_requests(sender_id, status, created_at DESC);

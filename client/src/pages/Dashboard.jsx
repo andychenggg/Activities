@@ -19,6 +19,8 @@ import QueryStatsOutlinedIcon from "@mui/icons-material/QueryStatsOutlined";
 import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
 import StyleOutlinedIcon from "@mui/icons-material/StyleOutlined";
 import PoolOutlinedIcon from "@mui/icons-material/PoolOutlined";
+import ShowChartOutlinedIcon from "@mui/icons-material/ShowChartOutlined";
+import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOutlined";
 import { useNavigate } from "react-router-dom";
 
 const FEATURES = [
@@ -85,6 +87,17 @@ const FEATURES = [
         icon: PoolOutlinedIcon,
     },
     {
+        id: "stock-position-cost",
+        name: "股票仓位成本分析",
+        description: "追踪固定仓位的买卖、正倒 T、分仓合仓与最终摊薄成本。",
+        path: "/investments/stock-cost",
+        status: "available",
+        membersOnly: true,
+        accent: "#0a6d5e",
+        tint: "#e3f3ef",
+        icon: ShowChartOutlinedIcon,
+    },
+    {
         id: "personal-spending",
         name: "个人消费统计",
         description: "汇总个人参与活动的支出、趋势和分类数据。",
@@ -141,6 +154,10 @@ export default function Dashboard({ userInfo, comingSoonFeature }) {
                     {FEATURES.map((feature) => {
                         const FeatureIcon = feature.icon;
                         const available = feature.status === "available";
+                        const memberActive = Boolean(userInfo?.membership?.is_member);
+                        const statusLabel = feature.membersOnly
+                            ? memberActive ? "会员专属·可用" : "会员专属"
+                            : available ? (feature.statusLabel || "可用") : "开发中";
 
                         return (
                             <Paper
@@ -189,12 +206,13 @@ export default function Dashboard({ userInfo, comingSoonFeature }) {
                                     </Box>
                                     <Chip
                                         size="small"
-                                        label={available ? (feature.statusLabel || "可用") : "开发中"}
-                                        icon={available ? undefined : <ConstructionOutlinedIcon />}
+                                        label={statusLabel}
+                                        icon={feature.membersOnly ? <WorkspacePremiumOutlinedIcon /> : available ? undefined : <ConstructionOutlinedIcon />}
                                         sx={{
                                             height: 28,
-                                            bgcolor: available ? "#e9f8ef" : "#f3f5f8",
-                                            color: available ? "#197444" : "#66758a",
+                                            bgcolor: feature.membersOnly ? "#fff4cc" : available ? "#e9f8ef" : "#f3f5f8",
+                                            color: feature.membersOnly ? "#795600" : available ? "#197444" : "#66758a",
+                                            border: feature.membersOnly ? "1px solid #e8c765" : 0,
                                             fontWeight: 800,
                                             "& .MuiChip-icon": { color: "inherit" },
                                         }}

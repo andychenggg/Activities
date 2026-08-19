@@ -12,11 +12,12 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "bcryptjs": "^2.4.3",
     "better-sqlite3": "^12.5.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
+    "decimal.js": "^10.6.0",
     "express": "^5.2.1",
-    "sqlite3": "^5.1.7",
-    "bcryptjs": "^2.4.3"
+    "sqlite3": "^5.1.7"
   }
 }
