@@ -105,6 +105,13 @@
 - `POST /big-two/games/:gameId/players/:playerId/share` — 生成玩家 30 天公开战绩链接并使旧链接失效。
 - `GET /public/big-two/summary/:token` — 无需登录读取单个玩家的公开战绩。
 
+### 斗地主记分
+- `GET/POST /dou-dizhu/games` — 当前用户牌局列表与创建；`extraMultiplierEnabled` 默认 `false`，仅 `zero_sum` 允许开启。
+- `GET/PUT/DELETE /dou-dizhu/games/:gameId` — 读取详情、更新额外翻倍总开关、删除自己的牌局；已结算牌局需先重新开启才能修改设置。
+- `POST /dou-dizhu/games/:gameId/rounds`、`PUT/DELETE /dou-dizhu/games/:gameId/rounds/:roundId` — 添加、编辑、删除逐把记录；每名玩家的 `extraDoubleCount` 为 0-9，关闭总开关后历史非零值只读保留。
+- `POST /dou-dizhu/games/:gameId/settle`、`POST /dou-dizhu/games/:gameId/reopen` — 结算或重新开启牌局。
+- 公共单价仍由底分、炸弹和春天计算；每名农民结算单价为 `公共单价 × 2^(地主额外次数 + 该农民额外次数)`，地主得失为两名农民结算单价之和。
+
 ### 中式八球记分
 - `GET/POST /chinese-eight-ball/games` — 当前用户球局列表（支持 `q` 搜索）与创建；双方昵称、三类实际分值和抢分目标均在创建或更新时校验。
 - `GET/PUT/DELETE /chinese-eight-ball/games/:gameId` — 读取详情、更新设置、删除自己的球局；删除经外键级联清除全部得分记录。
@@ -171,7 +178,7 @@
 - `configs / config_persons`（模板）
 - `share_links(activity_id, token UNIQUE, expires_at, created_at)`
 - `big_two_games / big_two_players / big_two_rounds / big_two_round_results / big_two_summary_shares` 保存牌局、玩家、逐把输入和公开战绩令牌；schema v2 通过显式 migration 升级。
-- `dou_dizhu_games / dou_dizhu_players / dou_dizhu_rounds / dou_dizhu_round_bombs` 保存三人斗地主的固定规则、初始积分、逐把地主/胜方/春天和每位玩家炸弹次数；后端纯计算模块统一派生本把单价、分数变动和累计排行，schema v7 通过显式 migration 升级。
+- `dou_dizhu_games / dou_dizhu_players / dou_dizhu_rounds / dou_dizhu_round_bombs` 保存三人斗地主的固定规则、初始积分、逐把地主/胜方/春天，以及每位玩家的炸弹和额外翻倍次数；后端纯计算模块派生公共单价、每名农民独立结算单价、分数变动和累计排行。schema v7 建立模块，schema v15 增加玩家单独额外翻倍。
 - `chinese_eight_ball_games / chinese_eight_ball_score_events` 保存中式八球球局配置、状态、持久计时和逐次得分；事件固化实际加分，服务端聚合双方积分与普胜/炸清/接清次数。schema v10 为可回退的手动减分调整增加快照，schema v12 增加比赛计时。
 - `chase_score_games / chase_score_players / chase_score_events / chase_score_event_results` 保存 2/3 人追分配置、生命周期、持久计时、逐人初始分、事件快照和实际增减分；`is_manual` 标记直接改分账本项，汇总时不增加五类类型次数，schema v9、v11、v12 通过显式 migration 升级。
 - `texas_holdem_games / texas_holdem_participants / texas_holdem_seats / texas_holdem_invites / texas_holdem_hands / texas_holdem_hand_players / texas_holdem_street_entries / texas_holdem_take_results / texas_holdem_stack_adjustments / texas_holdem_loans / texas_holdem_loan_confirmations / texas_holdem_bankroll_votes / texas_holdem_events` 保存现金桌配置、参与者观战身份、座位、四街投入、Take、手末筹码复核、借贷确认和协作事件；schema v6 通过显式 migration 升级。

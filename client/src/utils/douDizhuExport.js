@@ -43,8 +43,8 @@ export async function createDouDizhuSummaryImage({ detail, personas, springImage
         text("DOU DIZHU SCOREBOARD", 78, 96, 18, "#a9f0df", 800),
         text(game.name, 78, 156, 42, "#ffffff", 900),
         text(`${overall.round_count} 把 · ${game.score_mode === "zero_sum" ? "三人互补记分" : "胜方只加分"}`, 78, 202, 22, "#c8dde7", 700),
-        text(`炸弹 ${overall.total_bombs} 次 · 春天 ${overall.spring_count} 次 · 反春天 ${overall.reverse_spring_count} 次`, 78, 242, 21, "#c8dde7", 600),
-        text(`最高单价 ${scoreText(overall.highest_unit_score)} 分`, 78, 280, 21, "#ffe6a9", 800),
+        text(`炸弹 ${overall.total_bombs} 次 · 额外翻倍 ${overall.total_extra_doubles} 次 · 春天 ${overall.spring_count} 次 · 反春天 ${overall.reverse_spring_count} 次`, 78, 242, 21, "#c8dde7", 600),
+        text(`最高结算单价 ${scoreText(overall.highest_unit_score)} 分`, 78, 280, 21, "#ffe6a9", 800),
         roundedRect(34, 350, EXPORT_WIDTH - 68, 154, "#ffffff", 26, "#dbe7ea"),
         text("最终积分榜", 76, 408, 26, "#163556", 900),
         text("初始积分", 638, 408, 18, "#6b7e8e", 800, "middle"),
@@ -68,7 +68,7 @@ export async function createDouDizhuSummaryImage({ detail, personas, springImage
             text(scoreText(item.initial_score), 638, y + 113, 30, "#33445a", 800, "middle"),
             text(`${item.total_change > 0 ? "+" : ""}${scoreText(item.total_change)}`, 792, y + 113, 30, item.total_change >= 0 ? "#197444" : "#c13f31", 900, "middle"),
             text(scoreText(item.current_score), 958, y + 113, 34, "#102033", 900, "middle"),
-            text(`地主胜 ${item.landlord_wins} · 农民胜 ${item.farmer_wins} · 炸弹 ${item.bomb_count}`, 792, y + 155, 17, "#66758a", 700, "middle"),
+            text(`地主胜 ${item.landlord_wins} · 农民胜 ${item.farmer_wins} · 炸弹 ${item.bomb_count} · 额外翻倍 ${item.extra_double_count}`, 792, y + 155, 17, "#66758a", 700, "middle"),
         );
     });
     parts.push(text("ScoreHub · 线下斗地主记分", EXPORT_WIDTH / 2, height - 30, 16, "#8491a3", 700, "middle"), "</svg>");

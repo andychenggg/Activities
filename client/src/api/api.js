@@ -137,6 +137,7 @@ export const api = {
     getDouDizhuGames: (q = "") => axios.get(`${API_BASE}/dou-dizhu/games`, { params: q ? { q } : {} }),
     createDouDizhuGame: (data) => axios.post(`${API_BASE}/dou-dizhu/games`, data),
     getDouDizhuGame: (gameId) => axios.get(`${API_BASE}/dou-dizhu/games/${gameId}`),
+    updateDouDizhuGame: (gameId, data) => axios.put(`${API_BASE}/dou-dizhu/games/${gameId}`, data),
     deleteDouDizhuGame: (gameId) => axios.delete(`${API_BASE}/dou-dizhu/games/${gameId}`),
     addDouDizhuRound: (gameId, data) => axios.post(`${API_BASE}/dou-dizhu/games/${gameId}/rounds`, data),
     updateDouDizhuRound: (gameId, roundId, data) => axios.put(`${API_BASE}/dou-dizhu/games/${gameId}/rounds/${roundId}`, data),

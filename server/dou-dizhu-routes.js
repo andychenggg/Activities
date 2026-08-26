@@ -1,10 +1,12 @@
 const {
     MULTIPLIER_RULES,
+    MAX_EXTRA_DOUBLE_COUNT,
     SCORE_MODES,
     SPRING_TYPES,
     WINNER_CAMPS,
     buildSummary,
     calculateRound,
+    calculateScoreChanges,
     toSafeInteger,
 } = require('./dou-dizhu');
 
@@ -40,6 +42,13 @@ function normalizeGameInput(body) {
     if (!MULTIPLIER_RULES.has(body.bombRule) || !MULTIPLIER_RULES.has(body.springRule)) {
         return { error: '倍率规则无效' };
     }
+    if (body.extraMultiplierEnabled !== undefined && typeof body.extraMultiplierEnabled !== 'boolean') {
+        return { error: '额外翻倍设置无效' };
+    }
+    const extraMultiplierEnabled = body.extraMultiplierEnabled === true;
+    if (extraMultiplierEnabled && body.scoreMode !== 'zero_sum') {
+        return { error: '额外翻倍仅支持三人互补记分' };
+    }
     return {
         value: {
             playerNames: names,
@@ -48,11 +57,12 @@ function normalizeGameInput(body) {
             scoreMode: body.scoreMode,
             bombRule: body.bombRule,
             springRule: body.springRule,
+            extraMultiplierEnabled,
         },
     };
 }
 
-function normalizeRoundInput(body, players, game) {
+function normalizeRoundInput(body, players, game, existingExtras = null) {
     const baseScore = toSafeInteger(body.baseScore);
     const landlordPlayerId = parsePositiveId(body.landlordPlayerId);
     const winnerCamp = body.winnerCamp;
@@ -74,8 +84,19 @@ function normalizeRoundInput(body, players, game) {
         if (bombCount === null || bombCount < 0 || bombCount > MAX_BOMBS_PER_PLAYER) {
             return { error: `每位玩家的炸弹次数必须为 0-${MAX_BOMBS_PER_PLAYER} 的整数` };
         }
+        const extraProvided = item?.extraDoubleCount !== undefined || item?.extra_double_count !== undefined;
+        const previousExtraCount = existingExtras?.get(playerId) ?? 0;
+        const extraDoubleCount = extraProvided
+            ? toSafeInteger(item?.extraDoubleCount ?? item?.extra_double_count)
+            : previousExtraCount;
+        if (extraDoubleCount === null || extraDoubleCount < 0 || extraDoubleCount > MAX_EXTRA_DOUBLE_COUNT) {
+            return { error: `每位玩家的额外翻倍次数必须为 0-${MAX_EXTRA_DOUBLE_COUNT} 的整数` };
+        }
+        if (!Number(game.extra_multiplier_enabled) && extraDoubleCount !== previousExtraCount) {
+            return { error: '牌局当前未允许额外翻倍，请先开启设置' };
+        }
         seen.add(playerId);
-        bombs.push({ playerId, bombCount });
+        bombs.push({ playerId, bombCount, extraDoubleCount });
     }
     const calculated = calculateRound({
         baseScore,
@@ -85,6 +106,15 @@ function normalizeRoundInput(body, players, game) {
         springType,
     });
     if (calculated.error) return calculated;
+    const scoring = calculateScoreChanges({
+        players,
+        landlordPlayerId,
+        winnerCamp,
+        unitScore: calculated.unit_score,
+        scoreMode: game.score_mode,
+        extraDoubleCounts: players.map(player => bombs.find(item => item.playerId === Number(player.id))?.extraDoubleCount || 0),
+    });
+    if (scoring.error) return scoring;
     return { value: { baseScore, landlordPlayerId, winnerCamp, springType, bombs } };
 }
 
@@ -103,7 +133,7 @@ function registerDouDizhuRoutes(app, { db, requireLogin }) {
             FROM dou_dizhu_rounds WHERE game_id = ? ORDER BY round_number ASC
         `).all(game.id);
         const bombs = db.prepare(`
-            SELECT b.round_id, b.player_id, b.bomb_count
+            SELECT b.round_id, b.player_id, b.bomb_count, b.extra_double_count
             FROM dou_dizhu_round_bombs b
             JOIN dou_dizhu_rounds r ON r.id = b.round_id
             WHERE r.game_id = ? ORDER BY b.player_id ASC
@@ -136,9 +166,13 @@ function registerDouDizhuRoutes(app, { db, requireLogin }) {
         const input = normalized.value;
         const gameId = db.transaction(() => {
             const created = db.prepare(`
-                INSERT INTO dou_dizhu_games (owner_id, name, default_base_score, score_mode, bomb_rule, spring_rule)
-                VALUES (?, ?, ?, ?, ?, ?)
-            `).run(req.userId, autoGameName(), input.defaultBaseScore, input.scoreMode, input.bombRule, input.springRule);
+                INSERT INTO dou_dizhu_games (
+                    owner_id, name, default_base_score, score_mode, bomb_rule, spring_rule, extra_multiplier_enabled
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            `).run(
+                req.userId, autoGameName(), input.defaultBaseScore, input.scoreMode,
+                input.bombRule, input.springRule, input.extraMultiplierEnabled ? 1 : 0,
+            );
             const insertPlayer = db.prepare(`
                 INSERT INTO dou_dizhu_players (game_id, seat_index, name, initial_score) VALUES (?, ?, ?, ?)
             `);
@@ -165,6 +199,23 @@ function registerDouDizhuRoutes(app, { db, requireLogin }) {
         return { gameId, game };
     };
 
+    app.put('/dou-dizhu/games/:gameId', requireLogin, (req, res) => {
+        const owned = ensureEditableGame(req, res);
+        if (!owned) return;
+        if (typeof req.body?.extraMultiplierEnabled !== 'boolean') {
+            return res.status(400).json({ error: '额外翻倍设置无效' });
+        }
+        if (req.body.extraMultiplierEnabled && owned.game.score_mode !== 'zero_sum') {
+            return res.status(400).json({ error: '额外翻倍仅支持三人互补记分' });
+        }
+        db.prepare(`
+            UPDATE dou_dizhu_games
+            SET extra_multiplier_enabled = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+        `).run(req.body.extraMultiplierEnabled ? 1 : 0, owned.gameId);
+        res.json({ success: true, extra_multiplier_enabled: req.body.extraMultiplierEnabled ? 1 : 0 });
+    });
+
     app.post('/dou-dizhu/games/:gameId/rounds', requireLogin, (req, res) => {
         const owned = ensureEditableGame(req, res);
         if (!owned) return;
@@ -178,8 +229,13 @@ function registerDouDizhuRoutes(app, { db, requireLogin }) {
                 INSERT INTO dou_dizhu_rounds (game_id, round_number, base_score, landlord_player_id, winner_camp, spring_type)
                 VALUES (?, ?, ?, ?, ?, ?)
             `).run(owned.gameId, nextNumber, input.baseScore, input.landlordPlayerId, input.winnerCamp, input.springType);
-            const insertBomb = db.prepare(`INSERT INTO dou_dizhu_round_bombs (round_id, player_id, bomb_count) VALUES (?, ?, ?)`);
-            input.bombs.forEach(item => insertBomb.run(round.lastInsertRowid, item.playerId, item.bombCount));
+            const insertBomb = db.prepare(`
+                INSERT INTO dou_dizhu_round_bombs (round_id, player_id, bomb_count, extra_double_count)
+                VALUES (?, ?, ?, ?)
+            `);
+            input.bombs.forEach(item => insertBomb.run(
+                round.lastInsertRowid, item.playerId, item.bombCount, item.extraDoubleCount,
+            ));
             db.prepare(`UPDATE dou_dizhu_games SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(owned.gameId);
             return Number(round.lastInsertRowid);
         })();
@@ -193,7 +249,10 @@ function registerDouDizhuRoutes(app, { db, requireLogin }) {
         const round = db.prepare(`SELECT id FROM dou_dizhu_rounds WHERE id = ? AND game_id = ?`).get(roundId, owned.gameId);
         if (!round) return res.status(404).json({ error: '该把记录不存在' });
         const players = db.prepare(`SELECT id, seat_index, name, initial_score FROM dou_dizhu_players WHERE game_id = ? ORDER BY seat_index`).all(owned.gameId);
-        const normalized = normalizeRoundInput(req.body || {}, players, owned.game);
+        const existingExtras = new Map(db.prepare(`
+            SELECT player_id, extra_double_count FROM dou_dizhu_round_bombs WHERE round_id = ?
+        `).all(roundId).map(item => [Number(item.player_id), Number(item.extra_double_count || 0)]));
+        const normalized = normalizeRoundInput(req.body || {}, players, owned.game, existingExtras);
         if (normalized.error) return res.status(400).json({ error: normalized.error });
         const input = normalized.value;
         db.transaction(() => {
@@ -202,8 +261,12 @@ function registerDouDizhuRoutes(app, { db, requireLogin }) {
                 SET base_score = ?, landlord_player_id = ?, winner_camp = ?, spring_type = ?, updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
             `).run(input.baseScore, input.landlordPlayerId, input.winnerCamp, input.springType, roundId);
-            const updateBomb = db.prepare(`UPDATE dou_dizhu_round_bombs SET bomb_count = ? WHERE round_id = ? AND player_id = ?`);
-            input.bombs.forEach(item => updateBomb.run(item.bombCount, roundId, item.playerId));
+            const updateBomb = db.prepare(`
+                UPDATE dou_dizhu_round_bombs
+                SET bomb_count = ?, extra_double_count = ?
+                WHERE round_id = ? AND player_id = ?
+            `);
+            input.bombs.forEach(item => updateBomb.run(item.bombCount, item.extraDoubleCount, roundId, item.playerId));
             db.prepare(`UPDATE dou_dizhu_games SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(owned.gameId);
         })();
         res.json({ success: true });

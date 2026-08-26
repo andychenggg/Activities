@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const LATEST_SCHEMA_VERSION = 14;
+const LATEST_SCHEMA_VERSION = 15;
 
 function tableExists(db, tableName) {
     return Boolean(db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(tableName));
@@ -219,6 +219,14 @@ const migrations = [
         up(db) {
             const schemaPath = path.join(__dirname, '..', 'schema.sql');
             db.exec(fs.readFileSync(schemaPath, 'utf8'));
+        },
+    },
+    {
+        version: 15,
+        name: 'dou_dizhu_individual_extra_doubles',
+        up(db) {
+            addColumnIfMissing(db, 'dou_dizhu_games', 'extra_multiplier_enabled', 'INTEGER NOT NULL DEFAULT 0 CHECK (extra_multiplier_enabled IN (0, 1))');
+            addColumnIfMissing(db, 'dou_dizhu_round_bombs', 'extra_double_count', 'INTEGER NOT NULL DEFAULT 0 CHECK (extra_double_count BETWEEN 0 AND 9)');
         },
     },
 ];

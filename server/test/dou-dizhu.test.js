@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const Database = require('better-sqlite3');
-const { buildSummary, calculateRound } = require('../dou-dizhu');
+const { buildSummary, calculateRound, calculateScoreChanges } = require('../dou-dizhu');
 const { initializeFreshDatabase } = require('../migrations');
 
 function cookieFrom(response) {
@@ -39,6 +39,42 @@ test('dou dizhu calculation combines independent multiplier rules and score mode
     assert.deepEqual(scores, { 甲: 26, 乙: -8, 丙: -18 });
     assert.equal(result.rounds[0].unit_score, 8);
     assert.equal(result.summary[0].name, '甲');
+});
+
+test('dou dizhu extra doubles settle each farmer independently and cap the final unit score', () => {
+    const players = [
+        { id: 1, seat_index: 0, name: '地主', initial_score: 0 },
+        { id: 2, seat_index: 1, name: '农民甲', initial_score: 0 },
+        { id: 3, seat_index: 2, name: '农民乙', initial_score: 0 },
+    ];
+    const result = buildSummary(players, [{
+        id: 1, round_number: 1, base_score: 3, landlord_player_id: 1,
+        winner_camp: 'landlord', spring_type: 'none', bombs: [
+            { player_id: 1, bomb_count: 0, extra_double_count: 1 },
+            { player_id: 2, bomb_count: 0, extra_double_count: 1 },
+            { player_id: 3, bomb_count: 0, extra_double_count: 0 },
+        ],
+    }], { score_mode: 'zero_sum', bomb_rule: 'double', spring_rule: 'double' });
+
+    assert.deepEqual(Object.fromEntries(result.summary.map(item => [item.name, item.current_score])), {
+        地主: 18, 农民乙: -6, 农民甲: -12,
+    });
+    assert.equal(result.rounds[0].unit_score, 3);
+    assert.equal(result.rounds[0].highest_settlement_unit_score, 12);
+    assert.deepEqual(Object.fromEntries(result.rounds[0].results.filter(item => item.role === 'farmer').map(item => [item.name, item.settlement_unit_score])), {
+        农民甲: 12, 农民乙: 6,
+    });
+    assert.equal(result.overall.total_extra_doubles, 2);
+    assert.equal(result.overall.highest_unit_score, 12);
+
+    assert.match(calculateScoreChanges({
+        players, landlordPlayerId: 1, winnerCamp: 'landlord', unitScore: 1,
+        scoreMode: 'winner_only', extraDoubleCounts: [1, 0, 0],
+    }).error, /不支持额外翻倍/);
+    assert.match(calculateScoreChanges({
+        players, landlordPlayerId: 1, winnerCamp: 'landlord', unitScore: 999999999,
+        scoreMode: 'zero_sum', extraDoubleCounts: [1, 0, 0],
+    }).error, /结算单价过高/);
 });
 
 test('dou dizhu APIs enforce ownership, recalculate records, settle and cascade delete', async () => {
@@ -88,6 +124,49 @@ test('dou dizhu APIs enforce ownership, recalculate records, settle and cascade 
 
         const detail = await request(`/dou-dizhu/games/${gameId}`, { cookie: aliceCookie });
         const playerIds = detail.data.players.map(player => player.id);
+        assert.equal(detail.data.game.extra_multiplier_enabled, 0);
+        const rejectedWinnerOnly = await request('/dou-dizhu/games', {
+            method: 'POST', cookie: aliceCookie,
+            body: {
+                playerNames: ['一', '二', '三'], initialScores: [0, 0, 0], defaultBaseScore: 3,
+                scoreMode: 'winner_only', bombRule: 'double', springRule: 'double', extraMultiplierEnabled: true,
+            },
+        });
+        assert.equal(rejectedWinnerOnly.response.status, 400);
+        const rejectedWhileDisabled = await request(`/dou-dizhu/games/${gameId}/rounds`, {
+            method: 'POST', cookie: aliceCookie,
+            body: {
+                baseScore: 3, landlordPlayerId: playerIds[0], winnerCamp: 'landlord', springType: 'none',
+                bombs: playerIds.map((playerId, index) => ({ playerId, bombCount: 0, extraDoubleCount: index === 0 ? 1 : 0 })),
+            },
+        });
+        assert.equal(rejectedWhileDisabled.response.status, 400);
+        assert.equal((await request(`/dou-dizhu/games/${gameId}`, { method: 'PUT', cookie: bobCookie, body: { extraMultiplierEnabled: true } })).response.status, 404);
+        assert.equal((await request(`/dou-dizhu/games/${gameId}`, { method: 'PUT', cookie: aliceCookie, body: { extraMultiplierEnabled: true } })).response.status, 200);
+        const extraRound = await request(`/dou-dizhu/games/${gameId}/rounds`, {
+            method: 'POST', cookie: aliceCookie,
+            body: {
+                baseScore: 3, landlordPlayerId: playerIds[0], winnerCamp: 'landlord', springType: 'none',
+                bombs: playerIds.map((playerId, index) => ({ playerId, bombCount: 0, extraDoubleCount: index < 2 ? 1 : 0 })),
+            },
+        });
+        assert.equal(extraRound.response.status, 201);
+        const extraScored = await request(`/dou-dizhu/games/${gameId}`, { cookie: aliceCookie });
+        assert.deepEqual(Object.fromEntries(extraScored.data.summary.map(item => [item.name, item.current_score])), { 阿明: 28, 阿强: -16, 阿珍: -12 });
+        assert.equal(extraScored.data.rounds[0].highest_settlement_unit_score, 12);
+        assert.equal(extraScored.data.overall.total_extra_doubles, 2);
+        assert.equal((await request(`/dou-dizhu/games/${gameId}`, { method: 'PUT', cookie: aliceCookie, body: { extraMultiplierEnabled: false } })).response.status, 200);
+        const preservedUpdate = await request(`/dou-dizhu/games/${gameId}/rounds/${extraRound.data.id}`, {
+            method: 'PUT', cookie: aliceCookie,
+            body: {
+                baseScore: 3, landlordPlayerId: playerIds[0], winnerCamp: 'landlord', springType: 'none',
+                bombs: playerIds.map(playerId => ({ playerId, bombCount: 0 })),
+            },
+        });
+        assert.equal(preservedUpdate.response.status, 200);
+        const preserved = await request(`/dou-dizhu/games/${gameId}`, { cookie: aliceCookie });
+        assert.equal(preserved.data.overall.total_extra_doubles, 2);
+        assert.equal((await request(`/dou-dizhu/games/${gameId}/rounds/${extraRound.data.id}`, { method: 'DELETE', cookie: aliceCookie })).response.status, 200);
         const invalidSpring = await request(`/dou-dizhu/games/${gameId}/rounds`, {
             method: 'POST', cookie: aliceCookie,
             body: { baseScore: 2, landlordPlayerId: playerIds[0], winnerCamp: 'landlord', springType: 'reverse_spring', bombs: playerIds.map(playerId => ({ playerId, bombCount: 0 })) },
@@ -126,6 +205,7 @@ test('dou dizhu APIs enforce ownership, recalculate records, settle and cascade 
         });
         assert.equal(secondRound.response.status, 201);
         assert.equal((await request(`/dou-dizhu/games/${gameId}/settle`, { method: 'POST', cookie: aliceCookie })).response.status, 200);
+        assert.equal((await request(`/dou-dizhu/games/${gameId}`, { method: 'PUT', cookie: aliceCookie, body: { extraMultiplierEnabled: true } })).response.status, 409);
         assert.equal((await request(`/dou-dizhu/games/${gameId}/rounds`, { method: 'POST', cookie: aliceCookie, body: { baseScore: 1, landlordPlayerId: playerIds[0], winnerCamp: 'landlord', springType: 'none', bombs: playerIds.map(playerId => ({ playerId, bombCount: 0 })) } })).response.status, 409);
         assert.equal((await request(`/dou-dizhu/games/${gameId}/reopen`, { method: 'POST', cookie: aliceCookie })).response.status, 200);
         assert.equal((await request(`/dou-dizhu/games/${gameId}`, { method: 'DELETE', cookie: bobCookie })).response.status, 404);

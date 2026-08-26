@@ -222,6 +222,7 @@ CREATE TABLE IF NOT EXISTS dou_dizhu_games (
     score_mode TEXT NOT NULL CHECK (score_mode IN ('winner_only', 'zero_sum')),
     bomb_rule TEXT NOT NULL CHECK (bomb_rule IN ('add_base', 'double')),
     spring_rule TEXT NOT NULL CHECK (spring_rule IN ('add_base', 'double')),
+    extra_multiplier_enabled INTEGER NOT NULL DEFAULT 0 CHECK (extra_multiplier_enabled IN (0, 1)),
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'settled')),
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -259,6 +260,7 @@ CREATE TABLE IF NOT EXISTS dou_dizhu_round_bombs (
     round_id INTEGER NOT NULL,
     player_id INTEGER NOT NULL,
     bomb_count INTEGER NOT NULL DEFAULT 0 CHECK (bomb_count >= 0),
+    extra_double_count INTEGER NOT NULL DEFAULT 0 CHECK (extra_double_count BETWEEN 0 AND 9),
     FOREIGN KEY(round_id) REFERENCES dou_dizhu_rounds(id) ON DELETE CASCADE,
     FOREIGN KEY(player_id) REFERENCES dou_dizhu_players(id) ON DELETE CASCADE,
     UNIQUE(round_id, player_id)
