@@ -2,6 +2,14 @@
 
 状态：已完成（玩家单独额外翻倍）
 
+## 生产发布
+
+- 2026-08-26 已发布 release `20260826120845-9ae596b3ccfe`，功能 commit `9ae596b3ccfe3ec9f6a814f73e5c47aa26aa7cac`。
+- 生产数据库通过正式门禁从 v14 升级至 v15；迁移前后所有业务表行数一致，完整性 `ok`、外键问题 0。
+- 生产备份：`/var/backups/scorehub/20260826120845-9ae596b3ccfe/accounting.db`；manifest：`/var/lib/scorehub-deploy/releases/20260826120845-9ae596b3ccfe.env`。
+- 生产前端 current 和后端镜像均指向新 release，维护标记已解除；公网首页与 `/api/auth/status` 返回 200，匿名斗地主读取与设置更新返回 401。
+- 发布前发现失效 Nginx 软链接 `www.autoin.me` 指向已删除文件且域名无 DNS；已可恢复地移动为 `/etc/nginx/sites-available/www.autoin.me.disabled-broken-20260826`，随后 `nginx -t` 通过。
+
 ## 当前计划
 
 - schema 升级至 v15，为牌局增加额外翻倍总开关，为每把每名玩家增加 0-9 次额外翻倍。
