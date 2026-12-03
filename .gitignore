@@ -5,6 +5,5 @@ server/users.seed.json
 server/backend-bd.log
 server/db-data/
 server/db-data-dev/
-CLAUDE.md
 .claude/
 config.toml
