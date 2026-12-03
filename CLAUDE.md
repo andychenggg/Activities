@@ -161,6 +161,7 @@ bash release-sh/deploy-prod.sh rollback
 - 有待执行 migration 时，脚本要求交互输入 `MIGRATE PROD <目标版本>`；不得绕过该门禁。
 - 失败且可恢复时自动回滚数据库、后端和前端；数据库 schema 不自动降级。
 - 生产后端仅监听宿主机 `127.0.0.1:3001`，公网通过 Nginx `/api/` 代理。
+- 公网域名：`www.flowbyte.online`（主域名），`flowbyte.online` 与 HTTP 均 301 跳转到 `https://www.flowbyte.online`。DNS 托管在 Cloudflare（A 记录指向本机，DNS only），注册商 Namecheap。Nginx 模板为 `release-sh/nginx/flowbyte.online.conf`，证书由 certbot webroot（`/var/www/letsencrypt`）签发并自动续期。旧域名 `flowbyte.me` 已于 2026-12 过期停用。
 
 固定路径：
 
