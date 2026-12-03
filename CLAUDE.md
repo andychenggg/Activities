@@ -1,6 +1,6 @@
 # ScoreHub 项目指南（Claude Code）
 
-本文件是 ScoreHub 唯一权威的项目持久规则，纳入版本库。`AGENTS.md` 只保留指向本文件的说明（2026-12-04 由 Codex 迁移到 Claude Code）。项目沟通、提交信息和用户可见文案优先使用中文。
+本文件是 ScoreHub 唯一权威的项目持久规则，纳入版本库（2026-12-04 由 Codex 迁移到 Claude Code，原 `AGENTS.md` 已删除）。项目沟通、提交信息和用户可见文案优先使用中文。
 
 ## 项目概览
 
