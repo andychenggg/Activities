@@ -17,10 +17,10 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 
 - 会员与股票仓位成本分析：会员专属，固定仓位买卖、摊薄成本、分仓合仓血缘和平仓结算。
 
-当前状态（2026-12-04 核对）：
+当前状态（2026-12-09 核对）：
 
 - 开发代码数据库最新 schema 为 v15（`dou_dizhu_individual_extra_doubles`），以 `server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
-- 生产已完成 release `20260826120845-9ae596b3ccfe`（commit `9ae596b`），生产数据库为 v15；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
+- 生产已完成 release `20261209040240-911e19776e1e`（commit `911e197`），生产数据库为 v15；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
 - 生产状态以 `bash release-sh/deploy-prod.sh status` 的实时输出为准，不要凭本文件或记忆假设。
 
 ## 技术栈
@@ -172,7 +172,7 @@ bash release-sh/deploy-prod.sh rollback
 - 生产备份：`/var/backups/scorehub/`
 - 生产数据库：`server/db-data/accounting.db`
 
-已完成的最近生产发布：release `20260826120845-9ae596b3ccfe`，commit `9ae596b3ccfe`，生产 schema v15。发布脚本已创建并校验备份、执行 v14→v15 migration、重建后端并原子切换前端；维护标记已解除，公网首页与 `/api/auth/status` 为 HTTP 200，匿名斗地主读取与设置更新为 HTTP 401。
+已完成的最近生产发布：release `20261209040240-911e19776e1e`，commit `911e19776e1e`，生产 schema v15（无 migration）。上线斗地主/算账/锄大D/德扑新手指南与默认/高级设置、德扑弃牌卡死与边池拆分修复、联系作者邮箱复制、iOS Safari 顶部导航修复和 flowbyte.online 域名迁移。发布脚本已创建并校验备份（`/var/backups/scorehub/20261209040240-911e19776e1e/`）、重建后端并原子切换前端；维护已解除，公网首页、`/api/auth/status` 与德扑指南截图为 HTTP 200，匿名德扑列表为 HTTP 401，`flowbyte.online` 301 跳转 www。
 
 ## 单人本地开发到生产工作流
 

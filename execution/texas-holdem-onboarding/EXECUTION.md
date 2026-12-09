@@ -4,7 +4,7 @@
 
 ## 状态
 
-开发完成待提交（2026-12-09，worktree 分支 `claude/texas-holdem-user-feedback-270b95`）
+已完成并上线（2026-12-09，worktree 分支 `claude/texas-holdem-user-feedback-270b95`）
 
 ## 计划步骤
 
@@ -35,11 +35,15 @@
 - Mac Simulator（iPhone 16 Pro / iOS 18.6 Safari）：列表页新文案、指南展开与截图、建局默认规则卡、高级设置预设切换（卡片变“已改用自定义规则”）、牌桌中文阶段名、“怎么玩”弹窗均正常。审查时临时停用 master 工作区 5173 的 Vite，结束后已用原命令恢复。
 - 指南截图中的邀请链接显示为正式域名；Dashboard 德扑卡片描述去掉不准确的“盲注变化”。
 
+## 发布（2026-12-09）
+
+- 已合并进 master（变基到 eb6a234 之上，`README.md`、`TexasHoldemHome.jsx` 冲突手动合并，保留 `SiteFooter`；指南“提建议”改用 master 的 `ContactEmail`）：`5eaeeb7` bug 修复、`da80824` 指南与设置。
+- 开发后端容器已用 master 重建；已 push 到 GitHub。
+- 生产 release `20261209040240-911e19776e1e`（commit `911e197`）发布成功，无 migration；发布后核对 status、公网首页、`/api/auth/status`、德扑指南截图与匿名德扑列表 401 均正常。
+
 ## 待办
 
-- 提交：建议拆成两个提交——“修复: 德扑弃牌后下一街卡死与同资格边池拆分”（server 两文件 + 两测试）和“新增: 德扑新手指南与默认/高级设置”（其余）。
-- 合并 master 时手动保留 master 工作区 `TexasHoldemHome.jsx` 的 `SiteFooter` 两行。
-- bug 修复影响生产：发布前按 CLAUDE.md 流程跑 `deploy-prod.sh check`；无 schema 变更。
+- 无纸牌线上对局见 `future/texas-holdem-online/plan/PLAN.md`（待确认，未开始）。
 
 ## 阻塞点
 
