@@ -58,6 +58,7 @@ import TexasHoldemPublic from "./pages/TexasHoldemPublic";
 import { api } from "./api/api";
 import { siteInfo } from "./config/siteInfo";
 import { isActiveMember, membershipDescription, membershipTitle } from "./utils/membership";
+import { fullViewportHeight } from "./utils/viewport";
 
 const theme = createTheme({
     palette: {
@@ -128,7 +129,7 @@ function AuthenticatedLayout({ userInfo, unreadCount, onLogout }) {
     };
 
     return (
-        <Box sx={{ height: "100vh", display: "flex", flexDirection: "column", bgcolor: "background.default" }}>
+        <Box sx={{ ...fullViewportHeight(), display: "flex", flexDirection: "column", bgcolor: "background.default" }}>
             <AppBar
                 position="static"
                 elevation={0}
@@ -293,7 +294,7 @@ function AuthenticatedLayout({ userInfo, unreadCount, onLogout }) {
 
 function LoadingScreen() {
     return (
-        <Box sx={{ minHeight: "100vh", display: "grid", placeItems: "center", bgcolor: "#f6f8fb" }}>
+        <Box sx={{ ...fullViewportHeight("minHeight"), display: "grid", placeItems: "center", bgcolor: "#f6f8fb" }}>
             <Box sx={{ textAlign: "center" }}>
                 <CircularProgress size={36} />
                 <Typography sx={{ mt: 2, color: "text.secondary", fontWeight: 700 }}>

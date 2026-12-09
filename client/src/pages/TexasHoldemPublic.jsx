@@ -14,6 +14,7 @@ import {
 } from "@mui/material";
 import TexasHoldemTable from "../components/TexasHoldemTable";
 import { api } from "../api/api";
+import { fullViewportHeight } from "../utils/viewport";
 
 export default function TexasHoldemPublic({ token }) {
     const storageKey = `scorehub:texas-holdem:${token}`;
@@ -66,12 +67,12 @@ export default function TexasHoldemPublic({ token }) {
         else await load();
     };
 
-    if (loading) return <Box sx={{ minHeight: "100vh", display: "grid", placeItems: "center", bgcolor: "#f6f8fb" }}><CircularProgress /></Box>;
-    if (error && !snapshot) return <Box sx={{ minHeight: "100vh", display: "grid", placeItems: "center", p: 2, bgcolor: "#f6f8fb" }}><Alert severity="error">{error}</Alert></Box>;
+    if (loading) return <Box sx={{ ...fullViewportHeight("minHeight"), display: "grid", placeItems: "center", bgcolor: "#f6f8fb" }}><CircularProgress /></Box>;
+    if (error && !snapshot) return <Box sx={{ ...fullViewportHeight("minHeight"), display: "grid", placeItems: "center", p: 2, bgcolor: "#f6f8fb" }}><Alert severity="error">{error}</Alert></Box>;
     if (!snapshot) return null;
 
     const joinOpen = snapshot.mode === "join";
-    return <Box sx={{ height: "100vh", display: "flex", flexDirection: "column", overflow: "hidden", bgcolor: "#f6f8fb" }}>
+    return <Box sx={{ ...fullViewportHeight(), display: "flex", flexDirection: "column", overflow: "hidden", bgcolor: "#f6f8fb" }}>
         {error && <Alert severity="error" sx={{ position: "fixed", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 20 }}>{error}</Alert>}
         <TexasHoldemTable snapshot={snapshot} actorSeatId={actorSeatId} actorStatus={snapshot.actor_status} canManage={false} mode={snapshot.mode} inviteUrl={`${window.location.origin}/?texas=${encodeURIComponent(token)}`} onCommand={command} />
         <Dialog open={joinOpen} fullWidth maxWidth="xs" PaperProps={{ sx: { borderRadius: "8px" } }}>

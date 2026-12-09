@@ -21,6 +21,7 @@ import LockOpenIcon from "@mui/icons-material/LockOpen";
 import AccessTimeIcon from "@mui/icons-material/AccessTime";
 import StatsCard from "../components/StatsCard";
 import PublicShareCredit from "../components/accounting/PublicShareCredit";
+import { fullViewportHeight } from "../utils/viewport";
 
 function buildStats(persons, expenses) {
     const personTotals = {};
@@ -85,7 +86,7 @@ export default function PublicShare({ token }) {
 
     if (loading) {
         return (
-            <Box sx={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <Box sx={{ ...fullViewportHeight("minHeight"), display: "flex", alignItems: "center", justifyContent: "center" }}>
                 <CircularProgress />
             </Box>
         );
@@ -93,7 +94,7 @@ export default function PublicShare({ token }) {
 
     if (error || !data) {
         return (
-            <Box sx={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", p: 2 }}>
+            <Box sx={{ ...fullViewportHeight("minHeight"), display: "flex", alignItems: "center", justifyContent: "center", p: 2 }}>
                 <Alert severity="error" sx={{ borderRadius: 2 }}>{error || "无法加载分享内容"}</Alert>
             </Box>
         );
@@ -102,7 +103,7 @@ export default function PublicShare({ token }) {
     return (
         <Box
             sx={{
-                minHeight: "100vh",
+                ...fullViewportHeight("minHeight"),
                 background: "linear-gradient(135deg, #0f172a 0%, #111827 50%, #0b1224 100%)",
                 color: "#fff",
                 py: isMobile ? 2 : 4,

@@ -4,6 +4,7 @@ import CasinoOutlinedIcon from "@mui/icons-material/CasinoOutlined";
 import EmojiEventsOutlinedIcon from "@mui/icons-material/EmojiEventsOutlined";
 import { api } from "../api/api";
 import { getBigTwoPersona } from "../utils/bigTwoPersonas";
+import { fullViewportHeight } from "../utils/viewport";
 
 const numberText = (value) => new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 }).format(Number(value || 0));
 
@@ -19,8 +20,8 @@ export default function BigTwoPublicSummary({ token }) {
         return () => { active = false; };
     }, [token]);
 
-    if (error) return <Box sx={{ minHeight: "100vh", p: 2, display: "grid", placeItems: "center", bgcolor: "#f6f8fb" }}><Alert severity="error">{error}</Alert></Box>;
-    if (!data) return <Box sx={{ minHeight: "100vh", display: "grid", placeItems: "center", bgcolor: "#f6f8fb" }}><CircularProgress color="secondary" /></Box>;
+    if (error) return <Box sx={{ ...fullViewportHeight("minHeight"), p: 2, display: "grid", placeItems: "center", bgcolor: "#f6f8fb" }}><Alert severity="error">{error}</Alert></Box>;
+    if (!data) return <Box sx={{ ...fullViewportHeight("minHeight"), display: "grid", placeItems: "center", bgcolor: "#f6f8fb" }}><CircularProgress color="secondary" /></Box>;
 
     const { game, player } = data;
     const highest = player.highest_penalty;
@@ -32,7 +33,7 @@ export default function BigTwoPublicSummary({ token }) {
         ["平均罚分", numberText(player.average_penalty)],
     ];
 
-    return <Box sx={{ minHeight: "100vh", bgcolor: "#f6f8fb", py: { xs: 1.5, sm: 3 }, px: 1.25, display: "flex", justifyContent: "center" }}>
+    return <Box sx={{ ...fullViewportHeight("minHeight"), bgcolor: "#f6f8fb", py: { xs: 1.5, sm: 3 }, px: 1.25, display: "flex", justifyContent: "center" }}>
         <Paper elevation={0} sx={{ width: "100%", maxWidth: 390, alignSelf: "flex-start", overflow: "hidden", border: "1px solid #dfe7f0", borderRadius: "8px", bgcolor: "#fff" }}>
             <Box sx={{ px: 2.25, py: 1.6, bgcolor: persona.tint, borderBottom: `3px solid ${persona.accent}` }}>
                 <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>

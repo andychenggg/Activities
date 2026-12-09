@@ -20,6 +20,7 @@ import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import axios from "axios";
 import { api } from "../api/api";
 import SiteFooter from "../components/SiteFooter";
+import { fullViewportHeight } from "../utils/viewport";
 
 axios.defaults.withCredentials = true;
 
@@ -45,7 +46,7 @@ export default function Login({ onLogin }) {
     return (
         <Box 
             sx={{ 
-                height: "100vh", 
+                ...fullViewportHeight(), 
                 display: "flex", 
                 justifyContent: "center", 
                 alignItems: "center",
