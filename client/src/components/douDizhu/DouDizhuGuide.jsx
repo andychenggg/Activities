@@ -4,9 +4,9 @@ import AutoStoriesOutlinedIcon from "@mui/icons-material/AutoStoriesOutlined";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import GitHubIcon from "@mui/icons-material/GitHub";
-import MailOutlineIcon from "@mui/icons-material/MailOutline";
 import { useNavigate } from "react-router-dom";
-import { authorMailto, siteInfo } from "../../config/siteInfo";
+import { siteInfo } from "../../config/siteInfo";
+import ContactEmail from "../ContactEmail";
 
 const TEAL = "#0d9488";
 
@@ -248,8 +248,8 @@ export default function DouDizhuGuide({ open, onToggle, onCreate }) {
                         <Typography sx={{ pt: 1, fontSize: 13, color: "#66758a" }}>觉得好用？关注作者、提建议，就是对我最好的鼓励～</Typography>
                         <Stack direction="row" spacing={1}>
                             <Button size="small" variant="outlined" color="secondary" startIcon={<GitHubIcon />} component={Link} href={siteInfo.author.githubUrl} target="_blank" rel="noopener noreferrer">关注作者</Button>
-                            <Button size="small" variant="outlined" color="secondary" startIcon={<MailOutlineIcon />} component={Link} href={authorMailto("斗地主记分建议")}>提建议</Button>
                         </Stack>
+                        <ContactEmail subject="斗地主记分建议" label="提建议" fontSize={13} />
                         <Typography sx={{ pt: 1.5, fontSize: 12.5, fontWeight: 900, color: "#8491a3" }}>更多聚会玩法</Typography>
                         <Stack direction="row" flexWrap="wrap" justifyContent="center" gap={0.75}>
                             {MORE_GAMES.map(game => (

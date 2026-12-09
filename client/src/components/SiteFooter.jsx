@@ -1,7 +1,7 @@
 import { Box, Link, Stack, Typography } from "@mui/material";
 import GitHubIcon from "@mui/icons-material/GitHub";
-import MailOutlineIcon from "@mui/icons-material/MailOutline";
-import { authorMailto, siteInfo } from "../config/siteInfo";
+import { siteInfo } from "../config/siteInfo";
+import ContactEmail from "./ContactEmail";
 
 // 浏览类页面底部的低调署名；记分、牌局、全屏页面不要使用。
 export default function SiteFooter({ compact = false, sx }) {
@@ -26,10 +26,7 @@ export default function SiteFooter({ compact = false, sx }) {
                     <GitHubIcon sx={{ fontSize: 16 }} />
                     关注作者
                 </Link>
-                <Link href={authorMailto()} sx={{ ...linkSx, fontSize: 12.5 }}>
-                    <MailOutlineIcon sx={{ fontSize: 16 }} />
-                    联系作者
-                </Link>
+                <ContactEmail label="联系作者" />
             </Stack>
             {!compact && businessNote && (
                 <Typography sx={{ mt: 0.5, fontSize: 11.5, color: "#a3afbf" }}>{businessNote}</Typography>
