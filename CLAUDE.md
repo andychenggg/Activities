@@ -162,7 +162,7 @@ bash release-sh/deploy-prod.sh rollback
 - 有待执行 migration 时，脚本要求交互输入 `MIGRATE PROD <目标版本>`；不得绕过该门禁。
 - 失败且可恢复时自动回滚数据库、后端和前端；数据库 schema 不自动降级。
 - 生产后端仅监听宿主机 `127.0.0.1:3001`，公网通过 Nginx `/api/` 代理。
-- 公网域名：`www.flowbyte.online`（主域名），`flowbyte.online` 与 HTTP 均 301 跳转到 `https://www.flowbyte.online`。DNS 托管在 Cloudflare（A 记录指向本机，DNS only），注册商 Namecheap。Nginx 模板为 `release-sh/nginx/flowbyte.online.conf`，证书由 certbot webroot（`/var/www/letsencrypt`）签发并自动续期。旧域名 `flowbyte.me` 已于 2026-12 过期停用。
+- 公网域名：`www.flowbyte.page`（主域名，注册商 Name.com），`flowbyte.page` 与 HTTP 均 301 跳转到 `https://www.flowbyte.page`。上一个域名 `flowbyte.online`（注册商 Namecheap，DNS 在 Cloudflare）及其 www 全部 301 跳转到新主域名，保留到其停用为止；更早的 `flowbyte.me` 已于 2026-12 过期停用。A 记录指向本机，若用 Cloudflare 须为 DNS only。`.page` 在浏览器 HSTS 预加载列表中，只能通过 HTTPS 访问。Nginx 模板为 `release-sh/nginx/flowbyte.page.conf`，安装到服务器现有的 `/etc/nginx/sites-available/flowbyte.online`；新旧域名各一张证书，都由 certbot webroot（`/var/www/letsencrypt`）签发并自动续期；续期成功后由服务器上的 `/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh` 先 `nginx -t` 再 reload，使新证书生效。新域名首次签发证书前先用 `release-sh/nginx/flowbyte.page-acme.conf` 引导，否则 `deploy-prod.sh check` 的 Nginx 模板校验会因证书缺失失败。
 
 固定路径：
 

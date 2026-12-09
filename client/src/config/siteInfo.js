@@ -1,7 +1,7 @@
 // 作者与站点信息集中配置：修改署名、联系方式或以后接入商务合作时只改这里。
 export const siteInfo = {
     productName: "ScoreHub",
-    siteUrl: "www.flowbyte.online",
+    siteUrl: "www.flowbyte.page",
     author: {
         name: "andychenggg",
         intro: "独立开发者，用业余时间把聚会、牌局里的算账和记分做成工具。",

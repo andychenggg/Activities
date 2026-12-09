@@ -301,7 +301,7 @@ const tableSection = (page) => page.locator("div.MuiPaper-root").filter({ has: p
         // 创建者：复制邀请链接 + 开始第一手
         page = await view("小明");
         // 邀请链接显示成线上真实域名（脚本跑在本机临时端口，用户实际看到的是正式网址）
-        await page.locator("input[readonly]").first().evaluate((el, url) => { el.value = url; }, `https://www.flowbyte.online/?texas=${driver.invite}`);
+        await page.locator("input[readonly]").first().evaluate((el, url) => { el.value = url; }, `https://www.flowbyte.page/?texas=${driver.invite}`);
         await highlight(page.locator("input[readonly]").first().locator("xpath=ancestor::div[contains(@class,'MuiTextField-root')]"), "复制发到群里");
         await highlight(page.getByRole("button", { name: "开始第一手" }), "人齐了点这里", "bottom");
         await shotRegion(page, "step-invite", [page.locator("h1").first(), tableSection(page)], { padTop: 40, padBottom: 34 });
