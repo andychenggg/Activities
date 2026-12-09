@@ -33,11 +33,23 @@ import RestartAltOutlinedIcon from "@mui/icons-material/RestartAltOutlined";
 import SavingsOutlinedIcon from "@mui/icons-material/SavingsOutlined";
 import StopCircleOutlinedIcon from "@mui/icons-material/StopCircleOutlined";
 import ThumbUpAltOutlinedIcon from "@mui/icons-material/ThumbUpAltOutlined";
+import HelpOutlineOutlinedIcon from "@mui/icons-material/HelpOutlineOutlined";
 import { getPositionLabels } from "../utils/texasHoldemPositions";
+import TexasHoldemRulesDialog from "./texasHoldem/TexasHoldemRulesDialog";
 
+const wideOnly = { display: { xs: "none", sm: "table-cell" } };
 const numberText = (value) => new Intl.NumberFormat("zh-CN").format(Number(value || 0));
 const streetLabels = { preflop: "翻牌前", flop: "翻牌", turn: "转牌", river: "河牌" };
 const statusLabels = { empty: "空座", seated: "在桌", waiting: "下一手入座", spectator: "观战" };
+// 当前手阶段：页面上只显示中文，不暴露内部状态名
+const handStatusLabels = { preflop: "下注中", flop: "下注中", turn: "下注中", river: "下注中", street_review: "全员复核", take_entry: "分底池", take_review: "确认分池", bankroll_decision: "手末处理", completed: "已完成" };
+const handStatusHints = {
+    betting: "这条街下完注后，每人填自己这条街一共下了多少（含盲注），点「提交记录」；不跟了就点「标记弃牌」再提交。",
+    street_review: "每人核对全桌金额，没问题点「确认本街」；全员确认后，创建者选「下一街」，摊牌就选「进入 Take」。",
+    take: "摊牌后，赢家填自己拿走多少（平分就各填一半，输了填 0）→「提交 Take」，全员再点「确认 Take」。",
+    bankroll_decision: "创建者核对每人手里的实际筹码并提交，大家「确认筹码」；有人输光可补码或借，然后创建者「继续牌局」。",
+};
+const handHintKey = (status) => ["preflop", "flop", "turn", "river"].includes(status) ? "betting" : ["take_entry", "take_review"].includes(status) ? "take" : status;
 
 function streetEntryStatus(entry) {
     if (!entry.submitted) return entry.forced_amount ? `${numberText(entry.forced_amount)} 盲注 · 待提交` : "待提交";
@@ -125,6 +137,7 @@ export default function TexasHoldemTable({ snapshot, actorSeatId, actorStatus, c
     const [notice, setNotice] = useState(null);
     const [endDialogOpen, setEndDialogOpen] = useState(false);
     const [kickTargetSeatId, setKickTargetSeatId] = useState(null);
+    const [rulesOpen, setRulesOpen] = useState(false);
     const game = snapshot?.game;
     const hand = snapshot?.current_hand;
     const actor = snapshot?.seats?.find(seat => seat.id === actorSeatId);
@@ -195,6 +208,8 @@ export default function TexasHoldemTable({ snapshot, actorSeatId, actorStatus, c
     const canSit = !readOnly && game.status !== "settled" && effectiveActorStatus === "spectator" && !actorSeatId;
     const canKick = canManage && !readOnly && game.status !== "settled";
     const kickTarget = snapshot.seats.find(seat => seat.id === kickTargetSeatId);
+    const sittingOutStreet = currentPlayer?.folded && !currentEntry && ["preflop", "flop", "turn", "river", "street_review"].includes(currentStatus);
+    const handHint = sittingOutStreet ? "你这手已经弃牌，等其他人打完；轮到分底池和手末处理时再看手机。" : handStatusHints[handHintKey(currentStatus)];
 
     return (
         <Box sx={{ flex: 1, overflowY: "auto", bgcolor: "#f6f8fb", py: { xs: 2.5, md: 4 } }}>
@@ -210,7 +225,8 @@ export default function TexasHoldemTable({ snapshot, actorSeatId, actorStatus, c
                     </Stack>
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ xs: "stretch", sm: "center" }}>
                         {inviteUrl && <TextField size="small" value={inviteUrl} InputProps={{ readOnly: true, startAdornment: <InputAdornment position="start"><LinkOutlinedIcon fontSize="small" /></InputAdornment>, endAdornment: <InputAdornment position="end"><Tooltip title="复制邀请链接"><IconButton size="small" onClick={copyInvite}><ContentCopyOutlinedIcon fontSize="small" /></IconButton></Tooltip></InputAdornment> }} sx={{ minWidth: { sm: 330 } }} />}
-                        <Stack direction="row" spacing={1}>
+                        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                            <Button variant="outlined" color="inherit" startIcon={<HelpOutlineOutlinedIcon />} onClick={() => setRulesOpen(true)}>怎么玩</Button>
                             {canManage && !readOnly && game.status === "active" && <Button variant="outlined" color="error" startIcon={<StopCircleOutlinedIcon />} onClick={() => setEndDialogOpen(true)}>结束牌局</Button>}
                             {!readOnly && game.status !== "settled" && ["seated", "waiting"].includes(effectiveActorStatus) && <Button variant="outlined" color="inherit" onClick={() => send("stand_up")}>站起</Button>}
                             {canManage && onRotateInvite && <Button variant="outlined" startIcon={<RestartAltOutlinedIcon />} onClick={onRotateInvite}>轮换链接</Button>}
@@ -223,10 +239,10 @@ export default function TexasHoldemTable({ snapshot, actorSeatId, actorStatus, c
                 {mode === "viewer" && <Alert severity="info" icon={<LockOutlinedIcon />} sx={{ mb: 2 }}>当前链接未绑定观战身份，你正在以只读观众身份查看牌局。</Alert>}
                 {mode === "readonly" && <Alert severity="success" icon={<LockOutlinedIcon />} sx={{ mb: 2 }}>牌局已结束，当前链接仅用于查看整局统计。</Alert>}
 
-                <Section title="牌桌" icon={<SavingsOutlinedIcon sx={{ color: "#2563eb" }} />} action={<Chip size="small" label={game.status === "waiting" ? "等待开始" : game.status === "settled" ? "已结束" : `同步版本 ${game.revision}`} color={game.status === "settled" ? "success" : "primary"} />}>
+                <Section title="牌桌" icon={<SavingsOutlinedIcon sx={{ color: "#2563eb" }} />} action={<Chip size="small" label={game.status === "waiting" ? "等待开始" : game.status === "settled" ? "已结束" : "进行中"} color={game.status === "settled" ? "success" : "primary"} />}>
                     <SeatGrid seats={snapshot.seats} rolesBySeat={rolesBySeat} currentHand={hand} actorSeatId={actorSeatId} canSit={canSit} onSit={seatIndex => send("sit_down", { seatIndex })} canKick={canKick} onKick={seatId => setKickTargetSeatId(seatId)} />
                     {snapshot.spectators?.length > 0 && <Typography sx={{ mt: 1.5, color: "#66758a", fontSize: 13 }}>观战中：{snapshot.spectators.map(spectator => spectator.name).join("、")}</Typography>}
-                    {game.status === "waiting" && canManage && <Button variant="contained" startIcon={<PlayArrowOutlinedIcon />} onClick={() => send("start_game")} sx={{ mt: 2 }}>开始第一手</Button>}
+                    {game.status === "waiting" && canManage && <><Typography sx={{ mt: 2, color: "#66758a", fontSize: 13 }}>复制上面的邀请链接发到群里，朋友打开后输入昵称、点空座位「坐下」；至少两人入座后开始。</Typography><Button variant="contained" startIcon={<PlayArrowOutlinedIcon />} onClick={() => send("start_game")} sx={{ mt: 1.25 }}>开始第一手</Button></>}
                     {game.status === "waiting" && !canManage && <Typography sx={{ mt: 2, color: "#66758a" }}>等待创建者开始第一手。至少需要两名玩家入座。</Typography>}
                 </Section>
 
@@ -236,16 +252,17 @@ export default function TexasHoldemTable({ snapshot, actorSeatId, actorStatus, c
                 </Section>}
 
                 {hand && <>
-                    <Section title={`第 ${hand.hand_number} 手 · ${streetLabels[hand.current_street]}`} icon={<SavingsOutlinedIcon sx={{ color: "#0d9488" }} />} action={<Stack direction="row" spacing={0.6} useFlexGap flexWrap="wrap" justifyContent="flex-end"><Chip size="small" label={hand.status} sx={{ bgcolor: "#e7f8f5", color: "#0d766d" }} /><Chip size="small" label={`按钮 ${hand.button_seat + 1}`} sx={{ bgcolor: "#fff8dc", color: "#8a6500" }} /></Stack>}>
+                    <Section title={`第 ${hand.hand_number} 手 · ${streetLabels[hand.current_street]}`} icon={<SavingsOutlinedIcon sx={{ color: "#0d9488" }} />} action={<Stack direction="row" spacing={0.6} useFlexGap flexWrap="wrap" justifyContent="flex-end"><Chip size="small" label={handStatusLabels[hand.status] || hand.status} sx={{ bgcolor: "#e7f8f5", color: "#0d766d" }} /><Chip size="small" label={`按钮 ${hand.button_seat + 1}`} sx={{ bgcolor: "#fff8dc", color: "#8a6500" }} /></Stack>}>
                         <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} sx={{ mb: 2 }}>
                             <Paper elevation={0} sx={{ flex: 1, p: 1.5, bgcolor: "#eef6ff", border: "1px solid #d5e7ff" }}><Typography sx={{ color: "#66758a", fontSize: 12 }}>当前底池</Typography><Typography sx={{ mt: 0.3, color: "#0f67c7", fontSize: 26, fontWeight: 900 }}>{numberText(hand.pot_total)}</Typography></Paper>
                         </Stack>
                         <PotSummary pots={hand.pots} seats={snapshot.seats} />
+                        {!readOnly && handHint && <Typography data-guide="hand-hint" sx={{ mt: 1.5, px: 1.25, py: 1, borderRadius: "6px", bgcolor: "#fffaf0", color: "#6b4a10", fontSize: 13, lineHeight: 1.65 }}><Box component="b" sx={{ fontWeight: 900 }}>现在：</Box>{handHint}</Typography>}
                         {!readOnly && actor?.status === "waiting" && <Alert severity="info" sx={{ mt: 2 }}>你已占座，将从下一手开始参与。</Alert>}
                         {canSubmitStreet && <Box sx={{ mt: 2, p: 1.5, border: "1px solid #dfe7f0", borderRadius: "7px", bgcolor: "#fff" }}>
                             <Typography sx={{ fontWeight: 900, mb: 1 }}>提交本街记录</Typography>
                             <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} alignItems={{ sm: "flex-start" }}>
-                                <TextField label="本街总入池" type="number" size="small" value={totalContribution} onChange={event => setStreetDraft({ key: currentEntryKey, contribution: event.target.value, folded })} inputProps={{ min: 0, step: 1 }} InputProps={{ endAdornment: <InputAdornment position="end">/ {numberText(maxStreetContribution)}</InputAdornment> }} sx={{ minWidth: 190 }} />
+                                <TextField label="本街总入池" helperText="这条街你一共下了多少（含盲注）" type="number" size="small" value={totalContribution} onChange={event => setStreetDraft({ key: currentEntryKey, contribution: event.target.value, folded })} inputProps={{ min: 0, step: 1 }} InputProps={{ endAdornment: <InputAdornment position="end">/ {numberText(maxStreetContribution)}</InputAdornment> }} sx={{ minWidth: 190 }} />
                                 <Button variant={folded ? "contained" : "outlined"} color="error" onClick={() => setStreetDraft({ key: currentEntryKey, contribution: totalContribution, folded: !folded })} sx={{ mt: { sm: 0.8 } }}>{folded ? "本街弃牌" : "标记弃牌"}</Button>
                                 <Button variant="contained" onClick={() => send("submit_street", { totalContribution: Number(totalContribution), folded }, "本街记录已提交，其他玩家可以看到你的入池记录。")} sx={{ mt: { sm: 0.8 } }}>{currentEntry?.submitted ? "修改记录" : "提交记录"}</Button>
                             </Stack>
@@ -262,8 +279,8 @@ export default function TexasHoldemTable({ snapshot, actorSeatId, actorStatus, c
                             </Stack>
                         </Box>}
                         {["take_entry", "take_review"].includes(currentStatus) && <Box sx={{ mt: 2, p: 1.5, border: "1px solid #f5d8a5", borderRadius: "7px", bgcolor: "#fffaf0" }}>
-                            <Typography sx={{ fontWeight: 900, mb: 1 }}>Take · 每人填写最终拿走总额</Typography>
-                            <Typography sx={{ color: "#855c19", fontSize: 12, mb: 1.25 }}>系统只接受整数，并校验总额等于 {numberText(hand.pot_total)}；弃牌玩家不能拿取底池。</Typography>
+                            <Typography sx={{ fontWeight: 900, mb: 1 }}>Take 分底池 · 每人填写最终拿走总额</Typography>
+                            <Typography sx={{ color: "#855c19", fontSize: 12, mb: 1.25 }}>赢家填拿走多少，平分各填一半，输了填 0；所有人合计必须等于底池 {numberText(hand.pot_total)}，弃牌玩家不能拿。</Typography>
                             {canReturnToStreetDecision && <Button variant="outlined" startIcon={<ArrowBackOutlinedIcon />} onClick={() => send("back_to_street_decision", {}, "已返回街道选择，请重新选择下一街或进入 Take。")} sx={{ mb: 1.25 }}>返回街道选择</Button>}
                             {canSubmitTake && <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25}>
                                 <TextField label="我拿走" type="number" size="small" value={takeAmount} onChange={event => setTakeAmount(event.target.value)} inputProps={{ min: 0, step: 1 }} />
@@ -329,13 +346,17 @@ export default function TexasHoldemTable({ snapshot, actorSeatId, actorStatus, c
                 </>}
 
                 <Section title="牌局统计" icon={<SavingsOutlinedIcon sx={{ color: "#d97706" }} />}>
-                    <Table size="small">
-                        <TableHead><TableRow><TableCell>当前总分</TableCell><TableCell align="right">买入</TableCell><TableCell align="right">入池</TableCell><TableCell align="right">拿取</TableCell><TableCell align="right">净结果</TableCell><TableCell align="right">手数 / 胜局</TableCell></TableRow></TableHead>
-                        <TableBody>{snapshot.stats.map(item => <TableRow key={item.player_id}><TableCell><Stack spacing={0.2}><Typography sx={{ color: "#0f67c7", fontSize: 22, fontWeight: 900, lineHeight: 1.1 }}>{numberText(item.final_stack)}</Typography><Typography sx={{ color: "#33445a", fontWeight: 800, fontSize: 13 }}>{item.name || `座位 ${item.player_id}`}</Typography></Stack></TableCell><TableCell align="right">{numberText(item.total_buy_in)}</TableCell><TableCell align="right">{numberText(item.total_contributed)}</TableCell><TableCell align="right">{numberText(item.total_taken)}</TableCell><TableCell align="right" sx={{ color: Number(item.net_result) >= 0 ? "#197444" : "#b33d2a", fontWeight: 900 }}>{Number(item.net_result) >= 0 ? "+" : ""}{numberText(item.net_result)}</TableCell><TableCell align="right">{item.hands_played} / {item.wins}</TableCell></TableRow>)}</TableBody>
-                    </Table>
+                    {/* 手机上优先看净结果：入池/拿取在窄屏隐藏，仍放不下时横向滚动 */}
+                    <Box sx={{ overflowX: "auto" }}>
+                        <Table size="small" sx={{ "& th, & td": { whiteSpace: "nowrap", px: { xs: 1, sm: 2 } } }}>
+                            <TableHead><TableRow><TableCell>当前总分</TableCell><TableCell align="right">净结果</TableCell><TableCell align="right">买入</TableCell><TableCell align="right" sx={wideOnly}>入池</TableCell><TableCell align="right" sx={wideOnly}>拿取</TableCell><TableCell align="right">手数/胜</TableCell></TableRow></TableHead>
+                            <TableBody>{snapshot.stats.map(item => <TableRow key={item.player_id}><TableCell><Stack spacing={0.2}><Typography sx={{ color: "#0f67c7", fontSize: 22, fontWeight: 900, lineHeight: 1.1 }}>{numberText(item.final_stack)}</Typography><Typography sx={{ color: "#33445a", fontWeight: 800, fontSize: 13 }}>{item.name || `座位 ${item.player_id}`}</Typography></Stack></TableCell><TableCell align="right" sx={{ color: Number(item.net_result) >= 0 ? "#197444" : "#b33d2a", fontWeight: 900 }}>{Number(item.net_result) >= 0 ? "+" : ""}{numberText(item.net_result)}</TableCell><TableCell align="right">{numberText(item.total_buy_in)}</TableCell><TableCell align="right" sx={wideOnly}>{numberText(item.total_contributed)}</TableCell><TableCell align="right" sx={wideOnly}>{numberText(item.total_taken)}</TableCell><TableCell align="right">{item.hands_played} / {item.wins}</TableCell></TableRow>)}</TableBody>
+                        </Table>
+                    </Box>
                     {game.status === "settled" && <Typography sx={{ mt: 1.25, color: "#66758a", fontSize: 12 }}>牌局已结束；净结果包含已确认的借贷。</Typography>}
                 </Section>
             </Box>
+            <TexasHoldemRulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} />
             <Dialog open={endDialogOpen} onClose={() => setEndDialogOpen(false)} fullWidth maxWidth="xs" PaperProps={{ sx: { borderRadius: "10px" } }}>
                 <DialogTitle sx={{ fontWeight: 900 }}>结束牌局</DialogTitle>
                 <DialogContent>

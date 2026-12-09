@@ -77,7 +77,7 @@ export default function TexasHoldemPublic({ token }) {
         <TexasHoldemTable snapshot={snapshot} actorSeatId={actorSeatId} actorStatus={snapshot.actor_status} canManage={false} mode={snapshot.mode} inviteUrl={`${window.location.origin}/?texas=${encodeURIComponent(token)}`} onCommand={command} />
         <Dialog open={joinOpen} fullWidth maxWidth="xs" PaperProps={{ sx: { borderRadius: "8px" } }}>
             <DialogTitle sx={{ fontWeight: 900 }}>加入 {snapshot.game.name}</DialogTitle>
-            <DialogContent><Stack spacing={1.5} sx={{ pt: 1 }}><Typography sx={{ color: "#66758a", fontSize: 13 }}>输入昵称后先进入观战状态；看到空座位时可直接点击“坐下”。</Typography><TextField label="你的昵称" value={name} onChange={event => setName(event.target.value)} inputProps={{ maxLength: 20 }} autoFocus /></Stack></DialogContent>
+            <DialogContent><Stack spacing={1.5} sx={{ pt: 1 }}><Box sx={{ p: 1.25, borderRadius: "8px", bgcolor: "#eef6ff" }}><Typography sx={{ fontSize: 13.5, fontWeight: 900, color: "#102033" }}>朋友邀请你来打德州扑克</Typography><Typography sx={{ mt: 0.4, fontSize: 13, color: "#33445a", lineHeight: 1.7 }}>大家用真的扑克牌打，这个页面代替筹码：每条街你在手机上填自己下了多少，系统自动算底池和输赢。</Typography></Box><Typography sx={{ color: "#66758a", fontSize: 13, lineHeight: 1.7 }}>1、输入昵称，进入观战<br />2、在牌桌上点空座位的「坐下」<br />3、等创建者开始，按页面提示填每条街的下注</Typography><TextField label="你的昵称" value={name} onChange={event => setName(event.target.value)} inputProps={{ maxLength: 20 }} autoFocus /></Stack></DialogContent>
             <DialogActions sx={{ p: 2 }}><Button variant="contained" onClick={join} disabled={joining || !name.trim()}>{joining ? "进入中" : "进入观战"}</Button></DialogActions>
         </Dialog>
     </Box>;

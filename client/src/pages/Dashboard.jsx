@@ -68,7 +68,7 @@ const FEATURES = [
     {
         id: "texas-holdem",
         name: "德州扑克",
-        description: "记录玩家筹码、盲注变化和多轮牌局结果。",
+        description: "有牌没筹码？每人用手机当筹码，自动算底池、边池和输赢。",
         path: "/games/texas-holdem",
         status: "available",
         statusLabel: "简易模式·可用",

@@ -208,5 +208,8 @@
 - 牌局进入 `settled` 后座位操作锁定；前端隐藏站起/坐下/踢出入口，后端相关 command 统一返回 `409`。
 - 德扑四街输入代表实际入池额，未跟注退回需在录入前扣除；系统根据累计投入层级计算主池和边池，Take 页面按每人总额输入并由服务端验证池级资格。
 - 德扑底池资格展示使用座位索引标签（例如“座位 3、座位 4”），不直接暴露内部 seat id。
+- 德扑 `buildPots` 合并相邻且资格相同的分层：弃牌玩家投入较少不会产生边池，只有资格不同（有人全下）时才拆出边池；`pot_index` 按合并后顺序从 0 编号。
+- 德扑每条街需要提交/确认的玩家是“本街有记录”的玩家（本街开始时仍在手中）；本街弃牌者仍需确认，之前街道已弃牌者不再参与。
+- 德扑指南：`client/src/components/texasHoldem/TexasHoldemGuide.jsx`，“怎么玩”弹窗与指南共用 `texasHoldemConcepts.js`。插图由 `client/scripts/capture-texas-holdem-guide.cjs` 生成：脚本在系统临时目录新建 SQLite 库、进程内启动真实后端、在 5180 端口启动 Vite，通过真实命令打完几手后用 Playwright（390px）截图到 `client/public/guide/texas-holdem/`，不读写开发库/生产库。UI 改动后运行 `NODE_PATH=<含 playwright-core 的 node_modules> node client/scripts/capture-texas-holdem-guide.cjs` 重新生成。
 - 更新依赖或构建时请使用 Node 20+，避免 better-sqlite3 引擎警告。
 - 正式数据库迁移必须由统一发布脚本显式执行，不得依赖应用启动自动升级，也不得用开发数据库覆盖生产数据库。

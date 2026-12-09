@@ -1,0 +1,216 @@
+import { Box, Button, Collapse, Link, Paper, Stack, Typography } from "@mui/material";
+import AddIcon from "@mui/icons-material/Add";
+import AutoStoriesOutlinedIcon from "@mui/icons-material/AutoStoriesOutlined";
+import ExpandLessIcon from "@mui/icons-material/ExpandLess";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import GitHubIcon from "@mui/icons-material/GitHub";
+import { useNavigate } from "react-router-dom";
+import { siteInfo } from "../../config/siteInfo";
+import ContactEmail from "../ContactEmail";
+import { TEXAS_CONCEPTS } from "./texasHoldemConcepts";
+
+const BLUE = "#2563eb";
+
+// 指南插图全部是真实页面截图，由 client/scripts/capture-texas-holdem-guide.cjs 生成：
+// 脚本用临时库启动真实后端、按真实命令打完几手牌后截图，图上的按钮、底池和边池数字与实际使用完全一致。
+const shot = (name) => `/guide/texas-holdem/${name}.jpg`;
+
+const INTRO_LINES = [
+    `我是 ${siteInfo.author.name}，做了这个德州扑克记分工具`,
+    "朋友聚会有扑克牌，却没有筹码？",
+    "每人用自己的手机当筹码，下多少填多少",
+    "主池、边池、谁该拿多少，系统自动算",
+    "无需下载，打开链接就能入座",
+];
+
+const STEPS = [
+    { title: "建局，把链接发到群里", text: "规则用默认就行，点「创建并进入牌桌」，复制牌桌上方的邀请链接。", images: [["step-create", "建局弹窗"], ["step-invite", "复制邀请链接、开始第一手"]] },
+    { title: "朋友打开链接，坐下", text: "输入昵称进入观战，点空座位的「坐下」。人齐后创建者点「开始第一手」，盲注自动扣。", images: [["step-join", "输入昵称"], ["step-sit", "点空座坐下"]] },
+    { title: "每条街下完注，各填各的", text: "填这条街自己一共下了多少（含盲注）→「提交记录」。全员「确认本街」后，创建者选「下一街」或「进入 Take」。", images: [["step-street", "填本街总入池"], ["step-review", "全员复核本街"]] },
+    { title: "摊牌后，赢家填拿走多少", text: "赢家填底池总数、输家填 0，大家「确认 Take」。核对筹码后「继续牌局」打下一手。", images: [["step-take", "Take 分底池"]] },
+    { title: "散场，看净结果", text: "创建者点「结束牌局」，统计表里“净结果”就是每人输赢了多少筹码。", images: [["step-settle", "牌局统计"]] },
+];
+
+const DEFAULT_RULES = [
+    ["每人 1000 筹码，盲注 10/20", "默认 · 朋友局", "起手 50 个大盲，一晚上打两三个小时不会很快有人输光。"],
+    ["快速局 500 / 深筹局 2000", "高级设置", "时间少选快速局（25 个大盲）；熟手想多打几条街选深筹局（100 个大盲）。"],
+    ["座位数 默认 6", "座位可以空着", "最多 10 人。人到了再坐，中途来的人从下一手开始。"],
+    ["按钮、盲注自动轮转", "不用自己记", "创建者坐 1 号位当第一手按钮，之后每手顺时针轮转；盲注全程固定，不收前注。"],
+];
+
+const SPECIAL_CASES = [
+    { title: "有人全下：自动拆边池", text: "阿强全下 940、小明全下 840、阿杰跟到 940：主池 2,520 三人都能赢，边池 200 只有阿强和阿杰能赢。", image: "case-sidepot" },
+    { title: "一样大：平分底池", text: "底池 80，小明和阿强牌一样大，各填 40。", image: "case-split" },
+];
+
+const FEATURES = [
+    { title: "规则说明随时看", text: "牌桌右上角「怎么玩」，打到一半忘了怎么填也不慌。", where: "牌桌页 → 怎么玩", image: "feature-help" },
+    { title: "记错了能改", text: "提交后按钮变「修改记录」；进了 Take 还能「返回街道选择」；手末由创建者按桌上实际筹码兜底修正。", where: "牌桌页 → 手末筹码调整与确认", image: "feature-adjust" },
+    { title: "输光了：补码或借", text: "全员投票补一份初始筹码；或者向别人借，全桌确认后入账，结算时自动算进净结果。", where: "手末处理 → 投票全员补码 / 创建者初始化借贷", image: "feature-loan" },
+    { title: "散场链接变战绩页", text: "牌局结束后，同一个邀请链接只能查看整局统计，直接发群里不怕被改。", where: "结束牌局后的邀请链接", image: "feature-readonly" },
+    { title: "改筹码和盲注", text: "建局时展开「高级设置」，选预设或自己填筹码、小盲、大盲，随时「恢复默认」。", where: "创建新牌局 → 高级设置", image: "feature-advanced" },
+];
+
+const MORE_GAMES = [
+    { label: "斗地主记分", path: "/games/dou-dizhu" },
+    { label: "锄大D记分", path: "/games/big-two" },
+    { label: "桌球记分", path: "/games/billiards" },
+    { label: "活动算账", path: "/accounting" },
+];
+
+function SectionTitle({ children }) {
+    const line = { flex: 1, height: "1px", background: `linear-gradient(90deg, transparent, ${BLUE}66)` };
+    return (
+        <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 1.75 }}>
+            <Box sx={line} />
+            <Typography component="h3" sx={{ fontSize: 16.5, fontWeight: 900, color: "#102033", whiteSpace: "nowrap" }}>{children}</Typography>
+            <Box sx={{ ...line, transform: "scaleX(-1)" }} />
+        </Stack>
+    );
+}
+
+const Note = ({ children }) => (
+    <Typography sx={{ mt: 1, fontSize: 12.5, color: "#66758a" }}>
+        <Box component="span" sx={{ fontWeight: 900, color: "#8a6500" }}>注意：</Box>{children}
+    </Typography>
+);
+
+/** 真实页面截图，统一圆角描边，手机上占满宽度 */
+const Shot = ({ name, alt, maxWidth = 390 }) => (
+    <Box
+        component="img"
+        src={shot(name)}
+        alt={alt}
+        loading="lazy"
+        sx={{ display: "block", width: "100%", maxWidth, mx: "auto", height: "auto", borderRadius: "10px", border: "1px solid #e3ebf2", boxShadow: "0 6px 18px rgba(16,32,51,.06)", bgcolor: "#f6f8fb" }}
+    />
+);
+
+export default function TexasHoldemGuide({ open, onToggle, onCreate }) {
+    const navigate = useNavigate();
+    return (
+        <Paper elevation={0} sx={{ mb: 2.5, borderRadius: "12px", border: "1px solid #dfe7f0", overflow: "hidden", bgcolor: "#fff" }}>
+            <Stack direction="row" alignItems="center" spacing={1.25} sx={{ px: { xs: 2, md: 3 }, py: 1.75, borderBottom: open ? "1px solid #e3ecf8" : 0, bgcolor: "#f4f8ff" }}>
+                <AutoStoriesOutlinedIcon sx={{ color: BLUE }} />
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography sx={{ fontWeight: 900, color: "#102033" }}>德州扑克记分指南</Typography>
+                    {!open && <Typography sx={{ fontSize: 12.5, color: "#8491a3" }} noWrap>适合什么场景、怎么记、边池和 Take、好用的功能</Typography>}
+                </Box>
+                <Button size="small" onClick={onToggle} endIcon={open ? <ExpandLessIcon /> : <ExpandMoreIcon />} sx={{ flexShrink: 0 }}>
+                    {open ? "收起" : "展开指南"}
+                </Button>
+            </Stack>
+            <Collapse in={open} unmountOnExit>
+                <Box sx={{ px: { xs: 2, md: 3 }, py: { xs: 2.5, md: 3 }, maxWidth: 860, mx: "auto" }}>
+                    {/* 开头：作者自述 + 一图看懂 */}
+                    <Stack spacing={0.5} alignItems="center" sx={{ mb: 2, textAlign: "center" }}>
+                        {INTRO_LINES.map(line => <Typography key={line} sx={{ fontSize: 14, color: "#33445a" }}>{line}</Typography>)}
+                        <Typography sx={{ pt: 0.5, fontSize: 12.5, color: "#a3afbf" }}>下面的图都是真实页面截图，照着点就行</Typography>
+                    </Stack>
+                    <Shot name="overview-table" alt="德州扑克牌桌页：座位、当前手底池和本街记录" />
+                    <Box sx={{ mt: 1.75, display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 1 }}>
+                        <Box sx={{ p: 1.25, borderRadius: 2, bgcolor: "#effaf4" }}>
+                            <Typography sx={{ fontWeight: 900, fontSize: 13.5, color: "#197444" }}>适合你，如果……</Typography>
+                            <Typography sx={{ mt: 0.5, fontSize: 13, color: "#33445a", lineHeight: 1.7 }}>2-10 人线下打德州，桌上有一副扑克牌，但没有筹码或懒得数筹码；每个人都带着手机。</Typography>
+                        </Box>
+                        <Box sx={{ p: 1.25, borderRadius: 2, bgcolor: "#f7f9fc" }}>
+                            <Typography sx={{ fontWeight: 900, fontSize: 13.5, color: "#66758a" }}>暂时不适合</Typography>
+                            <Typography sx={{ mt: 0.5, fontSize: 13, color: "#66758a", lineHeight: 1.7 }}>手边没有扑克牌、想直接在手机上发牌比牌（线上对局在规划中）；锦标赛（涨盲、前注）；一个人替全桌记账（每人要用自己的手机提交）。</Typography>
+                        </Box>
+                    </Box>
+
+                    <Box sx={{ mt: 4 }}>
+                        <SectionTitle>五步上手</SectionTitle>
+                        <Stack spacing={3}>
+                            {STEPS.map((step, index) => (
+                                <Box key={step.title}>
+                                    <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
+                                        <Box sx={{ width: 24, height: 24, flexShrink: 0, borderRadius: "50%", bgcolor: BLUE, color: "#fff", display: "grid", placeItems: "center", fontSize: 13, fontWeight: 900 }}>{index + 1}</Box>
+                                        <Typography sx={{ fontWeight: 900, color: "#102033", fontSize: 14.5 }}>{step.title}</Typography>
+                                    </Stack>
+                                    <Typography sx={{ mb: 1, fontSize: 13, color: "#66758a" }}>{step.text}</Typography>
+                                    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: step.images.length > 1 ? "1fr 1fr" : "1fr" }, gap: 1.5, alignItems: "start" }}>
+                                        {step.images.map(([name, alt]) => <Shot key={name} name={name} alt={alt} />)}
+                                    </Box>
+                                </Box>
+                            ))}
+                        </Stack>
+                        {onCreate && <Box sx={{ mt: 2.5, textAlign: "center" }}><Button variant="contained" startIcon={<AddIcon />} onClick={onCreate}>现在就建一局</Button></Box>}
+                    </Box>
+
+                    <Box sx={{ mt: 4 }}>
+                        <SectionTitle>默认规则</SectionTitle>
+                        <Typography sx={{ mb: 1.25, fontSize: 13.5, color: "#33445a" }}>建局时一个都不用改，下面是默认值和适合的场景：</Typography>
+                        <Stack spacing={0.4}>
+                            {DEFAULT_RULES.map(([name, scene, text]) => (
+                                <Typography key={name} sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>
+                                    ·<Box component="b" sx={{ fontWeight: 900, color: "#102033" }}>{name}（{scene}）</Box>：{text}
+                                </Typography>
+                            ))}
+                        </Stack>
+                        <Note>这里的筹码只是记分用的数字，散场后怎么处理由你们自己约定。</Note>
+                    </Box>
+
+                    <Box sx={{ mt: 4 }}>
+                        <SectionTitle>怎么填才不出错</SectionTitle>
+                        <Stack spacing={1.1}>
+                            {TEXAS_CONCEPTS.map(item => (
+                                <Box key={item.name}>
+                                    <Typography sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>
+                                        <Box component="span" sx={{ fontWeight: 900, color: BLUE }}>【{item.name}】</Box>
+                                        <Box component="b" sx={{ fontWeight: 900, color: "#102033" }}>（{item.scene}）</Box>{item.text}
+                                    </Typography>
+                                    {item.example && <Typography sx={{ fontSize: 12.5, color: "#8a6500", lineHeight: 1.6 }}>{item.example}</Typography>}
+                                </Box>
+                            ))}
+                        </Stack>
+
+                        <Typography sx={{ mt: 2.25, mb: 1, fontSize: 13.5, fontWeight: 900, color: BLUE }}>【特殊案例】</Typography>
+                        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>
+                            {SPECIAL_CASES.map(item => (
+                                <Box key={item.title}>
+                                    <Typography sx={{ fontSize: 13.5, fontWeight: 900, color: "#102033" }}>{item.title}</Typography>
+                                    <Typography sx={{ mt: 0.25, mb: 0.75, fontSize: 12.5, color: "#66758a" }}>{item.text}</Typography>
+                                    <Shot name={item.image} alt={item.title} />
+                                </Box>
+                            ))}
+                        </Box>
+                    </Box>
+
+                    <Box sx={{ mt: 4 }}>
+                        <SectionTitle>你可能不知道的功能</SectionTitle>
+                        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 1.5 }}>
+                            {FEATURES.map(feature => (
+                                <Box key={feature.title} sx={{ p: 1.5, borderRadius: 2, border: "1px solid #e3ecf8" }}>
+                                    <Typography sx={{ fontWeight: 900, color: "#102033", fontSize: 14.5 }}>{feature.title}</Typography>
+                                    <Typography sx={{ mt: 0.25, mb: 1, fontSize: 13, color: "#66758a" }}>{feature.text}</Typography>
+                                    <Shot name={feature.image} alt={feature.title} />
+                                    <Typography sx={{ mt: 0.75, fontSize: 11.5, color: BLUE, fontWeight: 800 }}>在哪：{feature.where}</Typography>
+                                </Box>
+                            ))}
+                        </Box>
+                        <Note>创建者可以「踢出」玩家，任何人都能「站起」回到观战；担心链接外传就点「轮换链接」，旧链接立即失效。</Note>
+                    </Box>
+
+                    {/* 结尾：号召 + 网址 + 关注作者 + 更多玩法 */}
+                    <Stack alignItems="center" spacing={0.6} sx={{ mt: 4, pt: 3, borderTop: "1px dashed #cfdcef", textAlign: "center" }}>
+                        <Typography sx={{ fontSize: 15, fontWeight: 900, color: "#102033" }}>叫上牌友，下次打德州就用它记筹码吧</Typography>
+                        <Typography sx={{ fontSize: 13, color: "#66758a" }}>记住网址，手机浏览器打开就能用</Typography>
+                        <Typography sx={{ fontSize: 14, fontWeight: 900, color: BLUE }}>{siteInfo.siteUrl}</Typography>
+                        <Typography sx={{ pt: 1, fontSize: 13, color: "#66758a" }}>觉得好用？关注作者、提建议，就是对我最好的鼓励～</Typography>
+                        <Stack direction="row" spacing={1}>
+                            <Button size="small" variant="outlined" startIcon={<GitHubIcon />} component={Link} href={siteInfo.author.githubUrl} target="_blank" rel="noopener noreferrer">关注作者</Button>
+                        </Stack>
+                        <ContactEmail subject="德州扑克记分建议" label="提建议" fontSize={13} />
+                        <Typography sx={{ pt: 1.5, fontSize: 12.5, fontWeight: 900, color: "#8491a3" }}>更多聚会玩法</Typography>
+                        <Stack direction="row" flexWrap="wrap" justifyContent="center" gap={0.75}>
+                            {MORE_GAMES.map(game => (
+                                <Button key={game.path} size="small" onClick={() => navigate(game.path)} sx={{ borderRadius: 99, bgcolor: "#f6f8fb", color: "#33445a", px: 1.5 }}>{game.label}</Button>
+                            ))}
+                        </Stack>
+                    </Stack>
+                </Box>
+            </Collapse>
+        </Paper>
+    );
+}
