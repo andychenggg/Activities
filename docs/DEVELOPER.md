@@ -62,8 +62,10 @@
 
 ### 开发环境端口
 - 正式后端容器：`docker compose -f docker-compose.yml up -d`，宿主机端口 `3001`，数据库目录 `server/db-data/`。
-- 开发后端容器：`docker compose -f docker-compose.dev.yml up -d`，宿主机端口 `3002`，数据库目录 `server/db-data-dev/`。
-- 前端开发环境读取 `client/.env.development`，`VITE_API_BASE=http://localhost:3002`。
+- 开发后端容器：`docker compose -f docker-compose.dev.yml up -d`，宿主机端口 `127.0.0.1:3002`（仅本机回环），数据库目录 `server/db-data-dev/`。
+- 前端开发环境读取 `client/.env.development`，`VITE_API_BASE=http://127.0.0.1:3002`。
+- git worktree 中运行 `bash dev-sh/start-dev.sh`：前端使用 5174-5179 中第一个空闲端口，`VITE_API_BASE=/api` 经 Vite 代理（`client/vite.config.js`，目标由 `DEV_API_TARGET` 指定）转发到共享后端 3002；加 `--own-backend` 时用本 worktree 代码另起后端（3003-3009）和开发库副本，并把 session cookie 路径改写为 `/api`，避免与 master 登录互相覆盖。
+- 开发测试账号：`server/users.seed.json` 中的 `simtest` 由开发后端启动时创建；`client/.env.development.local` 的 `VITE_DEV_TEST_USERNAME`/`VITE_DEV_TEST_PASSWORD` 让开发模式登录页显示一键登录按钮。两个文件都不进版本库，生产构建不包含该按钮。
 - 前端生产构建读取 `client/.env.production`，`VITE_API_BASE=/api`，由 Nginx 代理到后端。
 
 ### 生产发布

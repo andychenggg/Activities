@@ -6,12 +6,12 @@ services:
       context: ./server
       dockerfile: server.Dockerfile
     ports:
-      - "3002:3001"
+      - "127.0.0.1:${DEV_BACKEND_PORT:-3002}:3001"
     environment:
       NODE_ENV: development
       DB_PATH: /data/accounting-dev.db
       USERS_SEED_PATH: /seed/users.seed.json
     volumes:
-      - ./server/db-data-dev:/data
-      - ./server/users.seed.json:/seed/users.seed.json:ro
+      - ${DEV_DB_DIR:-./server/db-data-dev}:/data
+      - ${DEV_USERS_SEED:-./server/users.seed.json}:/seed/users.seed.json:ro
     restart: unless-stopped

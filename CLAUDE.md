@@ -52,7 +52,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 - `server/schema.sql`：新库的完整 DDL；已有库只能通过 migration 升级。
 - `server/migrations/`、`server/scripts/migrate-db.js`：有序 migration 和数据库检查工具。
 - `server/test/`：后端 node:test 测试，包括德扑纯逻辑、API、migration 和用户系统。
-- `dev-sh/start-dev.sh`：迁移开发库、重建开发后端容器并启动 Vite 的一键入口。
+- `dev-sh/start-dev.sh`：开发环境一键入口；master 迁移开发库、重建共享后端并在 5173 启动 Vite，git worktree 中自动改用 5174-5179（见“worktree 开发端口”）。
 - `release-sh/deploy-prod.sh`：唯一生产发布编排入口。
 - `release-sh/deploy-prod.test.sh`：发布编排隔离测试，不连接生产服务。
 - `future/<feature-slug>/plan/PLAN.md`：子功能计划记录。
@@ -114,17 +114,31 @@ bash dev-sh/start-dev.sh
 默认地址：
 
 - 前端：`http://127.0.0.1:5173/`
-- 开发后端：`http://127.0.0.1:3002/`
+- 开发后端：`http://127.0.0.1:3002/`（只监听服务器本机回环）
 - 开发数据库：`server/db-data-dev/accounting-dev.db`
+
+### worktree 开发端口
+
+- 5173 固定给 master 工作区；在 worktree 里运行 `bash dev-sh/start-dev.sh`，脚本自动取 5174-5179 中第一个空闲端口，不重建共享后端、不抢 5173。
+- worktree 的前端以 `VITE_API_BASE=/api` 启动，API 由 Vite 代理转发，Mac 隧道只需转发这个前端端口。
+- 只改前端时代理到共享后端 3002；本分支改了后端或 migration 时加 `--own-backend`：用本 worktree 代码另起后端容器（3003-3009），数据库是共享开发库的副本（`<worktree>/server/db-data-dev/`），登录 cookie 与 master 隔离。用完按脚本提示 `docker compose -p <项目名> ... down`。
+- 脚本会打印前端地址；告诉用户在 Simulator 打开哪个端口。
+
+### 开发测试账号
+
+- 开发库有普通用户测试账号 `simtest`，供 AI 助手在 Simulator 和 Playwright 中自行登录，不要再请用户代为登录。
+- 账号密码只存在两个不进版本库的文件：`server/users.seed.json`（开发后端启动时自动建号）和 `client/.env.development.local`（worktree 由 `start-dev.sh` 从主工作区复制）。不要在对话、提交或文档里写出密码。
+- 开发模式的登录页会多出一个“开发测试账号登录（simtest）”按钮，点它即可登录，无需输入；生产构建不包含该按钮。
+- 测试账号只用于开发库；需要管理员或会员权限的验收再另行询问用户。
 
 ### UI 验收
 
 涉及移动端布局、触摸交互、横竖屏或全屏记分板的前端改动：
 
 1. 日常自检：在服务器上用 Playwright（`~/.cache/ms-playwright` 已有 Chromium 与 WebKit）以 iPhone 视口截图，检查布局、溢出、按钮可点击性和控制台错误；涉及全屏或横向布局时额外检查横屏。
-2. 只有需要真实 iOS Safari 行为（安全区、全屏、底部浏览器栏、主屏幕 Web App）时，才使用用户 Mac 上的 Xcode iPhone Simulator 或真实 iPhone；Mac 需先开 SSH 隧道 `ssh -N -L 5173:127.0.0.1:5173 <服务器>`，再打开 Safari 收藏的 `http://127.0.0.1:5173/`。
+2. 只有需要真实 iOS Safari 行为（安全区、全屏、底部浏览器栏、主屏幕 Web App）时，才使用用户 Mac 上的 Xcode iPhone Simulator 或真实 iPhone；Mac 需先开 SSH 隧道 `ssh -N -L 5173:127.0.0.1:5173 -L 5174:127.0.0.1:5174 -L 5175:127.0.0.1:5175 -L 5176:127.0.0.1:5176 -L 3002:127.0.0.1:3002 tyl`（5173 为 master，5174 起为 worktree；master 页面直连 3002），再打开 `http://127.0.0.1:<端口>/`；遇到登录页点“开发测试账号登录”。
 3. 验收优先使用已有测试牌局或只读页面；除非本次明确覆盖写入流程，不新增、删除或修改用户牌局数据。
-4. 服务器 5173 端口通常被 master 工作区的 Vite 占用；验收其他工作区或分支需临时接管时，先征得用户同意，结束后恢复。
+4. 5173 固定给 master 工作区的 Vite；验收 worktree 用 `start-dev.sh` 分到的 5174-5179 端口，不要接管 5173。
 
 常用命令：
 
@@ -245,7 +259,7 @@ bash release-sh/deploy-prod.sh rollback
 
 ### 开发环境
 
-- 开发后端容器（3002）和 Vite（5173）只有一套，`start-dev.sh` 会重建容器。运行前确认没有其他助手正在使用；重建后告知容器里现在跑的是哪个工作区的代码。
+- 共享开发后端容器（3002）和 master Vite（5173）只有一套，在 master 运行 `start-dev.sh` 会重建共享容器。运行前确认没有其他助手正在使用；重建后告知容器里现在跑的是哪个工作区的代码。worktree 按“worktree 开发端口”使用自己的前端端口，需要改后端时用 `--own-backend`。
 - 发现开发环境行为与自己的代码不符时，先检查容器是否被别人重建过，再判断是否为 bug。
 
 ### 提交与发布

@@ -24,6 +24,13 @@ import { fullViewportHeight } from "../utils/viewport";
 
 axios.defaults.withCredentials = true;
 
+// 仅 Vite 开发模式且 client/.env.development.local 配置了测试账号时显示一键登录；生产构建中 DEV 为 false，整段被移除。
+const DEV_TEST_ACCOUNT = import.meta.env.DEV
+    && import.meta.env.VITE_DEV_TEST_USERNAME
+    && import.meta.env.VITE_DEV_TEST_PASSWORD
+    ? { username: import.meta.env.VITE_DEV_TEST_USERNAME, password: import.meta.env.VITE_DEV_TEST_PASSWORD }
+    : null;
+
 export default function Login({ onLogin }) {
     // --- 逻辑部分保持完全不变 ---
     const [username, setU] = useState("");
@@ -31,9 +38,9 @@ export default function Login({ onLogin }) {
     const [err, setErr] = useState("");
     const [showPassword, setShowPassword] = useState(false);
 
-    const submit = async () => {
+    const submit = async (credentials = { username, password }) => {
         try {
-            const response = await api.login(username, password);
+            const response = await api.login(credentials.username, credentials.password);
             console.log("登录成功", response.data);
             await onLogin();
         } catch (error) {
@@ -180,7 +187,7 @@ export default function Login({ onLogin }) {
                         <Button
                             fullWidth
                             variant="contained"
-                            onClick={submit}
+                            onClick={() => submit()}
                             size="large"
                             endIcon={<LoginIcon />} // 增加按钮图标
                             sx={{
@@ -201,6 +208,18 @@ export default function Login({ onLogin }) {
                         >
                             立即登录
                         </Button>
+
+                        {DEV_TEST_ACCOUNT && (
+                            <Button
+                                fullWidth
+                                variant="outlined"
+                                color="warning"
+                                onClick={() => submit(DEV_TEST_ACCOUNT)}
+                                sx={{ borderRadius: 2, fontWeight: 800, borderStyle: "dashed" }}
+                            >
+                                开发测试账号登录（{DEV_TEST_ACCOUNT.username}）
+                            </Button>
+                        )}
                     </Box>
                 </Paper>
                 
