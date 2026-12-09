@@ -469,3 +469,83 @@ test('texas holdem public seating, revision locking, street review and Take flow
         fs.rmSync(tempDir, { recursive: true, force: true });
     }
 });
+
+test('texas holdem three-handed: a preflop fold does not block later street review', async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scorehub-texas-holdem-fold-'));
+    const dbPath = path.join(tempDir, 'texas-holdem.db');
+    const db = new Database(dbPath);
+    db.pragma('foreign_keys = ON');
+    db.transaction(() => initializeFreshDatabase(db))();
+    db.prepare(`INSERT INTO users (username, password, role, nickname) VALUES (?, ?, 'user', ?)`).run('alice', bcrypt.hashSync('password123', 4), 'Alice');
+    db.close();
+
+    process.env.DB_PATH = dbPath;
+    process.env.USERS_SEED_PATH = path.join(tempDir, 'missing-seed.json');
+    process.env.NODE_ENV = 'test';
+    delete require.cache[require.resolve('../db')];
+    delete require.cache[require.resolve('../app')];
+    const app = require('../app');
+    const server = app.listen(0);
+    await new Promise(resolve => server.once('listening', resolve));
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+    const request = async (route, { method = 'GET', body, cookie } = {}) => {
+        const response = await fetch(`${baseUrl}${route}`, {
+            method,
+            headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
+            body: body ? JSON.stringify(body) : undefined,
+        });
+        return { response, data: await response.json() };
+    };
+
+    try {
+        const login = await request('/login', { method: 'POST', body: { username: 'alice', password: 'password123' } });
+        const cookie = cookieFrom(login.response);
+        const created = await request('/texas-holdem/games', { method: 'POST', cookie, body: { name: '三人桌', seatCount: 3, initialStack: 1000, smallBlind: 10, bigBlind: 20 } });
+        const gameId = created.data.id;
+        const invite = created.data.inviteToken;
+        const tokens = {};
+        for (const [name, seatIndex] of [['Bob', 1], ['Cara', 2]]) {
+            const joined = await request(`/public/texas-holdem/${invite}/join`, { method: 'POST', body: { name } });
+            tokens[name] = joined.data.participantToken;
+            const sat = await request(`/public/texas-holdem/${invite}/commands`, { method: 'POST', body: { command: 'sit_down', participantToken: tokens[name], expectedRevision: joined.data.snapshot.game.revision, seatIndex } });
+            assert.equal(sat.response.status, 200);
+        }
+        let snapshot = (await request(`/texas-holdem/games/${gameId}`, { cookie })).data;
+        const send = async (name, command, payload = {}) => {
+            const route = name === 'Alice' ? `/texas-holdem/games/${gameId}/commands` : `/public/texas-holdem/${invite}/commands`;
+            const body = { command, expectedRevision: snapshot.game.revision, ...(name === 'Alice' ? {} : { participantToken: tokens[name] }), ...payload };
+            const result = await request(route, { method: 'POST', cookie: name === 'Alice' ? cookie : undefined, body });
+            assert.equal(result.response.status, 200, `${name} ${command}: ${result.data.error || ''}`);
+            snapshot = result.data.snapshot;
+        };
+
+        // Alice 按钮，Bob 小盲，Cara 大盲；Bob 翻牌前弃牌
+        await send('Alice', 'start_game');
+        await send('Alice', 'submit_street', { totalContribution: 20 });
+        await send('Bob', 'submit_street', { totalContribution: 10, folded: true });
+        await send('Cara', 'submit_street', { totalContribution: 20 });
+        assert.equal(snapshot.current_hand.status, 'street_review');
+        for (const name of ['Alice', 'Bob', 'Cara']) await send(name, 'confirm_street');
+        await send('Alice', 'street_decision', { choice: 'next' });
+        assert.equal(snapshot.current_hand.current_street, 'flop');
+        assert.deepEqual(snapshot.current_hand.current_entries.map(entry => entry.name).sort(), ['Alice', 'Cara']);
+
+        // 翻牌只有未弃牌的两人提交/确认，弃牌的 Bob 不再阻塞复核
+        await send('Alice', 'submit_street', { totalContribution: 0 });
+        await send('Cara', 'submit_street', { totalContribution: 0 });
+        assert.equal(snapshot.current_hand.status, 'street_review');
+        await send('Alice', 'confirm_street');
+        await send('Cara', 'confirm_street');
+        await send('Alice', 'street_decision', { choice: 'take' });
+        assert.equal(snapshot.current_hand.status, 'take_entry');
+        await send('Alice', 'submit_take', { amount: 50 });
+        await send('Cara', 'submit_take', { amount: 0 });
+        await send('Alice', 'confirm_take');
+        await send('Cara', 'confirm_take');
+        assert.equal(snapshot.current_hand.status, 'bankroll_decision');
+        assert.equal(snapshot.seats.find(seat => seat.name === 'Alice').current_stack, 1030);
+    } finally {
+        await new Promise(resolve => server.close(resolve));
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+});

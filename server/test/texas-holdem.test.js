@@ -46,8 +46,21 @@ test('builds main and side pots while excluding folded players from eligibility'
         { id: 3, total_contribution: 150, folded: false },
         { id: 4, total_contribution: 150, folded: false },
     ]);
-    assert.deepEqual(pots.map(pot => pot.amount), [200, 150, 100]);
-    assert.deepEqual(pots.map(pot => pot.eligible_player_ids), [[2, 3, 4], [2, 3, 4], [3, 4]]);
+    // 50 和 100 两层资格相同（2、3、4），合并为主池；只有玩家 2 全下 100 后才出现边池
+    assert.deepEqual(pots.map(pot => pot.amount), [350, 100]);
+    assert.deepEqual(pots.map(pot => pot.eligible_player_ids), [[2, 3, 4], [3, 4]]);
+    assert.deepEqual(pots.map(pot => pot.pot_index), [0, 1]);
+});
+
+test('folded players contributing less than callers do not create side pots', () => {
+    // 小盲 10 弃牌、大盲 60 后弃牌、两人各 160 打到摊牌：只有一个主池
+    const pots = buildPots([
+        { id: 1, total_contribution: 160, folded: false },
+        { id: 2, total_contribution: 10, folded: true },
+        { id: 3, total_contribution: 60, folded: true },
+        { id: 4, total_contribution: 160, folded: false },
+    ]);
+    assert.deepEqual(pots.map(pot => ({ amount: pot.amount, eligible: pot.eligible_player_ids })), [{ amount: 390, eligible: [1, 4] }]);
 });
 
 test('validates total Take amounts against pool eligibility and returns pool allocations', () => {

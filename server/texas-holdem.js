@@ -63,18 +63,24 @@ function buildPots(players) {
         .sort((a, b) => a - b);
     const pots = [];
     let previous = 0;
-    levels.forEach((level, index) => {
+    levels.forEach(level => {
         const contributors = normalized.filter(player => player.total_contribution >= level);
         const eligible = contributors.filter(player => !player.folded);
         const amount = (level - previous) * contributors.length;
-        if (amount > 0) {
+        const eligibleIds = eligible.map(player => player.player_id);
+        const last = pots[pots.length - 1];
+        // 弃牌玩家投入少只会产生资格相同的分层，合并成同一个池；只有资格不同（有人全下）才拆边池
+        if (amount > 0 && last && last.eligible_player_ids.join(',') === eligibleIds.join(',')) {
+            last.level_to = level;
+            last.amount += amount;
+        } else if (amount > 0) {
             pots.push({
-                pot_index: index,
+                pot_index: pots.length,
                 level_from: previous,
                 level_to: level,
                 amount,
                 contributor_ids: contributors.map(player => player.player_id),
-                eligible_player_ids: eligible.map(player => player.player_id),
+                eligible_player_ids: eligibleIds,
             });
         }
         previous = level;

@@ -498,15 +498,22 @@ function getSnapshot(db, game) {
     return { game: publicGame, seats, spectators, current_hand: currentHand, stats: getStats(db, game) };
 }
 
+// 本街需要提交/确认的人：本街开始时仍在手中（有本街记录）且未离桌的玩家。
+// 本街弃牌的玩家仍有本街记录，需要确认；之前街道已弃牌的玩家没有本街记录，不再参与。
+function currentStreetParticipants(db, hand, entries) {
+    return getHandPlayers(db, hand.id)
+        .filter(player => player.seat_status !== 'left' && entries.some(entry => entry.seat_id === player.seat_id));
+}
+
 function allCurrentEntriesSubmitted(db, hand) {
-    const participants = getHandPlayers(db, hand.id).filter(player => player.seat_status !== 'left');
     const entries = db.prepare(`SELECT * FROM texas_holdem_street_entries WHERE hand_id = ? AND street = ?`).all(hand.id, hand.current_street);
+    const participants = currentStreetParticipants(db, hand, entries);
     return participants.length > 0 && participants.every(player => entries.find(entry => entry.seat_id === player.seat_id)?.submitted);
 }
 
 function allCurrentEntriesConfirmed(db, hand) {
-    const participants = getHandPlayers(db, hand.id).filter(player => player.seat_status !== 'left');
     const entries = db.prepare(`SELECT * FROM texas_holdem_street_entries WHERE hand_id = ? AND street = ?`).all(hand.id, hand.current_street);
+    const participants = currentStreetParticipants(db, hand, entries);
     return participants.length > 0 && participants.every(player => {
         const entry = entries.find(item => item.seat_id === player.seat_id);
         return entry?.submitted && entry.confirmed;
