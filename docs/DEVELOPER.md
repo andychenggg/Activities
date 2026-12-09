@@ -12,6 +12,8 @@
   - `src/App.jsx`: 认证状态、角色保护、模块路由、公共顶栏与分享入口
   - `src/pages/*`: Dashboard、AccountingHome、AccountingActivityPage 及各业务页面
   - `src/api/api.js`: Axios API 封装
+  - `src/config/siteInfo.js`: 作者名、GitHub、联系邮箱、商务合作文案的唯一配置处
+  - `scripts/capture-dou-dizhu-guide.cjs`: 生成斗地主指南截图到 `public/guide/dou-dizhu/`（需先 `npm run dev`；用 `NODE_PATH` 指向含 `playwright-core` 的 node_modules；拦截 API、不写库；示例牌局积分直接调用 `server/dou-dizhu.js` 的 `buildSummary`）。改动斗地主页面 UI 后重新运行
   - `frontend-bd.sh`: 兼容入口，转发到统一生产发布脚本
 - `release-sh/`: 生产预检、版本化发布、原子前端切换和应用回滚
 - `docs/`: 文档（本文件、用户文档）
@@ -111,6 +113,7 @@
 - `POST /dou-dizhu/games/:gameId/rounds`、`PUT/DELETE /dou-dizhu/games/:gameId/rounds/:roundId` — 添加、编辑、删除逐把记录；每名玩家的 `extraDoubleCount` 为 0-9，关闭总开关后历史非零值只读保留。
 - `POST /dou-dizhu/games/:gameId/settle`、`POST /dou-dizhu/games/:gameId/reopen` — 结算或重新开启牌局。
 - 公共单价仍由底分、炸弹和春天计算；每名农民结算单价为 `公共单价 × 2^(地主额外次数 + 该农民额外次数)`，地主得失为两名农民结算单价之和。
+- 前端 `client/src/utils/douDizhuScoring.js` 复刻上述计算，仅用于建局默认规则卡、“新增一把”实时得失预览和规则弹窗；改后端算法时必须同步。建局表单默认 `scoreMode: zero_sum`（后端不设默认值）。指南组件在 `client/src/components/douDizhu/`。
 
 ### 中式八球记分
 - `GET/POST /chinese-eight-ball/games` — 当前用户球局列表（支持 `q` 搜索）与创建；双方昵称、三类实际分值和抢分目标均在创建或更新时校验。

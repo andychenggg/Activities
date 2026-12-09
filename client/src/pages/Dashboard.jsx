@@ -47,7 +47,7 @@ const FEATURES = [
     {
         id: "dou-dizhu",
         name: "斗地主记分",
-        description: "记录地主与农民阵营、倍数变化和多轮牌局结果。",
+        description: "3 人线下用纸牌打，每把记地主、谁赢、炸了几次，自动算积分并生成战绩图。",
         path: "/games/dou-dizhu",
         status: "available",
         accent: "#0d9488",
