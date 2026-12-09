@@ -11,6 +11,7 @@ import PoolOutlinedIcon from "@mui/icons-material/PoolOutlined";
 import { useNavigate } from "react-router-dom";
 import eightBallMark from "../../../asset/billiards-eight-ball-mark.png";
 import nineBallMark from "../../../asset/billiards-nine-ball-mark.png";
+import SiteFooter from "../components/SiteFooter";
 
 const BILLIARDS_MODULES = [
     {
@@ -158,6 +159,7 @@ export default function BilliardsHome() {
                         </Paper>
                     ))}
                 </Box>
+                <SiteFooter sx={{ mt: 4 }} />
             </Container>
         </Box>
     );

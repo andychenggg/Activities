@@ -32,6 +32,7 @@ import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOu
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/api";
 import { formatDecimal, formatMoney, MARKET_CURRENCIES, MARKET_LABELS } from "../utils/stockCost";
+import SiteFooter from "../components/SiteFooter";
 
 const emptyForm = { market: "CN", symbol: "", name: "", currency: "CNY" };
 const errorText = (error, fallback) => error?.response?.data?.error || fallback;
@@ -176,6 +177,7 @@ export default function StockCostHome() {
                 )}
 
                 <Typography sx={{ mt: 3, color: "#83939f", fontSize: 12.5, textAlign: "center" }}>仅用于手工成本记录，不连接券商或实时行情，不构成投资建议。</Typography>
+                <SiteFooter sx={{ mt: 4 }} />
             </Container>
 
             <Dialog open={dialogOpen} onClose={() => !saving && setDialogOpen(false)} fullWidth maxWidth="sm">

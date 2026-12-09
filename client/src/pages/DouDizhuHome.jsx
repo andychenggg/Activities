@@ -19,6 +19,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api/api";
 import landlordImage from "../../../asset/dou-dizhu-landlord.png";
 import farmerImage from "../../../asset/dou-dizhu-farmer.png";
+import SiteFooter from "../components/SiteFooter";
 import DouDizhuGuide from "../components/douDizhu/DouDizhuGuide";
 import { DOU_DIZHU_DEFAULTS, describeDouDizhuRules, previewRound } from "../utils/douDizhuScoring";
 
@@ -173,6 +174,7 @@ export default function DouDizhuHome() {
                 <Typography noWrap sx={{ mt: 1.3, color: "#33445a", fontSize: 13 }}>{game.player_names}</Typography>
                 <Tooltip title="删除整局"><IconButton size="small" color="error" aria-label="删除整局" onClick={event => { event.stopPropagation(); setDeleteTarget(game); }} sx={{ position: "absolute", right: 10, bottom: 8 }}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip>
             </Paper>)}</Box>}
+            <SiteFooter sx={{ mt: 4 }} />
         </Container>
         <Dialog open={createOpen} onClose={() => !creating && setCreateOpen(false)} fullWidth maxWidth="sm"><DialogTitle sx={{ fontWeight: 900 }}>创建斗地主牌局</DialogTitle><DialogContent dividers><Stack spacing={2.25} sx={{ pt: 0.5 }}>
             <Stack direction="row" spacing={1.5} alignItems="center" sx={{ p: 1.25, borderRadius: "8px", bgcolor: "#edfaf5" }}><Box component="img" src={landlordImage} alt="地主" sx={{ width: 58, height: 58, objectFit: "contain" }} /><Box><Typography sx={{ fontWeight: 900 }}>填好三个名字就能开始</Typography><Typography sx={{ color: "#66758a", fontSize: 12 }}>牌局名称自动生成；规则用默认即可，进去以后每把还能改底分。</Typography></Box><Box component="img" src={farmerImage} alt="农民" sx={{ ml: "auto", width: 58, height: 58, objectFit: "contain" }} /></Stack>

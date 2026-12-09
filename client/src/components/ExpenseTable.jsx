@@ -15,6 +15,7 @@ import {
     DialogContentText,
     DialogTitle,
     Box,
+    Stack,
     Typography,
     Snackbar,
     Alert
@@ -236,13 +237,13 @@ export default function ExpenseTable({ expenses, people, refresh, activity_id, i
 
     return (
         <>
-            <Table sx={{ my: 2, minWidth: isMobile ? 500 : 650, borderCollapse: 'separate', borderSpacing: 0 }}>
+            <Table size={isMobile ? "small" : "medium"} sx={{ my: 2, minWidth: isMobile ? 0 : 650, borderCollapse: 'separate', borderSpacing: 0, ...(isMobile && { tableLayout: 'fixed', '& td, & th': { px: 1 }, '& th': { whiteSpace: 'nowrap' } }) }}>
                 <TableHead sx={{ bgcolor: '#fff6f2' }}>
                     <TableRow>
-                        <TableCell sx={{ fontWeight: 850, color: '#40516a', borderTopLeftRadius: 12 }}>人员</TableCell>
-                        <TableCell sx={{ fontWeight: 850, color: '#40516a', width: '120px' }}>金额</TableCell>
-                        <TableCell sx={{ fontWeight: 850, color: '#40516a' }}>说明/备注</TableCell>
-                        <TableCell sx={{ fontWeight: 850, color: '#40516a', width: '110px', borderTopRightRadius: 12 }}>操作</TableCell>
+                        <TableCell sx={{ fontWeight: 850, color: '#40516a', borderTopLeftRadius: 12, width: isMobile ? '22%' : 'auto' }}>人员</TableCell>
+                        <TableCell sx={{ fontWeight: 850, color: '#40516a', width: isMobile ? '28%' : '120px' }}>金额</TableCell>
+                        <TableCell sx={{ fontWeight: 850, color: '#40516a' }}>{isMobile ? '备注' : '说明/备注'}</TableCell>
+                        <TableCell sx={{ fontWeight: 850, color: '#40516a', width: isMobile ? '76px' : '110px', borderTopRightRadius: 12 }}>操作</TableCell>
                     </TableRow>
                 </TableHead>
 
@@ -275,91 +276,119 @@ export default function ExpenseTable({ expenses, people, refresh, activity_id, i
                         </TableRow>
                     ))}
 
-                    {/* 新增输入区域 */}
-                    {newEntries.map((entry, index) => (
-                        <TableRow 
-                            key={entry.id} 
-                            sx={{ 
-                                bgcolor: '#f2fbf8',
-                                borderBottom: index === newEntries.length - 1 ? 'none' : `1px dashed ${theme.palette.divider}`
-                            }}
-                        >
-                            <TableCell>
-                                <TextField
-                                    select
-                                    value={entry.personId}
-                                    onChange={(e) => handleEntryChange(index, "personId", e.target.value)}
-                                    label={index === 0 ? "谁支付的?" : ""}
-                                    size="small"
-                                    variant="outlined"
-                                    sx={{ minWidth: 120 }}
-                                >
-                                    {people.map((p) => (
-                                        <MenuItem key={p.id} value={p.id}>
-                                            {p.name}
-                                        </MenuItem>
-                                    ))}
-                                </TextField>
-                            </TableCell>
-                            <TableCell>
-                                <TextField
-                                    // ⭐ 绑定 ref
-                                    inputRef={(el) => amountInputRefs.current[index] = el}
-                                    type="number"
-                                    label={index === 0 ? "金额" : ""}
-                                    value={entry.amount}
-                                    size="small"
-                                    variant="outlined"
-                                    sx={{ 
-                                        minWidth: 80,
-                                        "& input::-webkit-outer-spin-button, & input::-webkit-inner-spin-button": {
-                                            "-webkit-appearance": "none",
-                                            margin: 0,
-                                        },
-                                        "& input[type=number]": {
-                                            "-moz-appearance": "textfield",
-                                        },
-                                    }}
-                                    onChange={(e) => handleEntryChange(index, "amount", e.target.value)}
-                                    onKeyDown={(e) => handleAmountKeyDown(e, index)}
-                                    placeholder="Enter换行"
-                                />
-                            </TableCell>
-                            <TableCell>
-                                <TextField
-                                    // ⭐ 2. 增加 placeholder，确保每行都有提示
-                                    placeholder="备注 (可选)"
-                                    value={entry.note}
-                                    size="small"
-                                    variant="outlined"
-                                    onChange={(e) => handleEntryChange(index, "note", e.target.value)}
-                                    sx={{ minWidth: 150 }}
-                                />
-                            </TableCell>
-                            <TableCell>
-                                {index === newEntries.length - 1 ? (
-                                    <Button 
-                                        variant="contained" 
-                                        color="success"
-                                        size="small"
-                                        startIcon={<AddIcon />}
-                                        onClick={handlePreSubmit}
-                                        sx={{ whiteSpace: 'nowrap', bgcolor: '#0f9f6e', '&:hover': { bgcolor: '#0b8058' } }}
-                                    >
-                                        结算
-                                    </Button>
-                                ) : (
-                                    <IconButton 
-                                        size="small" 
-                                        onClick={() => removeEntryRow(index)}
-                                        sx={{ color: theme.palette.text.disabled }}
-                                    >
-                                        <RemoveCircleOutlineIcon fontSize="small" />
-                                    </IconButton>
-                                )}
-                            </TableCell>
-                        </TableRow>
-                    ))}
+                    {/* 新增输入区域：桌面一行四列；手机两行堆叠，避免横向滚动找不到“提交” */}
+                    {newEntries.map((entry, index) => {
+                        const payerField = (
+                            <TextField
+                                select
+                                value={entry.personId}
+                                onChange={(e) => handleEntryChange(index, "personId", e.target.value)}
+                                label={index === 0 || isMobile ? "谁支付的?" : ""}
+                                size="small"
+                                variant="outlined"
+                                fullWidth={isMobile}
+                                sx={{ minWidth: isMobile ? 0 : 120 }}
+                            >
+                                {people.map((p) => (
+                                    <MenuItem key={p.id} value={p.id}>
+                                        {p.name}
+                                    </MenuItem>
+                                ))}
+                            </TextField>
+                        );
+                        const amountField = (
+                            <TextField
+                                // ⭐ 绑定 ref
+                                inputRef={(el) => amountInputRefs.current[index] = el}
+                                type="number"
+                                label={index === 0 || isMobile ? "金额" : ""}
+                                value={entry.amount}
+                                size="small"
+                                variant="outlined"
+                                inputProps={{ inputMode: "decimal" }}
+                                sx={{
+                                    minWidth: 80,
+                                    width: isMobile ? 112 : "auto",
+                                    flexShrink: 0,
+                                    "& input::-webkit-outer-spin-button, & input::-webkit-inner-spin-button": {
+                                        WebkitAppearance: "none",
+                                        margin: 0,
+                                    },
+                                    "& input[type=number]": {
+                                        MozAppearance: "textfield",
+                                    },
+                                }}
+                                onChange={(e) => handleEntryChange(index, "amount", e.target.value)}
+                                onKeyDown={(e) => handleAmountKeyDown(e, index)}
+                                placeholder="Enter换行"
+                            />
+                        );
+                        const noteField = (
+                            <TextField
+                                // ⭐ 2. 增加 placeholder，确保每行都有提示
+                                placeholder="备注 (可选)"
+                                value={entry.note}
+                                size="small"
+                                variant="outlined"
+                                fullWidth={isMobile}
+                                onChange={(e) => handleEntryChange(index, "note", e.target.value)}
+                                sx={{ minWidth: isMobile ? 0 : 150 }}
+                            />
+                        );
+                        const actionButton = index === newEntries.length - 1 ? (
+                            <Button
+                                variant="contained"
+                                color="success"
+                                size="small"
+                                startIcon={<AddIcon />}
+                                onClick={handlePreSubmit}
+                                sx={{ whiteSpace: 'nowrap', flexShrink: 0, bgcolor: '#0f9f6e', '&:hover': { bgcolor: '#0b8058' } }}
+                            >
+                                提交
+                            </Button>
+                        ) : (
+                            <IconButton
+                                size="small"
+                                aria-label="删除这一行"
+                                onClick={() => removeEntryRow(index)}
+                                sx={{ color: theme.palette.text.disabled, flexShrink: 0 }}
+                            >
+                                <RemoveCircleOutlineIcon fontSize="small" />
+                            </IconButton>
+                        );
+                        const rowSx = {
+                            bgcolor: '#f2fbf8',
+                            borderBottom: index === newEntries.length - 1 ? 'none' : `1px dashed ${theme.palette.divider}`
+                        };
+
+                        if (isMobile) {
+                            return (
+                                <TableRow key={entry.id} sx={rowSx}>
+                                    <TableCell colSpan={4} sx={{ px: 1.5, py: 1.25 }}>
+                                        <Stack spacing={1}>
+                                            <Stack direction="row" spacing={1}>
+                                                {payerField}
+                                                {amountField}
+                                            </Stack>
+                                            <Stack direction="row" spacing={1} alignItems="center">
+                                                {noteField}
+                                                {actionButton}
+                                            </Stack>
+                                        </Stack>
+                                    </TableCell>
+                                </TableRow>
+                            );
+                        }
+
+                        return (
+                            <TableRow key={entry.id} sx={rowSx}>
+                                <TableCell>{payerField}</TableCell>
+                                <TableCell>{amountField}</TableCell>
+                                <TableCell>{noteField}</TableCell>
+                                <TableCell>{actionButton}</TableCell>
+                            </TableRow>
+                        );
+                    })}
                 </TableBody>
             </Table>
 

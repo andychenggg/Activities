@@ -26,6 +26,7 @@ import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
 import PersonTable from "../components/PersonTable";
 import ExpenseTable from "../components/ExpenseTable";
 import StatsCard from "../components/StatsCard";
+import ActivitySteps, { SettlePlaceholder } from "../components/accounting/ActivitySteps";
 import { buildTransferPlan } from "../utils/accountingSettlement";
 import { createAccountingShareImage, downloadAccountingShareImage } from "../utils/accountingExport";
 
@@ -34,6 +35,7 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
     const [detail, setDetail] = useState(null);
     const [stats, setStats] = useState(null);
     const [shareDays, setShareDays] = useState(7);
+    const [showShareAdvanced, setShowShareAdvanced] = useState(false);
     const [shareInfo, setShareInfo] = useState(null);
     const [shareLoading, setShareLoading] = useState(false);
     const [shareError, setShareError] = useState("");
@@ -327,7 +329,50 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                 </Box>
             </Box>
 
-            {/* 2. 主内容区域 */}
+            <ActivitySteps persons={detail.persons} expenses={detail.expenses} isMobile={isMobile} />
+
+            <Paper elevation={0} sx={{ p: isMobile ? 2.5 : 3, mb: isMobile ? 2.5 : 3, borderRadius: 3, border: `1px solid ${theme.palette.divider}`, boxShadow: '0 18px 44px rgba(15,23,42,0.06)' }}>
+                <Typography variant={isMobile ? "h5" : "h4"} fontWeight={850} gutterBottom>
+                    人员
+                </Typography>
+                <Typography sx={{ mb: 1.5, fontSize: 13.5, color: "text.secondary" }}>
+                    一起参与、要分摊费用的人。默认每人 1 份，费用平摊。
+                </Typography>
+                <Divider sx={{ mb: isMobile ? 2 : 3 }} />
+                <Box sx={{ overflowX: "auto" }}>
+                    <PersonTable
+                        people={detail.persons}
+                        refresh={load}
+                        activity_id={id}
+                    />
+                </Box>
+            </Paper>
+
+            <Paper elevation={0} sx={{ p: isMobile ? 2.5 : 3, mb: isMobile ? 2.5 : 3, borderRadius: 3, border: `1px solid ${theme.palette.divider}`, boxShadow: '0 18px 44px rgba(15,23,42,0.06)' }}>
+                <Typography variant={isMobile ? "h5" : "h4"} fontWeight={850} gutterBottom>
+                    支出记录
+                </Typography>
+                <Typography sx={{ mb: 1.5, fontSize: 13.5, color: "text.secondary" }}>
+                    谁付了钱就记在谁名下。填完金额按回车可以接着记下一笔。
+                </Typography>
+                <Divider sx={{ mb: isMobile ? 2 : 3 }} />
+                <Box sx={{ overflowX: "auto" }}>
+                    <ExpenseTable
+                        expenses={detail.expenses}
+                        people={detail.persons}
+                        refresh={load}
+                        activity_id={id}
+                        isMobile={isMobile}
+                    />
+                </Box>
+            </Paper>
+
+            {/* 结算 */}
+            {detail.expenses.length > 0 ? (
+                <StatsCard stats={stats} isMobile={isMobile} />
+            ) : (
+                <SettlePlaceholder isMobile={isMobile} />
+            )}
 
             {/* 导出与共享 */}
             <Paper
@@ -348,7 +393,7 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                                 <ImageOutlinedIcon color="primary" /> 导出与共享
                             </Typography>
                             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                                可下载结算图片、直接分享图片，或生成免登录查看链接。
+                                把结算单发到群里，大家照着转账就行。
                             </Typography>
                         </Box>
                         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
@@ -381,10 +426,21 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                                 共享查看链接
                             </Typography>
                             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.35 }}>
-                                允许他人无需登录查看此活动，链接将在有效期后自动失效。
+                                没注册的人也能点开查看明细。默认 {shareDays} 天有效，够大家活动后核对转账。
+                                {!showShareAdvanced && (
+                                    <Box
+                                        component="button"
+                                        type="button"
+                                        onClick={() => setShowShareAdvanced(true)}
+                                        sx={{ ml: 0.75, p: 0, border: 0, bgcolor: "transparent", color: "primary.main", fontWeight: 800, cursor: "pointer", font: "inherit" }}
+                                    >
+                                        修改有效期
+                                    </Box>
+                                )}
                             </Typography>
                         </Box>
                         <Stack direction={isMobile ? "column" : "row"} spacing={1} alignItems={isMobile ? "stretch" : "center"}>
+                            {showShareAdvanced && (
                             <TextField
                                 type="number"
                                 label="有效天数"
@@ -394,6 +450,7 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                                 inputProps={{ min: 1, max: 365 }}
                                 sx={{ width: isMobile ? "100%" : 130 }}
                             />
+                            )}
                             <Button
                                 variant="contained"
                                 startIcon={<ShareIcon />}
@@ -444,39 +501,6 @@ export default function ActivityDetail({ id, goBack, onUpdate }) {
                         {exportMessage}
                     </Typography>
                 )}
-            </Paper>
-
-            {/* 统计信息 */}
-            <StatsCard stats={stats} isMobile={isMobile} />
-
-            <Paper elevation={0} sx={{ p: isMobile ? 2.5 : 3, mb: isMobile ? 2.5 : 3, borderRadius: 3, border: `1px solid ${theme.palette.divider}`, boxShadow: '0 18px 44px rgba(15,23,42,0.06)' }}>
-                <Typography variant={isMobile ? "h5" : "h4"} fontWeight={850} gutterBottom>
-                    人员与权重
-                </Typography>
-                <Divider sx={{ mb: isMobile ? 2 : 3 }} />
-                <Box sx={{ overflowX: "auto" }}>
-                    <PersonTable
-                        people={detail.persons}
-                        refresh={load}
-                        activity_id={id}
-                    />
-                </Box>
-            </Paper>
-
-            <Paper elevation={0} sx={{ p: isMobile ? 2.5 : 3, mb: isMobile ? 2.5 : 3, borderRadius: 3, border: `1px solid ${theme.palette.divider}`, boxShadow: '0 18px 44px rgba(15,23,42,0.06)' }}>
-                <Typography variant={isMobile ? "h5" : "h4"} fontWeight={850} gutterBottom>
-                    支出记录
-                </Typography>
-                <Divider sx={{ mb: isMobile ? 2 : 3 }} />
-                <Box sx={{ overflowX: "auto" }}>
-                    <ExpenseTable
-                        expenses={detail.expenses}
-                        people={detail.persons}
-                        refresh={load}
-                        activity_id={id}
-                        isMobile={isMobile}
-                    />
-                </Box>
             </Paper>
 
         </Container>

@@ -1,3 +1,5 @@
+import { siteInfo } from "../config/siteInfo";
+
 const EXPORT_WIDTH = 1080;
 const EXPORT_SCALE = 2;
 const FONT_FAMILY = "'Noto Sans SC', 'Microsoft YaHei', Arial, sans-serif";
@@ -105,6 +107,8 @@ export function buildAccountingShareSvg({ activity, persons = [], expenses = [],
     parts.push(text("导出时间：", 68, cursorY + 40, 15, "#8491a3", 500));
     parts.push(text(new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }).format(new Date()), 150, cursorY + 40, 15, "#8491a3", 500));
     parts.push(text("本图片由 ScoreHub 活动账本生成，仅供账目核对。", 68, cursorY + 70, 15, "#9aa8b8", 500));
+    parts.push(text(siteInfo.siteUrl, EXPORT_WIDTH - 68, cursorY + 40, 15, "#177dff", 700, 'text-anchor="end"'));
+    parts.push(text(`作者 GitHub @${siteInfo.author.name}`, EXPORT_WIDTH - 68, cursorY + 70, 15, "#9aa8b8", 500, 'text-anchor="end"'));
     parts.push("</svg>");
 
     return { svg: parts.join(""), width: EXPORT_WIDTH, height };

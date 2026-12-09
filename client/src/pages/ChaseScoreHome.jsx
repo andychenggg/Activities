@@ -32,6 +32,7 @@ import nineBallRack from "../../../asset/billiards-rack-nine-ball.png";
 import ChaseScoreFormFields from "../components/ChaseScoreFormFields";
 import { api } from "../api/api";
 import { chaseScorePayload, createDefaultChaseScoreForm } from "../utils/chaseScoreForm";
+import SiteFooter from "../components/SiteFooter";
 
 const numberFormat = new Intl.NumberFormat("zh-CN");
 const dateText = (value) => value ? new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "short", day: "numeric" }).format(new Date(value)) : "刚刚";
@@ -167,6 +168,7 @@ export default function ChaseScoreHome() {
                         </Paper>)}
                     </Box>
                 )}
+                <SiteFooter sx={{ mt: 4 }} />
             </Container>
 
             <Dialog open={createOpen} onClose={() => !creating && setCreateOpen(false)} fullWidth maxWidth="sm" PaperProps={{ sx: { borderRadius: "12px" } }}>

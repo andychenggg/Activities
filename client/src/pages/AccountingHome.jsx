@@ -24,10 +24,28 @@ import CalendarMonthOutlinedIcon from "@mui/icons-material/CalendarMonthOutlined
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
 import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
+import ScienceOutlinedIcon from "@mui/icons-material/ScienceOutlined";
 import SearchIcon from "@mui/icons-material/Search";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/api";
+import AccountingGuide from "../components/accounting/AccountingGuide";
+import SiteFooter from "../components/SiteFooter";
+import { createSampleActivity } from "../utils/accountingSample";
+
+const GUIDE_COLLAPSED_KEY = "scorehub.accounting.guideCollapsed";
+
+// 返回用户上次的选择；没选过时返回 null，由"是否已有活动"决定默认展开与否。
+const readGuidePref = () => {
+    try {
+        const value = window.localStorage.getItem(GUIDE_COLLAPSED_KEY);
+        if (value === "1") return false;
+        if (value === "0") return true;
+        return null;
+    } catch {
+        return null;
+    }
+};
 
 const formatDate = (value) => {
     if (!value) return "暂无记录";
@@ -52,6 +70,31 @@ export default function AccountingHome() {
     const [createError, setCreateError] = useState("");
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [deleteLoading, setDeleteLoading] = useState(false);
+    const [guidePref, setGuidePref] = useState(readGuidePref);
+    const [sampleLoading, setSampleLoading] = useState(false);
+
+    const toggleGuide = () => {
+        const next = !guideOpen;
+        setGuidePref(next);
+        try {
+            window.localStorage.setItem(GUIDE_COLLAPSED_KEY, next ? "0" : "1");
+        } catch {
+            // 存储不可用时只影响"记住折叠状态"
+        }
+    };
+
+    const createSample = async () => {
+        if (sampleLoading) return;
+        setSampleLoading(true);
+        setError("");
+        try {
+            const activityId = await createSampleActivity();
+            navigate(`/accounting/activities/${activityId}`);
+        } catch {
+            setError("示例账本生成失败，请稍后重试。");
+            setSampleLoading(false);
+        }
+    };
 
     const loadActivities = async () => {
         setError("");
@@ -88,6 +131,8 @@ export default function AccountingHome() {
         if (!normalized) return activities;
         return activities.filter((activity) => activity.name.toLowerCase().includes(normalized));
     }, [activities, query]);
+
+    const guideOpen = guidePref ?? (!loading && activities.length === 0);
 
     const totalPeople = activities.reduce((total, activity) => total + Number(activity.num_people || 0), 0);
 
@@ -156,7 +201,7 @@ export default function AccountingHome() {
                             活动算账
                         </Typography>
                         <Typography sx={{ mt: 1, color: "#66758a", maxWidth: 620 }}>
-                            管理多人活动账本，记录支出并生成最终平账方案。
+                            多人一起花钱，记下谁付了多少，自动算出谁该转给谁、转多少。
                         </Typography>
                     </Box>
                     <Button
@@ -212,6 +257,13 @@ export default function AccountingHome() {
                         }}
                     />
                 </Paper>
+
+                <AccountingGuide
+                    open={guideOpen}
+                    onToggle={toggleGuide}
+                    onCreateSample={createSample}
+                    sampleLoading={sampleLoading}
+                />
 
                 {error && <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>}
 
@@ -340,23 +392,29 @@ export default function AccountingHome() {
                                 {query ? "没有匹配的活动" : "还没有活动账本"}
                             </Typography>
                             <Typography sx={{ mt: 0.75, color: "#8491a3" }}>
-                                {query ? "尝试使用其他关键词。" : "创建第一个活动，开始记录多人支出。"}
+                                {query ? "尝试使用其他关键词。" : "第一次用？先生成示例账本看看效果，或直接创建自己的活动。"}
                             </Typography>
                             {!query && (
-                                <Button variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog} sx={{ mt: 2.5 }}>
-                                    创建活动
-                                </Button>
+                                <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} justifyContent="center" sx={{ mt: 2.5 }}>
+                                    <Button variant="outlined" startIcon={<ScienceOutlinedIcon />} onClick={createSample} disabled={sampleLoading}>
+                                        {sampleLoading ? "正在生成示例" : "生成示例账本"}
+                                    </Button>
+                                    <Button variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog}>
+                                        创建活动
+                                    </Button>
+                                </Stack>
                             )}
                         </Box>
                     </Paper>
                 )}
+                <SiteFooter sx={{ mt: 4 }} />
             </Container>
 
             <Dialog open={createOpen} onClose={() => !createLoading && setCreateOpen(false)} fullWidth maxWidth="xs">
                 <DialogTitle sx={{ fontWeight: 900 }}>创建新活动</DialogTitle>
                 <DialogContent>
                     <DialogContentText sx={{ mb: 2 }}>
-                        输入活动名称。创建后将直接进入该活动的账本页面。
+                        起个好认的名字，比如“五一自驾游”“周五聚餐”。创建后直接进入账本，下一步添加参与的人。
                     </DialogContentText>
                     {createError && <Alert severity="error" sx={{ mb: 2 }}>{createError}</Alert>}
                     <TextField

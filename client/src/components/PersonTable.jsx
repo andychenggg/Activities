@@ -22,7 +22,10 @@ import {
     AccordionDetails,
     Divider,
     Chip,
-    Paper
+    Paper,
+    FormControlLabel,
+    Switch,
+    Tooltip
 } from "@mui/material";
 // 图标
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -62,6 +65,12 @@ export default function PersonTable({ people, refresh, activity_id }) {
     // ⭐ 新增：删除配置模板的确认弹窗状态
     const [deleteConfigId, setDeleteConfigId] = useState(null);
 
+    // --- 默认 / 高级：按份数分摊 ---
+    // 默认人人 1 份（AA）；有人份数不是 1 时自动展开，且不能关闭，避免隐藏真实数据。
+    const [weightMode, setWeightMode] = useState(false);
+    const hasCustomWeights = people.some(p => Number(p.weight) !== 1);
+    const showWeights = weightMode || hasCustomWeights;
+
     // --- Effect: 同步数据 ---
     /* eslint-disable react-hooks/set-state-in-effect -- 服务端刷新后需要丢弃旧的本地编辑草稿。 */
     useEffect(() => {
@@ -73,7 +82,7 @@ export default function PersonTable({ people, refresh, activity_id }) {
     // --- 原有逻辑 ---
     const add = async () => {
         if (!name.trim()) return;
-        await api.addPerson(activity_id, name, Number(weight));
+        await api.addPerson(activity_id, name.trim(), showWeights ? Number(weight) : 1);
         setName("");
         setWeight(1);
         refresh();
@@ -259,19 +268,36 @@ export default function PersonTable({ people, refresh, activity_id }) {
         <>
             {/* 顶部操作栏 */}
             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, gap: 2, flexWrap: 'wrap' }}>
-                <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 700 }}>
-                    {hasUnsavedChanges ? "⚠️ 有未保存的修改" : "当前数据已同步"}
-                </Typography>
-                
-                <Box>
-                    <Button
-                        variant="outlined"
-                        startIcon={<SettingsSuggestIcon />}
-                        onClick={handleOpenConfigManager}
-                        sx={{ mr: 2, borderColor: '#c9d8ea', color: '#40516a' }}
-                    >
-                        导入/管理配置
-                    </Button>
+                <Tooltip
+                    title={hasCustomWeights ? "有人的份数不是 1，需先都改回 1 才能关闭" : "打开后可以让某些人多摊或少摊"}
+                >
+                    <FormControlLabel
+                        control={(
+                            <Switch
+                                checked={showWeights}
+                                disabled={hasCustomWeights}
+                                onChange={(e) => setWeightMode(e.target.checked)}
+                            />
+                        )}
+                        label={<Typography sx={{ fontWeight: 800, fontSize: 14 }}>按份数分摊（高级）</Typography>}
+                        sx={{ mr: 0 }}
+                    />
+                </Tooltip>
+
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+                    {hasUnsavedChanges && (
+                        <Typography variant="body2" sx={{ fontWeight: 800, color: 'warning.main' }}>有未保存的修改</Typography>
+                    )}
+                    <Tooltip title="常一起玩的人存成模板，下次一键导入">
+                        <Button
+                            variant="outlined"
+                            startIcon={<SettingsSuggestIcon />}
+                            onClick={handleOpenConfigManager}
+                            sx={{ borderColor: '#c9d8ea', color: '#40516a' }}
+                        >
+                            人员模板
+                        </Button>
+                    </Tooltip>
 
                     <Button
                         variant="contained"
@@ -288,12 +314,18 @@ export default function PersonTable({ people, refresh, activity_id }) {
                 </Box>
             </Box>
 
+            {weightMode && !hasCustomWeights && (
+                <Alert severity="info" sx={{ mb: 2, borderRadius: 2 }}>
+                    在「份数」列填写：1＝正常一份；只来一天填 0.5，少摊一半；多住一晚可填 1.5。填完点「保存修改」。
+                </Alert>
+            )}
+
             {/* 原有表格 */}
-            <Table sx={{ minWidth: 400, borderCollapse: 'separate', borderSpacing: 0 }}>
+            <Table sx={{ minWidth: showWeights ? 400 : 280, borderCollapse: 'separate', borderSpacing: 0 }}>
                 <TableHead sx={{ bgcolor: '#f4f8fc' }}>
                     <TableRow>
                         <TableCell sx={{ fontWeight: 850, color: '#40516a', borderTopLeftRadius: 12 }}>名字</TableCell>
-                        <TableCell sx={{ fontWeight: 850, color: '#40516a', width: '150px' }}>权重 (份数)</TableCell>
+                        {showWeights && <TableCell sx={{ fontWeight: 850, color: '#40516a', width: '150px' }}>份数</TableCell>}
                         <TableCell sx={{ fontWeight: 850, color: '#40516a', minWidth: '110px', borderTopRightRadius: 12 }}>操作</TableCell>
                     </TableRow>
                 </TableHead>
@@ -322,7 +354,7 @@ export default function PersonTable({ people, refresh, activity_id }) {
                                     }}
                                 />
                             </TableCell>
-                            <TableCell>
+                            {showWeights && <TableCell>
                                 <TextField
                                     type="number"
                                     value={p.weight}
@@ -331,7 +363,7 @@ export default function PersonTable({ people, refresh, activity_id }) {
                                     sx={{ width: '80px' }}
                                     onChange={(e) => handleLocalChange(p.id, "weight", e.target.value)}
                                 />
-                            </TableCell>
+                            </TableCell>}
                             <TableCell>
                                 <IconButton 
                                     size="small"
@@ -353,11 +385,14 @@ export default function PersonTable({ people, refresh, activity_id }) {
                                 fullWidth
                                 variant="outlined"
                                 onChange={(e) => setName(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === "Enter" && !e.nativeEvent.isComposing) add();
+                                }}
                             />
                         </TableCell>
-                        <TableCell>
+                        {showWeights && <TableCell>
                             <TextField
-                                label="权重"
+                                label="份数"
                                 type="number"
                                 value={weight}
                                 size="small"
@@ -373,7 +408,7 @@ export default function PersonTable({ people, refresh, activity_id }) {
                                     setWeight(val);
                                 }}
                             />
-                        </TableCell>
+                        </TableCell>}
                         <TableCell>
                             <Button 
                                 variant="contained" 
@@ -432,7 +467,7 @@ export default function PersonTable({ people, refresh, activity_id }) {
                 <DialogTitle sx={{ bgcolor: theme.palette.grey[50], borderBottom: `1px solid ${theme.palette.divider}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                         <SettingsSuggestIcon color="primary" />
-                        常用人员配置模板
+                        人员模板
                     </Box>
                     <Button onClick={() => setConfigOpen(false)} color="inherit">关闭</Button>
                 </DialogTitle>

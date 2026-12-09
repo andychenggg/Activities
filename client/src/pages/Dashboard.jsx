@@ -22,6 +22,7 @@ import PoolOutlinedIcon from "@mui/icons-material/PoolOutlined";
 import ShowChartOutlinedIcon from "@mui/icons-material/ShowChartOutlined";
 import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOutlined";
 import { useNavigate } from "react-router-dom";
+import SiteFooter from "../components/SiteFooter";
 
 const FEATURES = [
     {
@@ -236,6 +237,7 @@ export default function Dashboard({ userInfo, comingSoonFeature }) {
                         );
                     })}
                 </Box>
+                <SiteFooter sx={{ mt: 4 }} />
             </Container>
 
             <Dialog

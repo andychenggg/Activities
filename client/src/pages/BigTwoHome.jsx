@@ -32,6 +32,7 @@ import TaskAltOutlinedIcon from "@mui/icons-material/TaskAltOutlined";
 import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/api";
+import SiteFooter from "../components/SiteFooter";
 
 const DEFAULT_RULES = {
     twoRule: "double",
@@ -210,6 +211,7 @@ export default function BigTwoHome() {
                         ))}
                     </Box>
                 )}
+                <SiteFooter sx={{ mt: 4 }} />
             </Container>
 
             <Dialog open={createOpen} onClose={() => !creating && setCreateOpen(false)} fullWidth fullScreen={mobileDialog} maxWidth="sm" PaperProps={{ sx: { borderRadius: { xs: 0, sm: "8px" }, overflow: "hidden" } }}>

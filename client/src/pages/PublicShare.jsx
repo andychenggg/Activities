@@ -20,6 +20,7 @@ import { useTheme } from "@mui/material/styles";
 import LockOpenIcon from "@mui/icons-material/LockOpen";
 import AccessTimeIcon from "@mui/icons-material/AccessTime";
 import StatsCard from "../components/StatsCard";
+import PublicShareCredit from "../components/accounting/PublicShareCredit";
 
 function buildStats(persons, expenses) {
     const personTotals = {};
@@ -155,14 +156,14 @@ export default function PublicShare({ token }) {
                     }}
                 >
                     <Typography variant="h6" fontWeight={700} sx={{ mb: 1 }}>
-                        👥 人员与权重
+                        👥 人员与份数
                     </Typography>
                     <Divider sx={{ mb: 2, borderColor: "rgba(255,255,255,0.1)" }} />
                     <Table size={isMobile ? "small" : "medium"}>
                         <TableHead>
                             <TableRow>
                                 <TableCell sx={{ color: "#e5e7eb", fontWeight: 700 }}>姓名</TableCell>
-                                <TableCell sx={{ color: "#e5e7eb", fontWeight: 700 }}>权重</TableCell>
+                                <TableCell sx={{ color: "#e5e7eb", fontWeight: 700 }}>份数</TableCell>
                             </TableRow>
                         </TableHead>
                         <TableBody>
@@ -210,6 +211,8 @@ export default function PublicShare({ token }) {
                         </TableBody>
                     </Table>
                 </Paper>
+
+                <PublicShareCredit />
             </Container>
         </Box>
     );

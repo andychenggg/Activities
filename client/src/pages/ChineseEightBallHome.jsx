@@ -29,6 +29,7 @@ import eightBallRack from "../../../asset/billiards-rack-eight-ball.png";
 import ChineseEightBallFormFields from "../components/ChineseEightBallFormFields";
 import { api } from "../api/api";
 import { createDefaultChineseEightBallForm, validateChineseEightBallForm } from "../utils/chineseEightBallForm";
+import SiteFooter from "../components/SiteFooter";
 
 const dateText = (value) => value ? new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "short", day: "numeric" }).format(new Date(value)) : "刚刚";
 const raceLabel = (target) => `抢 ${target} 分（${Number(target) * 2 - 1}）`;
@@ -189,6 +190,7 @@ export default function ChineseEightBallHome() {
                         ))}
                     </Box>
                 )}
+                <SiteFooter sx={{ mt: 4 }} />
             </Container>
 
             <Dialog open={createOpen} onClose={() => !creating && setCreateOpen(false)} fullWidth maxWidth="sm" PaperProps={{ sx: { borderRadius: "12px" } }}>

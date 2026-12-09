@@ -120,6 +120,22 @@ export default function StatsCard({ stats, isMobile }) {
                                         : theme.palette.text.secondary;
 
                                 return (
+                                    isMobile ? (
+                                    <TableRow key={p.person_id} sx={{ '&:last-child td': { border: 0 } }}>
+                                        <TableCell sx={{ px: 1 }}>
+                                            <Typography sx={{ fontWeight: 800, fontSize: 14.5, whiteSpace: 'nowrap' }}>{p.name}</Typography>
+                                            <Typography sx={{ fontSize: 12.5, color: theme.palette.text.secondary, whiteSpace: 'nowrap' }}>
+                                                总付 {formatAmount(p.total_spent)}
+                                            </Typography>
+                                        </TableCell>
+                                        <TableCell align="right" sx={{ px: 1, fontWeight: 'bold', whiteSpace: 'nowrap' }}>
+                                            总结算
+                                            <span style={{ color: balanceColor, marginLeft: '8px' }}>
+                                                {formatAmount(balance)}
+                                            </span>
+                                        </TableCell>
+                                    </TableRow>
+                                    ) : (
                                     <TableRow key={p.person_id} sx={{ '&:last-child td': { border: 0 } }}>
                                         <TableCell sx={{ fontWeight: 800, width: '30%' }}>{p.name}</TableCell>
                                         <TableCell sx={{ color: theme.palette.text.secondary }}>
@@ -132,6 +148,7 @@ export default function StatsCard({ stats, isMobile }) {
                                             </span>
                                         </TableCell>
                                     </TableRow>
+                                    )
                                 );
                             })}
                         </TableBody>

@@ -43,6 +43,7 @@ import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOu
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/api";
 import { isActiveMember, membershipDescription, membershipTitle } from "../utils/membership";
+import SiteFooter from "../components/SiteFooter";
 
 const SETTINGS_TABS = [
     { value: "profile", label: "个人资料", icon: <PersonOutlineIcon /> },
@@ -518,6 +519,7 @@ export default function Settings({ section, onProfileUpdated, onMembershipLoaded
                 {section === "profile" && <ProfileSettings onProfileUpdated={onProfileUpdated} onMembershipLoaded={onMembershipLoaded} />}
                 {section === "friends" && <FriendsSettings onNotificationsChanged={onNotificationsChanged} />}
                 {section === "security" && <SecuritySettings onPasswordChanged={onPasswordChanged} />}
+                <SiteFooter sx={{ mt: 4 }} />
             </Container>
         </Box>
     );

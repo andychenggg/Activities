@@ -19,6 +19,7 @@ import VisibilityOff from '@mui/icons-material/VisibilityOff';
 
 import axios from "axios";
 import { api } from "../api/api";
+import SiteFooter from "../components/SiteFooter";
 
 axios.defaults.withCredentials = true;
 
@@ -202,10 +203,11 @@ export default function Login({ onLogin }) {
                     </Box>
                 </Paper>
                 
-                {/* 底部版权/提示信息 (可选，增加完整度) */}
+                {/* 底部版权与作者署名 */}
                 <Typography variant="body2" color="text.secondary" align="center" sx={{ mt: 4, color: '#75849a' }}>
                     {'Copyright © ScoreHub ' + new Date().getFullYear() + '.'}
                 </Typography>
+                <SiteFooter compact sx={{ pt: 1 }} />
             </Container>
         </Box>
     );

@@ -13,7 +13,11 @@
   - `src/pages/*`: Dashboard、AccountingHome、AccountingActivityPage 及各业务页面
   - `src/api/api.js`: Axios API 封装
   - `src/config/siteInfo.js`: 作者名、GitHub、联系邮箱、商务合作文案的唯一配置处
-  - `scripts/capture-dou-dizhu-guide.cjs`: 生成斗地主指南截图到 `public/guide/dou-dizhu/`（需先 `npm run dev`；用 `NODE_PATH` 指向含 `playwright-core` 的 node_modules；拦截 API、不写库；示例牌局积分直接调用 `server/dou-dizhu.js` 的 `buildSummary`）。改动斗地主页面 UI 后重新运行
+  - `src/components/SiteFooter.jsx`: 浏览类页面底部署名（不要放在记分、牌局、全屏页面）
+  - `src/components/accounting/`: 活动算账图文指南（`AccountingGuide`，插图为 `public/guide/accounting/` 真实截图；`GuideVisuals` 仅剩锄大D引用的 `MiniAvatar`）、详情页三步进度（`ActivitySteps`）、公开分享页署名（`PublicShareCredit`）
+  - `scripts/capture-dou-dizhu-guide.cjs`: 生成斗地主指南截图到 `public/guide/dou-dizhu/`（用法同下；示例牌局积分直接调用 `server/dou-dizhu.js` 的 `buildSummary`）。改动斗地主页面 UI 后重新运行
+  - `scripts/capture-accounting-guide.cjs`: 生成活动算账指南截图到 `public/guide/accounting/`（需先 `npm run dev`；用 `NODE_PATH` 指向含 `playwright-core` 的 node_modules；拦截 API、不写库）。改动算账页面 UI 后重新运行
+  - `src/utils/accountingSampleData.js`、`accountingSample.js`: 示例账本数据（指南插图与“生成示例账本”共用）及前端创建逻辑（复用已有接口，无新增后端接口）
   - `frontend-bd.sh`: 兼容入口，转发到统一生产发布脚本
 - `release-sh/`: 生产预检、版本化发布、原子前端切换和应用回滚
 - `docs/`: 文档（本文件、用户文档）

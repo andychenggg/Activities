@@ -17,6 +17,7 @@ import {
     Typography,
     createTheme,
 } from "@mui/material";
+import GitHubIcon from "@mui/icons-material/GitHub";
 import HomeOutlinedIcon from "@mui/icons-material/HomeOutlined";
 import LogoutIcon from "@mui/icons-material/Logout";
 import NotificationsNoneIcon from "@mui/icons-material/NotificationsNone";
@@ -55,6 +56,7 @@ import TexasHoldemGame from "./pages/TexasHoldemGame";
 import TexasHoldemHome from "./pages/TexasHoldemHome";
 import TexasHoldemPublic from "./pages/TexasHoldemPublic";
 import { api } from "./api/api";
+import { siteInfo } from "./config/siteInfo";
 import { isActiveMember, membershipDescription, membershipTitle } from "./utils/membership";
 
 const theme = createTheme({
@@ -191,6 +193,19 @@ function AuthenticatedLayout({ userInfo, unreadCount, onLogout }) {
                             </Typography>
                         </Box>
                     </Box>
+
+                    <Tooltip title="关注作者（GitHub）">
+                        <IconButton
+                            component="a"
+                            href={siteInfo.author.githubUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label="在 GitHub 关注作者"
+                            sx={{ color: "#33445a" }}
+                        >
+                            <GitHubIcon />
+                        </IconButton>
+                    </Tooltip>
 
                     {userInfo?.role !== "admin" && (
                         <Tooltip title="通知中心">
