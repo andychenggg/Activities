@@ -5,6 +5,7 @@ import {
     Button,
     Chip,
     CircularProgress,
+    Collapse,
     Container,
     Dialog,
     DialogActions,
@@ -22,6 +23,8 @@ import {
     useTheme,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
+import ExpandLessIcon from "@mui/icons-material/ExpandLess";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import CasinoOutlinedIcon from "@mui/icons-material/CasinoOutlined";
 import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
 import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
@@ -33,12 +36,30 @@ import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/api";
 import SiteFooter from "../components/SiteFooter";
+import BigTwoGuide from "../components/bigTwo/BigTwoGuide";
+import { PenaltyExampleVisual } from "../components/bigTwo/BigTwoVisuals";
+import { BIG_TWO_DEFAULT_RULES, describeBigTwoRules } from "../utils/bigTwoScoring";
 
-const DEFAULT_RULES = {
-    twoRule: "double",
-    twoCardBonus: 1,
-    thresholds: { 8: 2, 10: 3, 13: 4 },
+const DEFAULT_RULES = BIG_TWO_DEFAULT_RULES;
+const GUIDE_COLLAPSED_KEY = "scorehub.bigTwo.guideCollapsed";
+const TWO_RULE_HINTS = {
+    double: "剩 1 张 2 ×2，剩 2 张 ×4，压着大牌不出会罚得很重。",
+    add_multiplier: "剩 1 张 2 ×2，剩 2 张 ×3，比翻倍温和。",
+    add_cards: "不乘倍率，每张 2 当作多剩几张牌来算。",
 };
+
+const readGuidePref = () => {
+    try {
+        const value = window.localStorage.getItem(GUIDE_COLLAPSED_KEY);
+        return value === null ? null : value === "0";
+    } catch {
+        return null;
+    }
+};
+
+const sameRules = (scoreMode, rules) => scoreMode === "rules"
+    && rules.twoRule === DEFAULT_RULES.twoRule
+    && [8, 10, 13].every(threshold => Number(rules.thresholds[threshold]) === DEFAULT_RULES.thresholds[threshold]);
 
 const dateText = (value) => new Intl.DateTimeFormat("zh-CN", {
     year: "numeric", month: "short", day: "numeric",
@@ -55,6 +76,8 @@ export default function BigTwoHome() {
     const [query, setQuery] = useState("");
     const [createOpen, setCreateOpen] = useState(false);
     const [creating, setCreating] = useState(false);
+    const [advancedOpen, setAdvancedOpen] = useState(false);
+    const [guidePref, setGuidePref] = useState(readGuidePref);
     const [form, setForm] = useState({
         name: "锄大D牌局",
         playerCount: 4,
@@ -94,6 +117,7 @@ export default function BigTwoHome() {
             rules: { ...DEFAULT_RULES, thresholds: { ...DEFAULT_RULES.thresholds } },
         });
         setCreateError("");
+        setAdvancedOpen(false);
         setCreateOpen(true);
     };
 
@@ -131,6 +155,23 @@ export default function BigTwoHome() {
         rounds: games.reduce((total, game) => total + Number(game.round_count || 0), 0),
     }), [games]);
 
+    const guideOpen = guidePref ?? (!loading && !listError && games.length === 0 && !query);
+    const toggleGuide = () => {
+        const next = !guideOpen;
+        setGuidePref(next);
+        try {
+            window.localStorage.setItem(GUIDE_COLLAPSED_KEY, next ? "0" : "1");
+        } catch {
+            // 隐私模式下忽略
+        }
+    };
+    const rulesAreDefault = sameRules(form.scoreMode, form.rules);
+    const resetRules = () => setForm(current => ({
+        ...current,
+        scoreMode: "rules",
+        rules: { ...DEFAULT_RULES, thresholds: { ...DEFAULT_RULES.thresholds } },
+    }));
+
     return (
         <Box sx={{ flex: 1, overflowY: "auto", bgcolor: "#f6f8fb", py: { xs: 3, md: 5 } }}>
             <Container maxWidth="lg">
@@ -138,13 +179,14 @@ export default function BigTwoHome() {
                     <Box>
                         <Typography sx={{ color: "#e04f36", fontSize: 13, fontWeight: 800, mb: 0.75 }}>BIG TWO</Typography>
                         <Typography component="h1" variant="h4" sx={{ fontWeight: 900, color: "#102033" }}>锄大D记分</Typography>
-                        <Typography sx={{ mt: 1, color: "#66758a" }}>逐把记录剩余手牌，自动累计个人罚分和牌局战绩。</Typography>
+                        <Typography sx={{ mt: 1, color: "#66758a" }}>线下用纸牌打锄大D，每把记一下剩几张，罚分、排名和战绩自动算好。</Typography>
                     </Box>
                     <Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={openCreate} sx={{ py: 1.15 }}>
                         创建新局
                     </Button>
                 </Stack>
 
+                <BigTwoGuide open={guideOpen} onToggle={toggleGuide} />
                 <Paper elevation={0} sx={{ border: "1px solid #dfe7f0", borderTop: "3px solid #e04f36", borderRadius: "8px", mb: 2.5, overflow: "hidden" }}>
                     <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", bgcolor: "#fff" }}>
                         {[
@@ -181,7 +223,8 @@ export default function BigTwoHome() {
                     <Paper elevation={0} sx={{ border: "1px dashed #c8d4e2", borderRadius: "8px", px: 3, py: 8, textAlign: "center" }}>
                         <CasinoOutlinedIcon sx={{ fontSize: 40, color: "#e04f36" }} />
                         <Typography sx={{ mt: 1.5, fontWeight: 900 }}>还没有牌局记录</Typography>
-                        <Typography sx={{ mt: 0.75, color: "text.secondary" }}>创建一局，开始记录每把牌的剩余张数。</Typography>
+                        <Typography sx={{ mt: 0.75, color: "text.secondary" }}>点「创建新局」，填上牌友名字就能开始；规则用默认即可。</Typography>
+                        <Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={openCreate} sx={{ mt: 2 }}>创建新局</Button>
                     </Paper>
                 ) : (
                     <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>
@@ -238,19 +281,38 @@ export default function BigTwoHome() {
                             </Box>
                         </Box>
                         <Box>
-                            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.25 }}><TuneOutlinedIcon sx={{ color: "#0d9488" }} /><Typography sx={{ fontWeight: 900 }}>记分规则</Typography></Stack>
-                            <ToggleButtonGroup exclusive fullWidth size="small" value={form.scoreMode} onChange={(_, value) => value && setForm(current => ({ ...current, scoreMode: value }))} sx={{ mb: form.scoreMode === "rules" ? 1.5 : 0 }}>
-                                <ToggleButton value="manual"><EditNoteOutlinedIcon fontSize="small" sx={{ mr: 0.75 }} />手动张数</ToggleButton>
-                                <ToggleButton value="rules"><TuneOutlinedIcon fontSize="small" sx={{ mr: 0.75 }} />使用规则</ToggleButton>
-                            </ToggleButtonGroup>
-                            {form.scoreMode === "rules" && <Box sx={{ display: "grid", gap: 1.25 }}>
-                                <TextField select size="small" label="被抓 2 规则" value={form.rules.twoRule} onChange={(event) => updateRule("twoRule", event.target.value)}><MenuItem value="double">每张 2 翻倍</MenuItem><MenuItem value="add_multiplier">每张 2 加一倍</MenuItem><MenuItem value="add_cards">每张 2 加指定张数</MenuItem></TextField>
-                                {form.rules.twoRule === "add_cards" && <TextField size="small" label="每张 2 追加张数" type="number" value={form.rules.twoCardBonus} onChange={(event) => updateRule("twoCardBonus", event.target.value)} inputProps={{ min: 1, max: 999 }} />}
-                                <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 1 }}>
-                                    {[8, 10, 13].map(threshold => <TextField key={threshold} size="small" label={`${threshold} 张`} type="number" value={form.rules.thresholds[threshold]} onChange={(event) => setForm(current => ({ ...current, rules: { ...current.rules, thresholds: { ...current.rules.thresholds, [threshold]: event.target.value } } }))} inputProps={{ min: 1, max: 99 }} helperText="倍" />)}
+                            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.25 }}><TuneOutlinedIcon sx={{ color: "#0d9488" }} /><Typography sx={{ fontWeight: 900 }}>记分规则</Typography><Chip size="small" label={rulesAreDefault ? "默认" : "已自定义"} color={rulesAreDefault ? "default" : "warning"} sx={{ height: 22 }} /></Stack>
+                            <Box sx={{ px: 1.5, py: 1.25, borderRadius: "8px", border: "1px solid #f1d6ce", bgcolor: "#fff" }}>
+                                <Typography sx={{ fontSize: 13.5, fontWeight: 800, color: "#33445a" }}>{describeBigTwoRules(form.scoreMode, form.rules)}</Typography>
+                                {rulesAreDefault && <Typography sx={{ mt: 0.5, fontSize: 12, color: "#8491a3" }}>这是最常见的朋友局打法：剩牌越多、手里压着 2 越多，罚得越重。不确定就用默认。</Typography>}
+                                <Box sx={{ mt: 1 }}><PenaltyExampleVisual cards={9} twos={form.scoreMode === "rules" ? 1 : 0} scoreMode={form.scoreMode} rules={form.rules} /></Box>
+                            </Box>
+                            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: 1 }}>
+                                <Button size="small" color="secondary" onClick={() => setAdvancedOpen(value => !value)} endIcon={advancedOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}>高级设置：改成你们的打法</Button>
+                                {!rulesAreDefault && <Button size="small" onClick={resetRules}>恢复默认</Button>}
+                            </Stack>
+                            <Collapse in={advancedOpen}>
+                                <Box sx={{ display: "grid", gap: 1.25, pt: 1.25 }}>
+                                    <ToggleButtonGroup exclusive fullWidth size="small" value={form.scoreMode} onChange={(_, value) => value && setForm(current => ({ ...current, scoreMode: value }))}>
+                                        <ToggleButton value="rules"><TuneOutlinedIcon fontSize="small" sx={{ mr: 0.75 }} />使用规则</ToggleButton>
+                                        <ToggleButton value="manual"><EditNoteOutlinedIcon fontSize="small" sx={{ mr: 0.75 }} />手动张数</ToggleButton>
+                                    </ToggleButtonGroup>
+                                    <Typography sx={{ fontSize: 12, color: "#8491a3", mt: -0.5 }}>{form.scoreMode === "rules" ? "按剩牌档位和手里的 2 加倍，打得更刺激。" : "剩几张记几分、没有任何倍率，适合刚学或只想简单数张数。"}</Typography>
+                                    {form.scoreMode === "rules" && <>
+                                        <TextField select size="small" label="手里剩 2 怎么罚" value={form.rules.twoRule} onChange={(event) => updateRule("twoRule", event.target.value)} helperText={TWO_RULE_HINTS[form.rules.twoRule]}>
+                                            <MenuItem value="double">每张 2 翻一倍（默认）</MenuItem>
+                                            <MenuItem value="add_multiplier">每张 2 多加一倍</MenuItem>
+                                            <MenuItem value="add_cards">每张 2 当作多剩几张</MenuItem>
+                                        </TextField>
+                                        {form.rules.twoRule === "add_cards" && <TextField size="small" label="每张 2 算多剩几张" type="number" value={form.rules.twoCardBonus} onChange={(event) => updateRule("twoCardBonus", event.target.value)} inputProps={{ min: 1, max: 999 }} />}
+                                        <Typography sx={{ fontSize: 12.5, fontWeight: 800, color: "#33445a" }}>剩牌多时的倍率</Typography>
+                                        <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 1 }}>
+                                            {[8, 10, 13].map(threshold => <TextField key={threshold} size="small" label={threshold === 13 ? "13 张（没出牌）" : `${threshold} 张以上`} type="number" value={form.rules.thresholds[threshold]} onChange={(event) => setForm(current => ({ ...current, rules: { ...current.rules, thresholds: { ...current.rules.thresholds, [threshold]: event.target.value } } }))} inputProps={{ min: 1, max: 99 }} helperText="倍" />)}
+                                        </Box>
+                                        <Box sx={{ px: 1.5, py: 1.15, borderLeft: "3px solid #e04f36", bgcolor: "#fff", color: "#66758a", fontSize: 12 }}>剩牌档位只取最高的一档（剩 11 张按 10 张档算）；不想要某档倍率就填 1。</Box>
+                                    </>}
                                 </Box>
-                                <Box sx={{ px: 1.5, py: 1.15, borderLeft: "3px solid #e04f36", bgcolor: "#fff", color: "#66758a", fontSize: 12 }}>命中多个剩牌档位时只取最高档；每张被抓的 2 都会累计生效。</Box>
-                            </Box>}
+                            </Collapse>
                         </Box>
                     </Stack>
                 </DialogContent>

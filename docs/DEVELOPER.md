@@ -110,6 +110,7 @@
 - `POST /big-two/games/:gameId/settle`、`POST /big-two/games/:gameId/reopen` — 结算与重新开启。
 - `POST /big-two/games/:gameId/players/:playerId/share` — 生成玩家 30 天公开战绩链接并使旧链接失效。
 - `GET /public/big-two/summary/:token` — 无需登录读取单个玩家的公开战绩。
+- 前端引导：`client/src/components/bigTwo/`（`BigTwoGuide` 指南、`BigTwoVisuals` 示意图、`BigTwoRulesDialog` 本局规则说明）；`client/src/utils/bigTwoScoring.js` 复刻 `server/big-two.js` 的罚分公式，仅用于预览和示意图，改服务端公式时必须同步。指南折叠状态存于 localStorage `scorehub.bigTwo.guideCollapsed`。
 
 ### 斗地主记分
 - `GET/POST /dou-dizhu/games` — 当前用户牌局列表与创建；`extraMultiplierEnabled` 默认 `false`，仅 `zero_sum` 允许开启。

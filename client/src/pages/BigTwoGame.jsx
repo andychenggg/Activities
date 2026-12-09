@@ -18,6 +18,7 @@ import {
     Typography,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
+import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
@@ -30,6 +31,8 @@ import WarningAmberOutlinedIcon from "@mui/icons-material/WarningAmberOutlined";
 import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOutlined";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/api";
+import BigTwoRulesDialog from "../components/bigTwo/BigTwoRulesDialog";
+import { computeBigTwoPenalty } from "../utils/bigTwoScoring";
 
 const numberText = (value) => new Intl.NumberFormat("zh-CN").format(Number(value || 0));
 const RANK_STYLES = [
@@ -67,6 +70,7 @@ export default function BigTwoGame() {
     const [settleOpen, setSettleOpen] = useState(false);
     const [settling, setSettling] = useState(false);
     const [shareMessage, setShareMessage] = useState(null);
+    const [rulesOpen, setRulesOpen] = useState(false);
 
     const loadGame = useCallback(async () => {
         setError("");
@@ -194,10 +198,10 @@ export default function BigTwoGame() {
                         <Tooltip title="返回牌局列表"><IconButton onClick={() => navigate("/games/big-two")}><ArrowBackIcon /></IconButton></Tooltip>
                         <Box sx={{ minWidth: 0 }}>
                             <Stack direction="row" spacing={1} alignItems="center"><Typography component="h1" variant="h5" sx={{ fontWeight: 900 }} noWrap>{detail.game.name}</Typography><Chip size="small" label={isSettled ? "已结算" : "进行中"} color={isSettled ? "success" : "secondary"} /></Stack>
-                            <Typography sx={{ mt: 0.45, color: "#66758a", fontSize: 13 }}>{detail.players.map(player => player.name).join(" / ")} · {detail.game.score_mode === "rules" ? "规则记分" : "手动张数"}</Typography>
+                            <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mt: 0.45, minWidth: 0 }}><Typography noWrap sx={{ color: "#66758a", fontSize: 13, minWidth: 0 }}>{detail.players.map(player => player.name).join(" / ")} · {detail.game.score_mode === "rules" ? "规则记分" : "手动张数"}</Typography><Button size="small" color="secondary" startIcon={<HelpOutlineIcon />} onClick={() => setRulesOpen(true)} sx={{ flexShrink: 0, minWidth: 0, px: 0.75, py: 0, fontSize: 12 }}>怎么记分</Button></Stack>
                         </Box>
                     </Stack>
-                    {isSettled ? <Button variant="outlined" startIcon={<ReplayIcon />} onClick={reopenGame}>重新开启</Button> : <Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={() => openRecord()}>新增一把</Button>}
+                    {isSettled ? <Button variant="outlined" startIcon={<ReplayIcon />} onClick={reopenGame} sx={{ flexShrink: 0, whiteSpace: "nowrap" }}>重新开启</Button> : <Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={() => openRecord()} sx={{ flexShrink: 0, whiteSpace: "nowrap" }}>新增一把</Button>}
                 </Stack>
 
                 {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
@@ -221,7 +225,7 @@ export default function BigTwoGame() {
                         <Typography sx={{ fontWeight: 900 }}>逐把记录</Typography>
                         {isSettled && <Stack direction="row" spacing={0.65} alignItems="center" sx={{ color: "#66758a" }}><LockOutlinedIcon fontSize="small" /><Typography sx={{ fontSize: 12 }}>重新开启后可编辑</Typography></Stack>}
                     </Stack>
-                    {detail.rounds.length === 0 ? <Box sx={{ px: 3, py: 6, textAlign: "center", color: "#66758a" }}>还没有记录，新增一把开始记分。</Box> : <Box sx={{ width: "100%" }}>
+                    {detail.rounds.length === 0 ? <Box sx={{ px: 3, py: 6, textAlign: "center", color: "#66758a" }}>还没有记录。打完第一把后点右上角「新增一把」，填每人剩几张就行。</Box> : <Box sx={{ width: "100%" }}>
                         <Box sx={{ width: "100%", minWidth: 0 }}>
                             <Box sx={{ display: "grid", gridTemplateColumns: { xs: `34px repeat(${detail.players.length}, minmax(0, 1fr)) 48px`, sm: `62px repeat(${detail.players.length}, minmax(90px, 1fr)) 84px` }, gap: 0, bgcolor: "#f7f9fc", borderBottom: "1px solid #dfe7f0" }}>
                                 <Box sx={{ px: { xs: 0.5, sm: 1.25 }, py: 1.1, fontSize: { xs: 10, sm: 12 }, fontWeight: 800, color: "#66758a" }}>把</Box>
@@ -244,13 +248,18 @@ export default function BigTwoGame() {
                 <Box sx={{ mt: 2.5, display: "flex", justifyContent: "flex-end" }}><Button variant="contained" color="secondary" onClick={openSettlement}>{isSettled ? "查看结算" : "结算牌局"}</Button></Box>
             </Container>
 
+            <BigTwoRulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} scoreMode={detail.game.score_mode} rules={detail.game.rules} />
             <Dialog open={recordOpen} onClose={() => !saving && setRecordOpen(false)} fullWidth maxWidth="xs" PaperProps={{ sx: { borderRadius: "8px" } }}>
                 <DialogTitle sx={{ fontWeight: 900 }}>{editingRound ? `编辑第 ${editingRound.round_number} 把` : "新增一把"}</DialogTitle>
                 <DialogContent dividers>
+                    <Typography sx={{ mb: 1.25, fontSize: 12.5, color: "#66758a" }}>
+                        填每人这把结束时手里剩几张，出完牌的人填 0。{isRules && "「被抓2」填剩下的牌里有几张 2。"}
+                    </Typography>
                     <Stack spacing={1.25} sx={{ pt: 0.5 }}>
                         {recordResults.map(result => {
                             const player = playerById.get(result.playerId);
-                            return <Stack key={result.playerId} direction="row" spacing={1} alignItems="center"><Typography sx={{ width: 56, fontWeight: 800 }} noWrap>{player?.name}</Typography><TextField label="剩余张数" type="number" size="small" value={result.remainingCards} onChange={(event) => updateResult(result.playerId, "remainingCards", event.target.value)} inputProps={{ min: 0, max: 999 }} sx={{ flex: 1 }} />{isRules && <TextField label="被抓2" type="number" size="small" value={result.caughtTwos} onChange={(event) => updateResult(result.playerId, "caughtTwos", event.target.value)} inputProps={{ min: 0, max: 4 }} sx={{ width: 94 }} />}</Stack>;
+                            const preview = result.remainingCards === "" ? null : computeBigTwoPenalty(result, detail.game.score_mode, detail.game.rules);
+                            return <Stack key={result.playerId} direction="row" spacing={1} alignItems="center"><Box sx={{ width: 56, flexShrink: 0, minWidth: 0 }}><Typography sx={{ fontWeight: 800 }} noWrap>{player?.name}</Typography><Typography sx={{ fontSize: 11, fontWeight: 800, color: preview?.penalty === 0 ? "#197444" : "#b33d2a", minHeight: 16 }} noWrap>{preview ? (preview.penalty === 0 ? "赢了这把" : `罚 ${numberText(preview.penalty)} 分`) : ""}</Typography></Box><TextField label="剩余张数" type="number" size="small" value={result.remainingCards} onChange={(event) => updateResult(result.playerId, "remainingCards", event.target.value)} inputProps={{ min: 0, max: 999 }} sx={{ flex: 1 }} />{isRules && <TextField label="被抓2" type="number" size="small" value={result.caughtTwos} onChange={(event) => updateResult(result.playerId, "caughtTwos", event.target.value)} inputProps={{ min: 0, max: 4 }} sx={{ width: 94 }} />}</Stack>;
                         })}
                     </Stack>
                 </DialogContent>

@@ -38,7 +38,7 @@ const FEATURES = [
     {
         id: "big-two",
         name: "锄大D记分",
-        description: "面向四人牌局的逐局记录、剩牌计分与总分排名。",
+        description: "2–4 人线下用纸牌打，每把记剩几张，自动算罚分、排名和个人战绩。",
         path: "/games/big-two",
         status: "available",
         accent: "#e04f36",
