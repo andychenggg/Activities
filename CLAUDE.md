@@ -53,6 +53,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 - `server/migrations/`、`server/scripts/migrate-db.js`：有序 migration 和数据库检查工具。
 - `server/test/`：后端 node:test 测试，包括德扑纯逻辑、API、migration 和用户系统。
 - `dev-sh/start-dev.sh`：开发环境一键入口；master 迁移开发库、重建共享后端并在 5173 启动 Vite，git worktree 中自动改用 5174-5179（见“worktree 开发端口”）。
+- `dev-sh/dev-ports.sh`：查询 5173-5179 各端口对应的工作区与分支；给用户端口前以它为准。
 - `release-sh/deploy-prod.sh`：唯一生产发布编排入口。
 - `release-sh/deploy-prod.test.sh`：发布编排隔离测试，不连接生产服务。
 - `future/<feature-slug>/plan/PLAN.md`：子功能计划记录。
@@ -119,10 +120,11 @@ bash dev-sh/start-dev.sh
 
 ### worktree 开发端口
 
-- 5173 固定给 master 工作区；在 worktree 里运行 `bash dev-sh/start-dev.sh`，脚本自动取 5174-5179 中第一个空闲端口，不重建共享后端、不抢 5173。
+- 5173 固定给 master 工作区；在 worktree 里运行 `bash dev-sh/start-dev.sh`，首次自动分配 5174-5179 中未被占用、未被其他 worktree 登记的端口，并登记在该 worktree 的 git 目录（`scorehub-dev-port`）。之后每次启动都沿用这个端口，worktree 删除后登记自动释放。脚本不重建共享后端，也不占用 5173。
 - worktree 的前端以 `VITE_API_BASE=/api` 启动，API 由 Vite 代理转发，Mac 隧道只需转发这个前端端口。
 - 只改前端时代理到共享后端 3002；本分支改了后端或 migration 时加 `--own-backend`：用本 worktree 代码另起后端容器（3003-3009），数据库是共享开发库的副本（`<worktree>/server/db-data-dev/`），登录 cookie 与 master 隔离。用完按脚本提示 `docker compose -p <项目名> ... down`。
-- 脚本会打印前端地址；告诉用户在 Simulator 打开哪个端口。
+- Mac 隧道固定转发 5173-5179 和 3002，一条命令覆盖所有工作区，不要再让用户按 worktree 改隧道。
+- 告诉用户打开哪个端口前，必须先运行 `bash dev-sh/dev-ports.sh`，按输出中本工作区所在行的端口和分支回答，并把该行原样给用户核对；不凭记忆、推测或其他会话的说法给端口。
 
 ### 开发测试账号
 
@@ -136,9 +138,9 @@ bash dev-sh/start-dev.sh
 涉及移动端布局、触摸交互、横竖屏或全屏记分板的前端改动：
 
 1. 日常自检：在服务器上用 Playwright（`~/.cache/ms-playwright` 已有 Chromium 与 WebKit）以 iPhone 视口截图，检查布局、溢出、按钮可点击性和控制台错误；涉及全屏或横向布局时额外检查横屏。
-2. 只有需要真实 iOS Safari 行为（安全区、全屏、底部浏览器栏、主屏幕 Web App）时，才使用用户 Mac 上的 Xcode iPhone Simulator 或真实 iPhone；Mac 需先开 SSH 隧道 `ssh -N -L 5173:127.0.0.1:5173 -L 5174:127.0.0.1:5174 -L 5175:127.0.0.1:5175 -L 5176:127.0.0.1:5176 -L 3002:127.0.0.1:3002 tyl`（5173 为 master，5174 起为 worktree；master 页面直连 3002），再打开 `http://127.0.0.1:<端口>/`；遇到登录页点“开发测试账号登录”。
+2. 只有需要真实 iOS Safari 行为（安全区、全屏、底部浏览器栏、主屏幕 Web App）时，才使用用户 Mac 上的 Xcode iPhone Simulator 或真实 iPhone；Mac 需先开 SSH 隧道 `ssh -N -L 5173:127.0.0.1:5173 -L 5174:127.0.0.1:5174 -L 5175:127.0.0.1:5175 -L 5176:127.0.0.1:5176 -L 5177:127.0.0.1:5177 -L 5178:127.0.0.1:5178 -L 5179:127.0.0.1:5179 -L 3002:127.0.0.1:3002 tyl`（5173 为 master，5174-5179 为 worktree；master 页面直连 3002），再打开 `dev-sh/dev-ports.sh` 给出的 `http://127.0.0.1:<端口>/`；遇到登录页点“开发测试账号登录”。
 3. 验收优先使用已有测试牌局或只读页面；除非本次明确覆盖写入流程，不新增、删除或修改用户牌局数据。
-4. 5173 固定给 master 工作区的 Vite；验收 worktree 用 `start-dev.sh` 分到的 5174-5179 端口，不要接管 5173。
+4. 5173 固定给 master 工作区的 Vite；验收 worktree 用该 worktree 登记的固定端口（以 `dev-sh/dev-ports.sh` 输出为准），不要接管 5173。
 
 常用命令：
 

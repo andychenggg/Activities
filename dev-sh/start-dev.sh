@@ -80,11 +80,45 @@ fi
 WT_NAME="$(basename "$REPO_ROOT")"
 echo "==> 检测到 git worktree：$REPO_ROOT（主工作区 $MAIN_ROOT）"
 
-if [[ -n "${FRONTEND_PORT:-}" ]]; then
-  port_in_use "$FRONTEND_PORT" && { echo "端口 $FRONTEND_PORT 已被占用。" >&2; exit 1; }
-else
-  FRONTEND_PORT="$(first_free_port 5174 5179)" || { echo "5174-5179 均被占用，先停掉不用的 worktree Vite。" >&2; exit 1; }
+# 端口固定：首次分配后记在本 worktree 的 git 目录（scorehub-dev-port，不进版本库），
+# 之后每次启动沿用同一端口；各 worktree 的登记互不重复。查询现状用 dev-sh/dev-ports.sh。
+PORT_FILE="$GIT_DIR_ABS/scorehub-dev-port"
+
+port_owner_root() {  # 打印占用端口的 Vite 所在工作区根目录
+  local pid cwd
+  pid="$(ss -Htlnp "sport = :$1" 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)"
+  [[ -n "$pid" ]] || return 0
+  cwd="$(readlink "/proc/$pid/cwd" 2>/dev/null || true)"
+  echo "${cwd%/client}"
+}
+
+port_reserved_by_other() {
+  local f
+  for f in "$GIT_COMMON_ABS"/worktrees/*/scorehub-dev-port; do
+    [[ -f "$f" && "$f" != "$PORT_FILE" ]] || continue
+    [[ "$(cat "$f")" == "$1" ]] && return 0
+  done
+  return 1
+}
+
+if [[ -z "${FRONTEND_PORT:-}" && -f "$PORT_FILE" ]]; then
+  FRONTEND_PORT="$(cat "$PORT_FILE")"
 fi
+if [[ -n "${FRONTEND_PORT:-}" ]] && port_in_use "$FRONTEND_PORT"; then
+  if [[ "$(port_owner_root "$FRONTEND_PORT")" == "$REPO_ROOT" ]]; then
+    echo "==> 本 worktree 的 Vite 已在运行：http://$FRONTEND_HOST:$FRONTEND_PORT/"
+    exit 0
+  fi
+  echo "端口 $FRONTEND_PORT 被其他进程占用（$(port_owner_root "$FRONTEND_PORT")），重新分配。" >&2
+  FRONTEND_PORT=""
+fi
+if [[ -z "${FRONTEND_PORT:-}" ]]; then
+  for p in $(seq 5174 5179); do
+    if ! port_in_use "$p" && ! port_reserved_by_other "$p"; then FRONTEND_PORT="$p"; break; fi
+  done
+  [[ -n "${FRONTEND_PORT:-}" ]] || { echo "5174-5179 均已分配，运行 bash dev-sh/dev-ports.sh 查看并清理。" >&2; exit 1; }
+fi
+echo "$FRONTEND_PORT" > "$PORT_FILE"
 
 # worktree 没有被 git 忽略的本机文件：开发测试账号配置从主工作区复制。
 if [[ ! -f "$CLIENT_DIR/.env.development.local" && -f "$MAIN_ROOT/client/.env.development.local" ]]; then
@@ -126,6 +160,6 @@ fi
 
 export VITE_API_BASE=/api
 echo "==> 前端：http://$FRONTEND_HOST:$FRONTEND_PORT/ （/api 代理到 $DEV_API_TARGET）"
-echo "==> Mac 隧道需包含 -L $FRONTEND_PORT:127.0.0.1:$FRONTEND_PORT"
+echo "==> 本 worktree 固定端口 $FRONTEND_PORT（已登记）；Simulator 打开 http://127.0.0.1:$FRONTEND_PORT/"
 cd "$CLIENT_DIR"
 exec npm run dev -- --host "$FRONTEND_HOST" --port "$FRONTEND_PORT" --strictPort
