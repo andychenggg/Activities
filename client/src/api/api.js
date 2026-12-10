@@ -49,6 +49,9 @@ export const api = {
     deleteConfig: (id) => axios.delete(`${API_BASE}/configs/${id}`),
     updateConfig: (id, name, persons) => axios.put(`${API_BASE}/configs/${id}`, { name, persons }),
 
+    // --- 功能中心 ---
+    getInProgressGames: () => axios.get(`${API_BASE}/dashboard/in-progress`),
+
     // --- 管理员接口 ---
     authStatus: () => axios.get(`${API_BASE}/auth/status`, { withCredentials: true }),
     getProfile: () => axios.get(`${API_BASE}/me`),

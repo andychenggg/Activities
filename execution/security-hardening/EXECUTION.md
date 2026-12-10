@@ -1,6 +1,6 @@
 # 执行记录：安全加固
 
-状态：已合并 master（`8cee881`），待 push 与生产发布
+状态：已发布生产（release `20261210091300-91f92052a7d4`，2026-12-10）
 负责：Claude（worktree `claude/project-security-assessment-063371`）
 计划：`future/security-hardening/plan/PLAN.md`
 
@@ -29,7 +29,7 @@
 
 - 已合并 master，合并后 master 上后端 33/33、前端 lint/build 通过。
 - 重建共享开发后端（3002），确认 5173 直连登录正常（重建前需确认无其他助手在用）。
-- 发布：`deploy-prod.sh all` 会安装新 Nginx 模板（失败自动恢复）；发布后检查响应头、`/api/login` 超限 429、同源写请求正常。
+- 已发布：release `20261210091300-91f92052a7d4`，备份 `/var/backups/scorehub/20261210091300-91f92052a7d4/`，Nginx 站点与模板一致；线上安全头、跨站 403/同源 200、登录第 12 次起 429（JSON）均已验证。
 
 ## 阻塞点
 

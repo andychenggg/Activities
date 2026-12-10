@@ -20,7 +20,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 当前状态（2026-12-10 核对）：
 
 - 开发代码数据库最新 schema 为 v16（`texas_holdem_online_play`，线上德扑分支），以 `server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
-- 生产已完成 release `20261210080930-f4804e12f70e`（commit `f4804e1`），生产数据库为 v15；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
+- 生产已完成 release `20261210091300-91f92052a7d4`（commit `91f9205`），生产数据库为 v15；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
 - 生产状态以 `bash release-sh/deploy-prod.sh status` 的实时输出为准，不要凭本文件或记忆假设。
 
 ## 技术栈
@@ -49,6 +49,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 - `server/dou-dizhu.js`、`server/dou-dizhu-routes.js`：斗地主纯计算和受登录保护的牌局 API。
 - `server/chinese-eight-ball.js`、`server/chinese-eight-ball-routes.js`：中式八球得分汇总和受登录保护的球局 API。
 - `server/chase-score.js`、`server/chase-score-routes.js`：追分账本汇总和受登录保护的球局 API。
+- `server/dashboard-routes.js`：功能中心“进行中”汇总接口，只读查询各模块当前用户未结束的牌局。
 - `server/billiards-match-timer.js`：台球（中式八球/追分）共用的球局计时快照与冻结。
 - `server/db.js`：SQLite 连接、schema 版本检查和用户种子导入。
 - `server/schema.sql`：新库的完整 DDL；已有库只能通过 migration 升级。
@@ -193,7 +194,7 @@ bash release-sh/deploy-prod.sh rollback
 - 生产备份：`/var/backups/scorehub/`
 - 生产数据库：`server/db-data/accounting.db`
 
-已完成的最近生产发布：release `20261210080930-f4804e12f70e`，commit `f4804e12f70e`，生产 schema v15（无 migration）。上线桌球图文指南与建局默认/高级设置分层，并带上开发测试账号一键登录与 worktree 开发端口改动。备份位于 `/var/backups/scorehub/20261210080930-f4804e12f70e/`；维护已解除，首页、`/api/auth/status` 与指南截图为 HTTP 200，匿名中式八球列表为 HTTP 401。
+已完成的最近生产发布：release `20261210091300-91f92052a7d4`，commit `91f92052a7d4`，生产 schema v15（无 migration）。上线算账人员/支出接口越权修复与安全加固（来源白名单、登录限流、安全响应头、登录耗时统一、移除 sqlite3），并安装新 Nginx 模板。备份位于 `/var/backups/scorehub/20261210091300-91f92052a7d4/`；维护已解除，首页与 `/api/auth/status` 为 HTTP 200 且带安全头，匿名访问活动、中式八球列表和删除支出为 HTTP 401，跨站写请求 403、同源写请求 200，连续错误登录第 12 次起返回 JSON 429。
 
 ## 单人本地开发到生产工作流
 

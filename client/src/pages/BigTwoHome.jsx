@@ -25,7 +25,7 @@ import {
 import AddIcon from "@mui/icons-material/Add";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import CasinoOutlinedIcon from "@mui/icons-material/CasinoOutlined";
+import { BigTwoIcon } from "../components/GameIcons";
 import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
 import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
 import LocalFireDepartmentOutlinedIcon from "@mui/icons-material/LocalFireDepartmentOutlined";
@@ -190,7 +190,7 @@ export default function BigTwoHome() {
                 <Paper elevation={0} sx={{ border: "1px solid #dfe7f0", borderTop: "3px solid #e04f36", borderRadius: "8px", mb: 2.5, overflow: "hidden" }}>
                     <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", bgcolor: "#fff" }}>
                         {[
-                            ["全部牌局", gameStats.total, <CasinoOutlinedIcon key="all" />, "#b33d2a"],
+                            ["全部牌局", gameStats.total, <BigTwoIcon key="all" />, "#b33d2a"],
                             ["进行中", gameStats.active, <LocalFireDepartmentOutlinedIcon key="active" />, "#e04f36"],
                             ["已结算", gameStats.settled, <TaskAltOutlinedIcon key="settled" />, "#197444"],
                             ["累计把数", gameStats.rounds, <GroupsOutlinedIcon key="rounds" />, "#177dff"],
@@ -221,7 +221,7 @@ export default function BigTwoHome() {
                     </Paper>
                 ) : games.length === 0 ? (
                     <Paper elevation={0} sx={{ border: "1px dashed #c8d4e2", borderRadius: "8px", px: 3, py: 8, textAlign: "center" }}>
-                        <CasinoOutlinedIcon sx={{ fontSize: 40, color: "#e04f36" }} />
+                        <BigTwoIcon sx={{ fontSize: 40, color: "#e04f36" }} />
                         <Typography sx={{ mt: 1.5, fontWeight: 900 }}>还没有牌局记录</Typography>
                         <Typography sx={{ mt: 0.75, color: "text.secondary" }}>点「创建新局」，填上牌友名字就能开始；规则用默认即可。</Typography>
                         <Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={openCreate} sx={{ mt: 2 }}>创建新局</Button>
@@ -238,7 +238,7 @@ export default function BigTwoHome() {
                                 sx={{ p: 2.1, borderRadius: "8px", border: "1px solid #dfe7f0", borderLeft: `4px solid ${game.status === "settled" ? "#2e8b47" : "#e04f36"}`, textAlign: "left", cursor: "pointer", font: "inherit", color: "inherit", bgcolor: "#fff", "&:hover": { borderColor: "#e04f36", boxShadow: "0 10px 24px rgba(224,79,54,0.12)" } }}
                             >
                                 <Stack direction="row" justifyContent="space-between" spacing={1} alignItems="flex-start">
-                                    <Stack direction="row" spacing={1.1} sx={{ minWidth: 0 }}><Box sx={{ width: 38, height: 38, flex: "0 0 auto", display: "grid", placeItems: "center", borderRadius: "7px", bgcolor: game.status === "settled" ? "#e9f8ef" : "#fff0ec", color: game.status === "settled" ? "#197444" : "#b33d2a" }}><CasinoOutlinedIcon fontSize="small" /></Box><Box sx={{ minWidth: 0 }}><Typography sx={{ fontWeight: 900, fontSize: 18 }} noWrap>{game.name}</Typography><Typography sx={{ mt: 0.25, color: "#66758a", fontSize: 12 }}>{dateText(game.updated_at)} 更新</Typography></Box></Stack>
+                                    <Stack direction="row" spacing={1.1} sx={{ minWidth: 0 }}><Box sx={{ width: 38, height: 38, flex: "0 0 auto", display: "grid", placeItems: "center", borderRadius: "7px", bgcolor: game.status === "settled" ? "#e9f8ef" : "#fff0ec", color: game.status === "settled" ? "#197444" : "#b33d2a" }}><BigTwoIcon fontSize="small" /></Box><Box sx={{ minWidth: 0 }}><Typography sx={{ fontWeight: 900, fontSize: 18 }} noWrap>{game.name}</Typography><Typography sx={{ mt: 0.25, color: "#66758a", fontSize: 12 }}>{dateText(game.updated_at)} 更新</Typography></Box></Stack>
                                     <Chip size="small" label={game.status === "settled" ? "已结算" : "进行中"} color={game.status === "settled" ? "success" : "secondary"} />
                                 </Stack>
                                 <Stack direction="row" spacing={1} sx={{ mt: 1.7, color: "#66758a" }}>
@@ -260,7 +260,7 @@ export default function BigTwoHome() {
             <Dialog open={createOpen} onClose={() => !creating && setCreateOpen(false)} fullWidth fullScreen={mobileDialog} maxWidth="sm" PaperProps={{ sx: { borderRadius: { xs: 0, sm: "8px" }, overflow: "hidden" } }}>
                 <DialogTitle sx={{ p: 0 }}>
                     <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, px: { xs: 2, sm: 3 }, py: 2.25, bgcolor: "#fff0ec", borderBottom: "1px solid #f7d6ce" }}>
-                        <Box sx={{ width: 44, height: 44, borderRadius: "8px", display: "grid", placeItems: "center", bgcolor: "#e04f36", color: "#fff", flex: "0 0 auto" }}><CasinoOutlinedIcon /></Box>
+                        <Box sx={{ width: 44, height: 44, borderRadius: "8px", display: "grid", placeItems: "center", bgcolor: "#e04f36", color: "#fff", flex: "0 0 auto" }}><BigTwoIcon sx={{ "--icon-card-fill": "#e04f36" }} /></Box>
                         <Box><Typography sx={{ fontWeight: 900, fontSize: 20, color: "#102033" }}>创建锄大D牌局</Typography><Typography sx={{ mt: 0.2, color: "#855348", fontSize: 12 }}>设置玩家与本局计分规则</Typography></Box>
                     </Box>
                 </DialogTitle>

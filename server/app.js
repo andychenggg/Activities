@@ -17,6 +17,7 @@ const { buildSummary, normalizeRules, parseRules } = require('./big-two');
 const { registerDouDizhuRoutes } = require('./dou-dizhu-routes');
 const { registerChineseEightBallRoutes } = require('./chinese-eight-ball-routes');
 const { registerChaseScoreRoutes } = require('./chase-score-routes');
+const { registerDashboardRoutes } = require('./dashboard-routes');
 const { registerTexasHoldemRoutes } = require('./texas-holdem-routes');
 const { createRequireActiveMember } = require('./membership');
 const { registerStockPositionCostRoutes } = require('./stock-position-cost-routes');
@@ -949,6 +950,7 @@ app.get('/activities/:id/stats', requireLogin, (req, res) => {
 registerDouDizhuRoutes(app, { db, requireLogin });
 registerChineseEightBallRoutes(app, { db, requireLogin });
 registerChaseScoreRoutes(app, { db, requireLogin });
+registerDashboardRoutes(app, { db, requireLogin });
 registerTexasHoldemRoutes(app, { db, requireLogin });
 registerStockPositionCostRoutes(app, { db, requireLogin, requireActiveMember: requireStockCostMember });
 

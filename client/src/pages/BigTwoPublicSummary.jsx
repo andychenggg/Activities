@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Alert, Box, CircularProgress, Paper, Stack, Typography } from "@mui/material";
-import CasinoOutlinedIcon from "@mui/icons-material/CasinoOutlined";
+import { BigTwoIcon } from "../components/GameIcons";
 import EmojiEventsOutlinedIcon from "@mui/icons-material/EmojiEventsOutlined";
 import { api } from "../api/api";
 import { getBigTwoPersona } from "../utils/bigTwoPersonas";
@@ -37,7 +37,7 @@ export default function BigTwoPublicSummary({ token }) {
         <Paper elevation={0} sx={{ width: "100%", maxWidth: 390, alignSelf: "flex-start", overflow: "hidden", border: "1px solid #dfe7f0", borderRadius: "8px", bgcolor: "#fff" }}>
             <Box sx={{ px: 2.25, py: 1.6, bgcolor: persona.tint, borderBottom: `3px solid ${persona.accent}` }}>
                 <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
-                    <Stack direction="row" alignItems="center" spacing={0.7} sx={{ color: persona.accent }}><CasinoOutlinedIcon fontSize="small" /><Typography sx={{ fontWeight: 900, fontSize: 12 }}>锄大D战绩</Typography></Stack>
+                    <Stack direction="row" alignItems="center" spacing={0.7} sx={{ color: persona.accent }}><BigTwoIcon fontSize="small" /><Typography sx={{ fontWeight: 900, fontSize: 12 }}>锄大D战绩</Typography></Stack>
                     <Typography sx={{ color: "#66758a", fontSize: 11 }}>{game.round_count} 把 · {game.status === "settled" ? "已结算" : "进行中"}</Typography>
                 </Stack>
                 <Typography sx={{ mt: 0.65, fontWeight: 900, fontSize: 18 }} noWrap>{game.name}</Typography>

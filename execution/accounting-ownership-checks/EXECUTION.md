@@ -1,6 +1,6 @@
 # 执行记录：活动算账人员/支出接口资源归属校验
 
-状态：已合并 master（`8cee881`），待 push 与生产发布
+状态：已发布生产（release `20261210091300-91f92052a7d4`，2026-12-10）
 负责：Claude（worktree `claude/project-security-assessment-063371`）
 计划：`future/accounting-ownership-checks/plan/PLAN.md`
 
@@ -20,7 +20,7 @@
 
 ## 待办
 
-- 重建共享开发后端（3002）；push；按发布流程上线。
+- 重建共享开发后端（3002，重建前确认无其他助手在用）。
 
 ## 涉及文件
 

@@ -41,7 +41,7 @@
 
 ### 前端路由
 - `/login`：登录页。
-- `/`：普通用户功能中心。
+- `/`：普通用户功能中心。入口数据在 `Dashboard.jsx` 的 `SECTIONS` 中按“牌桌游戏 / 球类运动 / 账本工具”分组；新增功能挂到对应分组，并用 `modes` 标出支持的模式（`线下记分`、`线上对战` 等），开发中的功能设 `status: "development"`。顶部“进行中”栏调用 `GET /dashboard/in-progress`（`server/dashboard-routes.js`，需要登录），只读汇总当前用户拥有的未结束牌局，按 `updated_at` 倒序，最多 12 条；新增有状态的游戏模块时，需要在该 SQL 和 `Dashboard.jsx` 的 `IN_PROGRESS_MODULES` 中各加一项。
 - `/accounting`：活动算账工作区。
 - `/accounting/activities/:activityId`：活动详情，支持刷新和直接访问。
 - `/games/big-two`：锄大D牌局列表。

@@ -21,7 +21,7 @@ import {
 import AddIcon from "@mui/icons-material/Add";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import PoolOutlinedIcon from "@mui/icons-material/PoolOutlined";
+import { EightBallIcon } from "../components/GameIcons";
 import QueryStatsOutlinedIcon from "@mui/icons-material/QueryStatsOutlined";
 import SearchIcon from "@mui/icons-material/Search";
 import { useNavigate } from "react-router-dom";
@@ -159,7 +159,7 @@ export default function ChaseScoreHome() {
                     </Box>
                     <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
                         {[
-                            ["球局", stats.games, <PoolOutlinedIcon />, "#3155a6"],
+                            ["球局", stats.games, <EightBallIcon />, "#3155a6"],
                             ["参与人次", stats.players, <QueryStatsOutlinedIcon />, "#7b5aa6"],
                             ["记分记录", stats.events, <QueryStatsOutlinedIcon />, "#16766c"],
                         ].map(([label, value, icon, color], index) => <Box key={label} sx={{ py: 1.35, px: 0.6, textAlign: "center", borderRight: index < 2 ? "1px solid #e6ebf5" : 0, color }}><Box sx={{ height: 21, "& svg": { fontSize: { xs: 18, sm: 21 } } }}>{icon}</Box><Typography sx={{ fontSize: { xs: 18, sm: 21 }, lineHeight: 1.2, color: "#1f2b43", fontWeight: 900 }}>{value}</Typography><Typography noWrap sx={{ color: "#7b879b", fontSize: { xs: 10, sm: 11 } }}>{label}</Typography></Box>)}

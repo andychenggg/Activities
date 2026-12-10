@@ -22,7 +22,7 @@ import AddIcon from "@mui/icons-material/Add";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import EmojiEventsOutlinedIcon from "@mui/icons-material/EmojiEventsOutlined";
-import PoolOutlinedIcon from "@mui/icons-material/PoolOutlined";
+import { EightBallIcon } from "../components/GameIcons";
 import SearchIcon from "@mui/icons-material/Search";
 import { useNavigate } from "react-router-dom";
 import eightBallRack from "../../../asset/billiards-rack-eight-ball.png";
@@ -145,7 +145,7 @@ export default function ChineseEightBallHome() {
                         <Button size="small" startIcon={<ArrowBackIcon />} onClick={() => navigate("/games/billiards")} sx={{ minWidth: 0, px: 0, color: "#087463", fontWeight: 800 }}>
                             返回桌球记分
                         </Button>
-                        <Stack direction="row" spacing={0.8} alignItems="center" sx={{ mt: 0.8, color: "#087463" }}><PoolOutlinedIcon fontSize="small" /><Typography sx={{ fontSize: 13, fontWeight: 900, letterSpacing: 0.8 }}>CHINESE EIGHT-BALL</Typography></Stack>
+                        <Stack direction="row" spacing={0.8} alignItems="center" sx={{ mt: 0.8, color: "#087463" }}><EightBallIcon fontSize="small" /><Typography sx={{ fontSize: 13, fontWeight: 900, letterSpacing: 0.8 }}>CHINESE EIGHT-BALL</Typography></Stack>
                         <Typography component="h1" variant="h4" sx={{ mt: 0.6, color: "#102c25", fontWeight: 900 }}>中式八球记分</Typography>
                         <Typography sx={{ mt: 1, color: "#667a72" }}>记录普胜、炸清和接清，随时切换到手机友好的全屏记分板。</Typography>
                     </Box>
@@ -166,10 +166,10 @@ export default function ChineseEightBallHome() {
                 <Paper elevation={0} sx={{ mb: 2.5, overflow: "hidden", border: "1px solid #cfe1da", borderTop: "3px solid #087463", borderRadius: "10px" }}>
                     <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
                         {[
-                            ["全部球局", stats.total, <PoolOutlinedIcon />, "#087463"],
+                            ["全部球局", stats.total, <EightBallIcon />, "#087463"],
                             ["进行中", stats.active, <EmojiEventsOutlinedIcon />, "#b46820"],
                             ["已完成", stats.completed, <EmojiEventsOutlinedIcon />, "#197444"],
-                            ["得分记录", stats.events, <PoolOutlinedIcon />, "#477365"],
+                            ["得分记录", stats.events, <EightBallIcon />, "#477365"],
                         ].map(([label, value, icon, color], index) => (
                             <Box key={label} sx={{ py: 1.3, px: 0.6, textAlign: "center", borderRight: index < 3 ? "1px solid #e8f0ed" : 0, color }}>
                                 <Box sx={{ height: 21, "& svg": { fontSize: { xs: 18, sm: 21 } } }}>{icon}</Box>
@@ -185,7 +185,7 @@ export default function ChineseEightBallHome() {
 
                 {loading ? <Box sx={{ py: 10, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : games.length === 0 ? (
                     <Paper elevation={0} sx={{ px: 3, py: 8, textAlign: "center", border: "1px dashed #adcbbf", borderRadius: "10px" }}>
-                        <PoolOutlinedIcon sx={{ fontSize: 44, color: "#087463" }} />
+                        <EightBallIcon sx={{ fontSize: 44, color: "#087463" }} />
                         <Typography sx={{ mt: 1.5, color: "#102c25", fontWeight: 900 }}>还没有中式八球球局</Typography>
                         <Typography sx={{ mt: 0.6, color: "#667a72" }}>点「创建新局」，填上双方名字就能开始；不会用就展开上面的指南。</Typography>
                     </Paper>
