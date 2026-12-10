@@ -1092,6 +1092,7 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
                 ...snapshot,
                 actor_seat_id: actor?.id || null,
                 actor_status: actor?.status || null,
+                actor_user_linked: Boolean(actor?.user_id),
                 seats: snapshot.seats.map(({ user_id, ...seat }) => seat),
                 mode: game.status === 'settled' ? 'readonly' : actor ? (actor.status === 'spectator' ? 'spectator' : 'player') : 'join',
             });
@@ -1133,7 +1134,7 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
             })();
             const game = getGame(db, invite.game_id);
             const snapshot = getSnapshot(db, game, result.participantId);
-            res.status(201).json({ ...result, snapshot: { ...snapshot, actor_seat_id: result.seatId, actor_status: result.status, seats: snapshot.seats.map(({ user_id, ...seat }) => seat), mode: result.mode } });
+            res.status(201).json({ ...result, snapshot: { ...snapshot, actor_seat_id: result.seatId, actor_status: result.status, actor_user_linked: Boolean(getActor(db, game.id, {}, result.participantToken)?.user_id), seats: snapshot.seats.map(({ user_id, ...seat }) => seat), mode: result.mode } });
         } catch (error) {
             respondError(res, error);
         }
@@ -1148,7 +1149,7 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
             const result = executeCommand(db, gameId, {}, req.body || {}, null);
             const actor = getActor(db, gameId, {}, req.body?.participantToken || req.body?.participant_token);
             const snapshot = getSnapshot(db, getGame(db, gameId), actor?.participant_id ?? null);
-            res.json({ ...result, snapshot: { ...snapshot, actor_seat_id: actor?.id || null, actor_status: actor?.status || null, seats: snapshot.seats.map(({ user_id, ...seat }) => seat), mode: actor?.status === 'spectator' ? 'spectator' : actor ? 'player' : snapshot.game.status === 'settled' ? 'readonly' : 'join' } });
+            res.json({ ...result, snapshot: { ...snapshot, actor_seat_id: actor?.id || null, actor_status: actor?.status || null, actor_user_linked: Boolean(actor?.user_id), seats: snapshot.seats.map(({ user_id, ...seat }) => seat), mode: actor?.status === 'spectator' ? 'spectator' : actor ? 'player' : snapshot.game.status === 'settled' ? 'readonly' : 'join' } });
         } catch (error) {
             respondError(res, error);
         }

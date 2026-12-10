@@ -24,6 +24,9 @@ COPY chase-score-routes.js .
 COPY billiards-match-timer.js .
 COPY texas-holdem.js .
 COPY texas-holdem-routes.js .
+COPY texas-holdem-engine.js .
+COPY texas-holdem-online.js .
+COPY texas-holdem-bot.js .
 COPY db.js .
 COPY schema.sql .
 COPY user-system.js .
