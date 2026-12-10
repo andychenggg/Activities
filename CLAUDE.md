@@ -213,7 +213,7 @@ bash release-sh/deploy-prod.sh rollback
 
 ## 已知风险点
 
-- 部分人员/支出增删接口历史上只校验登录，未完整校验资源归属；涉及权限时优先补齐。
+- 算账人员/支出写接口已于 2026-12-10 补齐资源归属与参数校验（`server/test/accounting-ownership.test.js`）；新增按 ID 操作的接口同样要 JOIN 到 owner 校验。
 - 前端生产 bundle 单 chunk 超 500 kB；继续增大时考虑代码分割。
 - `server/db-data-dev/` 可能累积多个开发库备份，清理前确认具体文件范围。
 - `server/package.json` 同时依赖 `better-sqlite3` 和未使用的 `sqlite3`，不要在无关任务中顺手改依赖。

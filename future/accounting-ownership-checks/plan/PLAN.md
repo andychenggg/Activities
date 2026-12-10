@@ -1,6 +1,10 @@
 # 活动算账：人员/支出接口资源归属校验
 
-状态：待办（未开始）
+负责：Claude
+工作区：`.claude/worktrees/project-security-assessment-063371`（分支 `claude/project-security-assessment-063371`）
+计划改动：`server/app.js`、`server/test/accounting-ownership.test.js`、`docs/DEVELOPER.md`、`CLAUDE.md`
+
+状态：已完成（2026-12-10，未合并 master、未发布生产）
 
 ## 目标
 
@@ -33,7 +37,7 @@
 
 ## 待确认问题
 
-- 无权限时返回 403 还是 404？（现有代码多用 403 `无权限`，倾向保持一致）
+- ~~无权限时返回 403 还是 404？~~ 已定：按活动 ID 写入沿用 batch 接口的 403 `无权限`；按人员/支出 ID 操作沿用 `PUT /expenses/:id` 的 404 `不存在或无权限`，不暴露他人资源是否存在。
 - `GET /activities/:id/stats` 等其余读接口是否也需逐个复核（初看 stats 有 owner 校验，执行时再全量核对）。
 - 生产数据中是否已存在跨活动的错误 `person_id` 关联（只读排查，不修改）。
 
@@ -56,4 +60,4 @@
 
 - 若前端某处依赖"无校验"行为（例如调用参数不完整），补参数校验可能导致前端报错，需同步检查 `client/src/api/api.js` 调用方。
 
-最后更新：2026-12-09
+最后更新：2026-12-10

@@ -97,7 +97,8 @@
 - `GET /activities/:id` — 详情（人员、支出）
 - `GET /activities/:id/stats` — 统计
 - 人员：`POST /activities/:id/persons`，`PUT /persons/:id`，`DELETE /persons/:id`
-- 支出：`POST /activities/:id/expenses`，`DELETE /expenses/:id`
+- 支出：`POST /activities/:id/expenses`，`PUT /expenses/:id`，`DELETE /expenses/:id`
+- 人员/支出写接口都校验资源属于当前用户：按活动 ID 写入时他人活动返回 403 `无权限`；按人员/支出 ID 操作时他人资源返回 404 `不存在或无权限`（不暴露是否存在）。人员名称不能为空、权重须为正数（新增时缺省为 1，修改时必填）；支出金额须为正数，且 `person_id` 必须属于同一活动，否则 400。
 - 批量人员导入：`POST /activities/:id/persons/batch`
 
 ### 配置（模板）
