@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { hashToken } = require('./auth');
+const { getAuthenticatedSession, hashToken } = require('./auth');
 const {
     STREETS,
     allLivePlayersAllIn,
@@ -10,14 +10,9 @@ const {
     getNextButtonSeat,
     validateTakeTotals,
 } = require('./texas-holdem');
+const online = require('./texas-holdem-online');
 
-class TexasError extends Error {
-    constructor(status, message, details = {}) {
-        super(message);
-        this.status = status;
-        this.details = details;
-    }
-}
+const { TexasError } = online;
 
 function parseId(value, label = '编号') {
     const id = Number(value);
@@ -360,6 +355,7 @@ function getStats(db, game) {
     return net.map(item => ({
         ...item,
         status: participants.find(participant => participant.id === item.player_id)?.seat_status || 'spectator',
+        is_bot: Boolean(participants.find(participant => participant.id === item.player_id)?.is_bot),
         total_contributed: contributionMap.get(item.player_id) || 0,
         total_taken: takeMap.get(item.player_id) || 0,
         hands_played: Number(handMap.get(item.player_id)?.hands_played || 0),
@@ -367,11 +363,15 @@ function getStats(db, game) {
     }));
 }
 
-function getSnapshot(db, game) {
+function getSnapshot(db, game, viewerParticipantId = null) {
     const seats = db.prepare(`
-        SELECT id, game_id, seat_index, user_id, name, status, current_stack, total_buy_in, leave_requested, last_seen_at, joined_at, left_at
-        FROM texas_holdem_seats WHERE game_id = ? ORDER BY seat_index
-    `).all(game.id);
+        SELECT s.id, s.game_id, s.seat_index, s.user_id, s.name, s.status, s.current_stack, s.total_buy_in, s.leave_requested,
+               s.last_seen_at, s.joined_at, s.left_at, s.timeout_streak,
+               COALESCE(p.is_bot, 0) AS is_bot, p.bot_level
+        FROM texas_holdem_seats s
+        LEFT JOIN texas_holdem_participants p ON p.id = s.participant_id
+        WHERE s.game_id = ? ORDER BY s.seat_index
+    `).all(game.id).map(seat => ({ ...seat, is_bot: Boolean(seat.is_bot) }));
     const hand = getCurrentHand(db, game.id);
     let currentHand = null;
     if (hand) {
@@ -485,6 +485,9 @@ function getSnapshot(db, game) {
         status: game.status,
         button_seat: game.button_seat,
         revision: game.revision,
+        play_mode: game.play_mode || 'offline',
+        action_timeout_seconds: game.action_timeout_seconds,
+        guest_can_sit: Boolean(game.guest_can_sit),
         created_at: game.created_at,
         updated_at: game.updated_at,
         started_at: game.started_at,
@@ -495,7 +498,14 @@ function getSnapshot(db, game) {
         WHERE game_id = ? AND status = 'spectator'
         ORDER BY id
     `).all(game.id);
-    return { game: publicGame, seats, spectators, current_hand: currentHand, stats: getStats(db, game) };
+    return {
+        game: publicGame,
+        seats,
+        spectators,
+        current_hand: currentHand,
+        stats: getStats(db, game),
+        online: online.buildOnlineView(db, game, viewerParticipantId),
+    };
 }
 
 // 本街需要提交/确认的人：本街开始时仍在手中（有本街记录）且未离桌的玩家。
@@ -626,6 +636,13 @@ function occupyParticipantSeat(db, participant, target, status) {
     );
 }
 
+const OFFLINE_ONLY_COMMANDS = new Set([
+    'start_next_hand', 'submit_street', 'confirm_street', 'street_decision', 'back_to_street_decision',
+    'submit_take', 'confirm_take', 'submit_stack_adjustment', 'confirm_stack_adjustment', 'bankroll_vote',
+    'propose_loan', 'confirm_loan',
+]);
+const ONLINE_ONLY_COMMANDS = new Set(['act', 'add_bot', 'remove_bot', 'rebuy', 'update_online_settings']);
+
 function executeCommand(db, gameId, req, body, publicToken) {
     return db.transaction(() => {
         const game = getGame(db, gameId);
@@ -633,7 +650,10 @@ function executeCommand(db, gameId, req, body, publicToken) {
         assertExpectedRevision(game, body);
         const actor = getActor(db, gameId, req, publicToken || body.participantToken || body.participant_token);
         const command = body.command;
-        const hostCommands = new Set(['start_game', 'start_next_hand', 'end_game', 'rotate_invite', 'kick_player', 'back_to_street_decision']);
+        const isOnline = online.isOnline(game);
+        if (isOnline && OFFLINE_ONLY_COMMANDS.has(command)) throw new TexasError(409, '线上对局自动推进，不需要此操作');
+        if (!isOnline && ONLINE_ONLY_COMMANDS.has(command)) throw new TexasError(409, '线下记分牌桌不支持此操作');
+        const hostCommands = new Set(['start_game', 'start_next_hand', 'end_game', 'rotate_invite', 'kick_player', 'back_to_street_decision', 'add_bot', 'remove_bot', 'update_online_settings']);
         if (hostCommands.has(command) && (!actor || !actor.is_host)) throw new TexasError(403, '只有创建者可以执行此操作');
         if (!actor && !hostCommands.has(command)) throw new TexasError(401, '需要有效的玩家令牌');
         if (actor) touchActor(db, actor);
@@ -645,8 +665,28 @@ function executeCommand(db, gameId, req, body, publicToken) {
         }
         if (command === 'start_game') {
             if (game.status !== 'waiting') throw new TexasError(409, '牌局已经开始或结束');
-            startGame(db, game);
+            if (isOnline) online.startOnlineGame(db, game);
+            else startGame(db, game);
+            hand = getCurrentHand(db, game.id);
             payload.action = command;
+        } else if (command === 'act') {
+            if (game.status !== 'active') throw new TexasError(409, '牌局尚未开始或已经结束');
+            const handId = online.actOnline(db, game, actor, body);
+            hand = { id: handId };
+            payload.action = body.action;
+            payload.amount = body.amount ?? null;
+        } else if (command === 'add_bot') {
+            if (game.status === 'settled') throw new TexasError(409, '牌局已经结束');
+            Object.assign(payload, online.addBot(db, game, body), { action: command });
+        } else if (command === 'remove_bot') {
+            if (game.status === 'settled') throw new TexasError(409, '牌局已经结束');
+            Object.assign(payload, online.removeBot(db, game, body), { action: command });
+        } else if (command === 'rebuy') {
+            if (game.status === 'settled') throw new TexasError(409, '牌局已经结束');
+            Object.assign(payload, online.rebuy(db, game, actor), { action: command });
+        } else if (command === 'update_online_settings') {
+            if (game.status === 'settled') throw new TexasError(409, '牌局已经结束');
+            Object.assign(payload, online.updateOnlineSettings(db, game, body), { action: command });
         } else if (command === 'start_next_hand') {
             if (game.status !== 'active') throw new TexasError(409, '牌局当前不能继续');
             if (hand) {
@@ -666,6 +706,7 @@ function executeCommand(db, gameId, req, body, publicToken) {
         } else if (command === 'end_game') {
             if (game.status !== 'active') throw new TexasError(409, '牌局当前不能结束');
             endGame(db, game, hand);
+            db.prepare(`UPDATE texas_holdem_games SET online_next_hand_at = NULL WHERE id = ?`).run(game.id);
             hand = null;
             payload.action = command;
         } else if (command === 'rotate_invite') {
@@ -677,6 +718,7 @@ function executeCommand(db, gameId, req, body, publicToken) {
         } else if (command === 'sit_down' || command === 'change_seat') {
             if (game.status === 'settled') throw new TexasError(409, '牌局已经结束');
             if (!actor || actor.status !== 'spectator') throw new TexasError(409, '当前身份已经在桌上');
+            if (isOnline && !game.guest_can_sit && !actor.user_id) throw new TexasError(403, '本桌仅允许登录用户坐下，游客可以观战');
             const targetSeatIndex = Number(body.seatIndex ?? body.seat_index);
             if (!Number.isInteger(targetSeatIndex) || targetSeatIndex < 0 || targetSeatIndex >= Number(game.seat_count)) {
                 throw new TexasError(400, '目标座位无效');
@@ -891,15 +933,19 @@ function executeCommand(db, gameId, req, body, publicToken) {
                 completeBankrollDecision(db, game, hand);
             }
         } else if (command === 'rejoin') {
-            if (!actor || actor.is_host || actor.status !== 'left') throw new TexasError(409, '当前座位不能重新入座');
+            if (!actor || (actor.is_host && !isOnline) || actor.status !== 'left') throw new TexasError(409, '当前座位不能重新入座');
             if (game.status === 'settled') throw new TexasError(409, '牌局已经结束');
-            const nextStatus = game.status === 'active' ? 'waiting' : 'seated';
-            db.prepare(`UPDATE texas_holdem_seats SET status = ?, leave_requested = 0, left_at = NULL, last_seen_at = CURRENT_TIMESTAMP WHERE id = ?`).run(nextStatus, actor.id);
+            if (isOnline && Number(actor.current_stack) === 0) throw new TexasError(409, '筹码为 0，请先补码');
+            // 线上对局在两手之间回座可直接参与下一手
+            const nextStatus = game.status === 'active' && (!isOnline || hand) ? 'waiting' : 'seated';
+            db.prepare(`UPDATE texas_holdem_seats SET status = ?, leave_requested = 0, timeout_streak = 0, left_at = NULL, last_seen_at = CURRENT_TIMESTAMP WHERE id = ?`).run(nextStatus, actor.id);
         } else if (command === 'cancel_leave') {
-            if (!actor || actor.is_host || actor.status !== 'seated' || !actor.leave_requested) throw new TexasError(409, '当前没有待处理的离桌请求');
+            if (!actor || (actor.is_host && !isOnline) || actor.status !== 'seated' || !actor.leave_requested) throw new TexasError(409, '当前没有待处理的离桌请求');
             db.prepare(`UPDATE texas_holdem_seats SET leave_requested = 0, last_seen_at = CURRENT_TIMESTAMP WHERE id = ?`).run(actor.id);
         } else if (command === 'leave') {
-            if (!actor || actor.is_host) throw new TexasError(400, '创建者不能通过游客离桌命令离开');
+            if (!actor || (actor.is_host && !isOnline)) throw new TexasError(400, '创建者不能通过游客离桌命令离开');
+            if (isOnline && (!actor.id || !['seated', 'waiting'].includes(actor.status))) throw new TexasError(409, '当前没有可离开的座位');
+            if (isOnline) online.expediteIfCurrent(db, actor.id);
             hand = getCurrentHand(db, game.id);
             const handPlayer = hand && db.prepare(`SELECT id FROM texas_holdem_hand_players WHERE hand_id = ? AND seat_id = ?`).get(hand.id, actor.id);
             if (hand && handPlayer && !['completed', 'bankroll_decision'].includes(hand.status)) db.prepare(`UPDATE texas_holdem_seats SET leave_requested = 1 WHERE id = ?`).run(actor.id);
@@ -946,12 +992,18 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
             if (!Number.isInteger(seatCount) || seatCount < 2 || seatCount > 10) throw new TexasError(400, '座位数量必须为 2-10 人');
             if (!initialStack || !smallBlind || !bigBlind || bigBlind <= smallBlind) throw new TexasError(400, '请填写有效的初始筹码和盲注，且大盲必须大于小盲');
             if (initialStack < bigBlind) throw new TexasError(400, '初始筹码不能少于大盲');
+            const playMode = req.body.playMode ?? req.body.play_mode ?? 'offline';
+            if (!['offline', 'online'].includes(playMode)) throw new TexasError(400, '牌桌模式无效');
+            const actionTimeout = Number(req.body.actionTimeoutSeconds ?? req.body.action_timeout_seconds ?? 30);
+            if (!online.TIMEOUT_OPTIONS.includes(actionTimeout)) throw new TexasError(400, '行动时限只能是 15、30 或 60 秒');
+            const guestCanSitInput = req.body.guestCanSit ?? req.body.guest_can_sit;
+            const guestCanSit = guestCanSitInput === undefined ? 1 : (guestCanSitInput ? 1 : 0);
             const token = randomToken();
             const result = db.transaction(() => {
                 const game = db.prepare(`
-                    INSERT INTO texas_holdem_games (owner_id, name, seat_count, initial_stack, small_blind, big_blind)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                `).run(req.userId, name, seatCount, initialStack, smallBlind, bigBlind);
+                    INSERT INTO texas_holdem_games (owner_id, name, seat_count, initial_stack, small_blind, big_blind, play_mode, action_timeout_seconds, guest_can_sit)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                `).run(req.userId, name, seatCount, initialStack, smallBlind, bigBlind, playMode, actionTimeout, guestCanSit);
                 const gameId = Number(game.lastInsertRowid);
                 const hostName = req.currentUser.nickname || req.currentUser.username;
                 const insertSeat = db.prepare(`INSERT INTO texas_holdem_seats (game_id, seat_index, user_id, name, status, current_stack, total_buy_in, joined_at) VALUES (?, ?, ?, ?, 'seated', ?, ?, CURRENT_TIMESTAMP)`);
@@ -975,10 +1027,11 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
     app.get('/texas-holdem/games/:gameId', requireLogin, (req, res) => {
         try {
             const gameId = parseId(req.params.gameId, '牌局编号');
-            const game = getOwnedGame(db, gameId, req.userId);
-            if (!game) throw new TexasError(404, '牌局不存在或无权限访问');
-            const snapshot = getSnapshot(db, game);
+            if (!getOwnedGame(db, gameId, req.userId)) throw new TexasError(404, '牌局不存在或无权限访问');
+            online.advanceOnlineGame(db, gameId);
+            const game = getGame(db, gameId);
             const actor = getActor(db, gameId, req, null);
+            const snapshot = getSnapshot(db, game, actor?.participant_id ?? null);
             res.json({ ...snapshot, actor_seat_id: actor?.id || null, actor_status: actor?.status || null });
         } catch (error) {
             respondError(res, error);
@@ -1004,10 +1057,11 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
         try {
             const gameId = parseId(req.params.gameId, '牌局编号');
             if (!getOwnedGame(db, gameId, req.userId)) throw new TexasError(404, '牌局不存在或无权限访问');
+            online.advanceOnlineGame(db, gameId);
             const result = executeCommand(db, gameId, req, req.body || {});
             const game = getGame(db, gameId);
-            const snapshot = getSnapshot(db, game);
             const actor = getActor(db, gameId, req, null);
+            const snapshot = getSnapshot(db, game, actor?.participant_id ?? null);
             res.json({ ...result, snapshot: { ...snapshot, actor_seat_id: actor?.id || null, actor_status: actor?.status || null } });
         } catch (error) {
             respondError(res, error);
@@ -1029,10 +1083,11 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
         try {
             const invite = getInvite(db, req.params.inviteToken);
             if (!invite) throw new TexasError(404, '邀请链接不存在或已失效');
+            online.advanceOnlineGame(db, invite.game_id);
             const game = getGame(db, invite.game_id);
-            const actor = getActor(db, game.id, req, req.query.participantToken);
+            const actor = getActor(db, game.id, {}, req.query.participantToken);
             if (actor) touchActor(db, actor);
-            const snapshot = getSnapshot(db, game);
+            const snapshot = getSnapshot(db, game, actor?.participant_id ?? null);
             res.json({
                 ...snapshot,
                 actor_seat_id: actor?.id || null,
@@ -1058,16 +1113,26 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
                 const existing = getActor(db, game.id, {}, existingToken);
                 if (existing) return { participantToken: existingToken, participantId: existing.participant_id, seatId: existing.id, status: existing.status, mode: existing.status === 'spectator' ? 'spectator' : 'player' };
                 const token = randomToken();
+                // 线上对局记录登录身份，用于“仅登录用户可坐下”；同一用户再次加入时换发令牌
+                const sessionUserId = online.isOnline(game) ? Number(getAuthenticatedSession(db, req)?.user_id) || null : null;
+                if (sessionUserId) {
+                    const mine = db.prepare(`SELECT * FROM texas_holdem_participants WHERE game_id = ? AND user_id = ?`).get(game.id, sessionUserId);
+                    if (mine) {
+                        db.prepare(`UPDATE texas_holdem_participants SET participant_token_hash = ?, last_seen_at = CURRENT_TIMESTAMP WHERE id = ?`).run(hashToken(token), mine.id);
+                        const mineActor = getActor(db, game.id, {}, token);
+                        return { participantToken: token, participantId: mine.id, seatId: mineActor.id, status: mineActor.status, mode: mineActor.status === 'spectator' ? 'spectator' : 'player' };
+                    }
+                }
                 const participant = db.prepare(`
                     INSERT INTO texas_holdem_participants
-                        (game_id, name, participant_token_hash, status, current_stack, total_buy_in, last_seen_at)
-                    VALUES (?, ?, ?, 'spectator', 0, 0, CURRENT_TIMESTAMP)
-                `).run(game.id, name, hashToken(token));
+                        (game_id, user_id, name, participant_token_hash, status, current_stack, total_buy_in, last_seen_at)
+                    VALUES (?, ?, ?, ?, 'spectator', 0, 0, CURRENT_TIMESTAMP)
+                `).run(game.id, sessionUserId, name, hashToken(token));
                 incrementGame(db, game, 'guest_joined_as_spectator', { id: null }, { participant_id: participant.lastInsertRowid }, null);
                 return { participantToken: token, participantId: Number(participant.lastInsertRowid), seatId: null, status: 'spectator', mode: 'spectator' };
             })();
             const game = getGame(db, invite.game_id);
-            const snapshot = getSnapshot(db, game);
+            const snapshot = getSnapshot(db, game, result.participantId);
             res.status(201).json({ ...result, snapshot: { ...snapshot, actor_seat_id: result.seatId, actor_status: result.status, seats: snapshot.seats.map(({ user_id, ...seat }) => seat), mode: result.mode } });
         } catch (error) {
             respondError(res, error);
@@ -1079,9 +1144,10 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
             const invite = getInvite(db, req.params.inviteToken);
             if (!invite) throw new TexasError(404, '邀请链接不存在或已失效');
             const gameId = invite.game_id;
+            online.advanceOnlineGame(db, gameId);
             const result = executeCommand(db, gameId, {}, req.body || {}, null);
-            const snapshot = getSnapshot(db, getGame(db, gameId));
             const actor = getActor(db, gameId, {}, req.body?.participantToken || req.body?.participant_token);
+            const snapshot = getSnapshot(db, getGame(db, gameId), actor?.participant_id ?? null);
             res.json({ ...result, snapshot: { ...snapshot, actor_seat_id: actor?.id || null, actor_status: actor?.status || null, seats: snapshot.seats.map(({ user_id, ...seat }) => seat), mode: actor?.status === 'spectator' ? 'spectator' : actor ? 'player' : snapshot.game.status === 'settled' ? 'readonly' : 'join' } });
         } catch (error) {
             respondError(res, error);

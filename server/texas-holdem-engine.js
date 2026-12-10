@@ -182,6 +182,7 @@ function startHand({ players, buttonSeatIndex, smallBlind, bigBlind, deck }) {
         players: seated.map(player => ({
             seat_id: player.seat_id,
             seat_index: player.seat_index,
+            participant_id: player.participant_id == null ? null : Number(player.participant_id),
             starting_stack: player.stack,
             stack: player.stack,
             bet: 0,
