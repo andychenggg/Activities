@@ -60,3 +60,26 @@ export const validateChineseEightBallForm = (form) => {
     }
     return errors;
 };
+
+export const CHINESE_EIGHT_BALL_RULE_KEYS = ["normalScore", "breakAndRunScore", "comeFromBehindScore", "endMode", "raceTarget"];
+
+export const isDefaultChineseEightBallRules = (form) => {
+    const defaults = createDefaultChineseEightBallForm();
+    return CHINESE_EIGHT_BALL_RULE_KEYS.every(key => String(form[key] ?? "") === String(defaults[key] ?? ""));
+};
+
+/** 一句话说明当前规则，建局弹窗的规则卡与指南共用 */
+export const describeChineseEightBallRules = (form) => {
+    const normal = Number(form.normalScore) || "?";
+    const breakAndRun = Number(form.breakAndRunScore) || "?";
+    const comeFromBehind = Number(form.comeFromBehindScore) || "?";
+    const sameScore = normal === breakAndRun && normal === comeFromBehind;
+    const scoreText = sameScore
+        ? `每赢一局记 ${normal} 分（普胜、炸清、接清都一样${normal === 1 ? "，等于直接数局数" : ""}）`
+        : `普胜 ${normal} 分、炸清 ${breakAndRun} 分、接清 ${comeFromBehind} 分`;
+    const target = Number(form.raceTarget);
+    const endText = form.endMode === "race_to_score"
+        ? (Number.isSafeInteger(target) && target > 0 ? `抢 ${target} 分：谁先到 ${target} 分自动结束（最多 ${target * 2 - 1} 局）` : "抢分：先到目标分自动结束")
+        : "不设结束条件，打到散场点「结束比赛」";
+    return `${scoreText}；${endText}。`;
+};
