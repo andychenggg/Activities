@@ -3,7 +3,9 @@
 // 任何对外数据都只能来自 buildOnlineView → engine.buildSeatView。
 const crypto = require('crypto');
 const engine = require('./texas-holdem-engine');
-const { BOT_LEVELS, decideBotAction } = require('./texas-holdem-bot');
+const bot = require('./texas-holdem-bot');
+
+const { BOT_LEVELS } = bot;
 const { getNextButtonSeat } = require('./texas-holdem');
 
 class TexasError extends Error {
@@ -285,7 +287,8 @@ function runBot(db, game, state, seat) {
         .map(player => [player.seat_id, tendencies.get(player.participant_id) || { hands: 0, aggressive: 0, calls: 0, folds: 0, checks: 0 }]));
     let decision = null;
     try {
-        decision = decideBotAction({ view, level: seat.bot_level || 'normal', history, randomInt });
+        // 电脑只拿到与真人客户端同一份按座位裁剪的视图 + 公开行动倾向
+        decision = bot.decideBotAction({ view, level: seat.bot_level || 'normal', history, randomInt });
     } catch (error) {
         console.error('电脑玩家决策失败', error);
     }
