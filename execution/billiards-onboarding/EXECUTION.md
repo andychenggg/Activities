@@ -1,6 +1,6 @@
 # 桌球新手指南执行记录
 
-状态：用户验收通过（2026-12-10），已在分支提交，待合并 master 与生产发布
+状态：已上线（2026-12-10 release 20261210080930-f4804e12f70e）
 工作区：`/root/code/Activities/.claude/worktrees/billiards-user-guide-554076`（分支 `claude/billiards-user-guide-554076`）
 
 ## 计划
@@ -49,3 +49,9 @@
 - 用户经 5180 单独预览审阅，指出结尾“倒金字塔”式居中排版；已改为左对齐分块（网址卡、关注作者卡、两列玩法按钮），开头介绍、截图说明左对齐，规则/默认规则详解改悬挂缩进。
 - 用户确认无问题：小金/大金/黄金九含义按现文案；追分默认保持“个人增减”。
 - 审查用临时 Vite 配置已删除，5180 预览已停止。
+
+## 2026-12-10 生产发布
+
+- 分支提交 4d0f03b，合并 master f4804e1，经用户确认 push。
+- deploy-prod.test.sh 10/10 PASS；check 通过（schema 15→15，无 migration）；deploy-prod.sh all 完成 release 20261210080930-f4804e12f70e。
+- 发布后：首页、/api/auth/status、/guide/billiards/eight-overview.jpg 为 200，匿名 /api/chinese-eight-ball/games 为 401，前端 bundle 含“中式八球记分指南”。

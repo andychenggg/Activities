@@ -3,7 +3,7 @@
 负责：Claude
 工作区：`/root/code/Activities/.claude/worktrees/billiards-user-guide-554076`（分支 `claude/billiards-user-guide-554076`）
 主要文件：`client/src/pages/BilliardsHome.jsx`、`ChineseEightBallHome.jsx`、`ChaseScoreHome.jsx`、`client/src/components/ChineseEightBallFormFields.jsx`、`ChaseScoreFormFields.jsx`、新增 `client/src/components/billiards/*`、`client/scripts/capture-billiards-guide.cjs`、`client/public/guide/billiards/*`
-状态：用户验收通过，待合并 master 与生产发布（用户 2026-12-09 授权“很多东西可以先做出来，不要一直等我决定”）
+状态：已上线（release 20261210080930-f4804e12f70e）（用户 2026-12-09 授权“很多东西可以先做出来，不要一直等我决定”）
 
 ## 背景：用户反馈
 

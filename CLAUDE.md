@@ -17,10 +17,10 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 
 - 会员与股票仓位成本分析：会员专属，固定仓位买卖、摊薄成本、分仓合仓血缘和平仓结算。
 
-当前状态（2026-12-09 核对）：
+当前状态（2026-12-10 核对）：
 
 - 开发代码数据库最新 schema 为 v15（`dou_dizhu_individual_extra_doubles`），以 `server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
-- 生产已完成 release `20261209050926-ddc08a17c20b`（commit `ddc08a1`），生产数据库为 v15；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
+- 生产已完成 release `20261210080930-f4804e12f70e`（commit `f4804e1`），生产数据库为 v15；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
 - 生产状态以 `bash release-sh/deploy-prod.sh status` 的实时输出为准，不要凭本文件或记忆假设。
 
 ## 技术栈
@@ -188,7 +188,7 @@ bash release-sh/deploy-prod.sh rollback
 - 生产备份：`/var/backups/scorehub/`
 - 生产数据库：`server/db-data/accounting.db`
 
-已完成的最近生产发布：release `20261209050926-ddc08a17c20b`，commit `ddc08a17c20b`，生产 schema v15（无 migration）。上线 flowbyte.page 域名迁移：主站切到 `www.flowbyte.page`（新证书），`flowbyte.page`、HTTP 与旧域名 `flowbyte.online`（含 www）均 301 到新主站并保留路径和参数。备份位于 `/var/backups/scorehub/20261209050926-ddc08a17c20b/`；维护已解除，新域名首页与 `/api/auth/status` 为 HTTP 200，匿名斗地主列表为 HTTP 401。
+已完成的最近生产发布：release `20261210080930-f4804e12f70e`，commit `f4804e12f70e`，生产 schema v15（无 migration）。上线桌球图文指南与建局默认/高级设置分层，并带上开发测试账号一键登录与 worktree 开发端口改动。备份位于 `/var/backups/scorehub/20261210080930-f4804e12f70e/`；维护已解除，首页、`/api/auth/status` 与指南截图为 HTTP 200，匿名中式八球列表为 HTTP 401。
 
 ## 单人本地开发到生产工作流
 
