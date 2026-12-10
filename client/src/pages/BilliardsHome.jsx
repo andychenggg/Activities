@@ -7,7 +7,7 @@ import {
     Typography,
 } from "@mui/material";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
-import PoolOutlinedIcon from "@mui/icons-material/PoolOutlined";
+import { EightBallIcon } from "../components/GameIcons";
 import { useNavigate } from "react-router-dom";
 import eightBallMark from "../../../asset/billiards-eight-ball-mark.png";
 import nineBallMark from "../../../asset/billiards-nine-ball-mark.png";
@@ -63,7 +63,7 @@ export default function BilliardsHome() {
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={2.5} alignItems={{ xs: "flex-start", sm: "center" }} justifyContent="space-between">
                         <Box>
                             <Stack direction="row" spacing={1} alignItems="center">
-                                <PoolOutlinedIcon fontSize="small" />
+                                <EightBallIcon fontSize="small" />
                                 <Typography sx={{ fontSize: 13, fontWeight: 900, letterSpacing: 1 }}>SCOREHUB · BILLIARDS</Typography>
                             </Stack>
                             <Typography component="h1" variant="h4" sx={{ mt: 1.25, fontWeight: 900 }}>

@@ -26,7 +26,7 @@ import ElectricBoltOutlinedIcon from "@mui/icons-material/ElectricBoltOutlined";
 import LinkOutlinedIcon from "@mui/icons-material/LinkOutlined";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import ReplayIcon from "@mui/icons-material/Replay";
-import StyleOutlinedIcon from "@mui/icons-material/StyleOutlined";
+import { BigTwoIcon } from "../components/GameIcons";
 import WarningAmberOutlinedIcon from "@mui/icons-material/WarningAmberOutlined";
 import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOutlined";
 import { useNavigate, useParams } from "react-router-dom";
@@ -100,7 +100,7 @@ export default function BigTwoGame() {
         return [
             { label: "本局 MVP", name: summary[0].name, value: `${numberText(summary[0].total_penalty)} 罚分`, color: "#197444", tint: "#e9f8ef", icon: <WorkspacePremiumOutlinedIcon /> },
             { label: "单把最重", name: highest.name, value: `${numberText(highest.highest_penalty?.penalty || 0)} 分`, color: "#b33d2a", tint: "#fff0ec", icon: <ElectricBoltOutlinedIcon /> },
-            { label: "收 2 最多", name: captured.name, value: `${captured.twos_captured} 张`, color: "#0f67c7", tint: "#eaf3ff", icon: <StyleOutlinedIcon /> },
+            { label: "收 2 最多", name: captured.name, value: `${captured.twos_captured} 张`, color: "#0f67c7", tint: "#eaf3ff", icon: <BigTwoIcon /> },
             { label: "被抓 2 最多", name: caught.name, value: `${caught.caught_twos} 张`, color: "#8a6500", tint: "#fff8dc", icon: <WarningAmberOutlinedIcon /> },
         ];
     }, [detail]);
