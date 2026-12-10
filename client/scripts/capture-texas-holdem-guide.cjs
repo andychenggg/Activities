@@ -9,7 +9,8 @@
  *   1. 在系统临时目录新建一个 SQLite 库，进程内启动真实后端（server/app.js）；
  *   2. 启动本仓库的 Vite（端口 GUIDE_PORT，默认 5180），API 指向该临时后端；
  *   3. 用真实命令接口跑一局 4 人牌局（入座、下注、全下边池、Take、平分、借贷、结束），
- *      在每个状态用 Playwright（390px iPhone 视口）打开真实页面截图并加橙色高亮框。
+ *      在每个状态用 Playwright（390px iPhone 视口）打开真实页面截图并加橙色高亮框；
+ *   4. 再开一张线上对局桌（创建者 + 游客 + 两台电脑），固定牌堆、真实电脑行动，截线上指南图（online-*.jpg）。
  * 不读写开发库或生产库；脚本结束时删除临时库。
  * UI 改动后重新运行本脚本即可让指南截图与页面保持一致。
  */
@@ -44,6 +45,8 @@ function startBackend() {
     process.env.DB_PATH = dbPath;
     process.env.USERS_SEED_PATH = path.join(tempDir, "missing-seed.json");
     process.env.NODE_ENV = "test";
+    // 截图用的 Vite 端口不在默认开发白名单里，只为这个临时后端放行
+    process.env.SCOREHUB_ALLOWED_ORIGINS = BASE_URL;
     const app = require(path.join(SERVER_DIR, "app"));
     const server = app.listen(0, "127.0.0.1");
     return new Promise((resolve) => server.once("listening", () => resolve({ server, tempDir, apiBase: `http://127.0.0.1:${server.address().port}` })));
@@ -108,6 +111,11 @@ function createDriver(apiBase) {
             const { response } = await call("/login", { method: "POST", body: { username: "demo", password: "guide-demo-pass" } });
             hostCookie = response.headers.get("set-cookie").split(";")[0];
             return hostCookie;
+        },
+        async createOnlineGame() {
+            const { data } = await call("/texas-holdem/games", { method: "POST", cookie: hostCookie, body: { name: "周末线上局", seatCount: 4, initialStack: 1000, smallBlind: 10, bigBlind: 20, playMode: "online" } });
+            gameId = data.id;
+            invite = data.inviteToken;
         },
         async createGame() {
             const { data } = await call("/texas-holdem/games", { method: "POST", cookie: hostCookie, body: { name: "周五德州局", seatCount: 6, initialStack: 1000, smallBlind: 10, bigBlind: 20 } });
@@ -195,6 +203,25 @@ async function highlight(locator, label, place = "top") {
         document.body.appendChild(box);
     }, { text: label || "", place });
 }
+
+// 线上桌牌堆：按“按钮左手第一位起”的发牌顺序摆好底牌，公共牌每街先烧一张
+function stackOnlineDeck(holes, board) {
+    const { createDeck } = require(path.join(SERVER_DIR, "texas-holdem-engine"));
+    const used = new Set([...holes.flat(), ...board]);
+    const filler = createDeck().filter((card) => !used.has(card));
+    const deck = [...holes.map((hole) => hole[0]), ...holes.map((hole) => hole[1])];
+    const [f1, f2, f3, turn, river] = board;
+    deck.push(filler.shift(), f1, f2, f3, filler.shift(), turn, filler.shift(), river);
+    return [...deck, ...filler];
+}
+
+// 邀请链接显示成线上真实域名（脚本跑在本机临时端口）。React 轮询重绘会把 value 改回去，
+// 所以换成一个静态副本，只影响截图
+const showRealInviteUrl = (page) => page.locator("input[readonly]").first().evaluate((el) => {
+    const copy = el.cloneNode();
+    copy.value = el.value.replace(/^https?:\/\/[^/]+/, "https://www.flowbyte.page");
+    el.replaceWith(copy);
+});
 
 const clearHighlights = (page) => page.evaluate(() => document.querySelectorAll(".guide-hl").forEach((el) => el.remove()));
 
@@ -301,7 +328,7 @@ const tableSection = (page) => page.locator("div.MuiPaper-root").filter({ has: p
         // 创建者：复制邀请链接 + 开始第一手
         page = await view("小明");
         // 邀请链接显示成线上真实域名（脚本跑在本机临时端口，用户实际看到的是正式网址）
-        await page.locator("input[readonly]").first().evaluate((el, url) => { el.value = url; }, `https://www.flowbyte.page/?texas=${driver.invite}`);
+        await showRealInviteUrl(page);
         await highlight(page.locator("input[readonly]").first().locator("xpath=ancestor::div[contains(@class,'MuiTextField-root')]"), "复制发到群里");
         await highlight(page.getByRole("button", { name: "开始第一手" }), "人齐了点这里", "bottom");
         await shotRegion(page, "step-invite", [page.locator("h1").first(), tableSection(page)], { padTop: 40, padBottom: 34 });
@@ -440,6 +467,108 @@ const tableSection = (page) => page.locator("div.MuiPaper-root").filter({ has: p
         await viewer.waitForTimeout(500);
         await highlight(viewer.locator(".MuiAlert-root").first(), "链接变成只读战绩");
         await shotRegion(viewer, "feature-readonly", [viewer.locator(".MuiAlert-root").first(), section(viewer, "牌局统计")], { padTop: 30 });
+
+        // ================= 线上对局 =================
+        // 固定牌堆让截图稳定；时钟与电脑随机数保持真实，电脑按真实策略和 1-2 秒延迟行动
+        require(path.join(SERVER_DIR, "texas-holdem-online")).setTestHooks({
+            deck: () => stackOnlineDeck([["9c", "9d"], ["7h", "6h"], ["Kd", "Qc"], ["As", "Ks"]], ["Ah", "Kh", "5c", "2d", "8s"]),
+        });
+        page = pages.小明;
+        await page.goto(`${BASE_URL}/games/texas-holdem`, { waitUntil: "networkidle" });
+        await page.getByRole("button", { name: "创建新牌局" }).first().click();
+        await page.waitForTimeout(500);
+        const onlineDialog = page.locator(".MuiDialog-paper").first();
+        await onlineDialog.getByRole("button", { name: /线上对局/ }).click();
+        await page.waitForTimeout(300);
+        await highlight(onlineDialog.locator("[data-guide=play-mode]"), "选「线上对局」");
+        await highlight(onlineDialog.getByRole("button", { name: "创建并进入牌桌" }), "点这里");
+        await shot(onlineDialog, "online-create");
+        await page.keyboard.press("Escape");
+
+        await driver.createOnlineGame();
+        await driver.join("阿杰");
+        // 创建者复制邀请链接；朋友打开后点空座位「坐下」
+        page = await view("小明");
+        await showRealInviteUrl(page);
+        await highlight(page.locator("input[readonly]").first().locator("xpath=ancestor::div[contains(@class,'MuiTextField-root')]"), "复制发到群里");
+        await shotRegion(page, "online-invite", [page.locator("[data-guide=online-header]")], { padTop: 10, padBottom: 12 });
+        pages.阿杰 = await openGuest("阿杰");
+        page = await view("阿杰");
+        await highlight(page.getByRole("button", { name: "坐下" }).first(), "点空座坐下");
+        await shotRegion(page, "online-sit", [page.locator("[data-guide=online-seats]")], { padTop: 30, padBottom: 12 });
+        await driver.command("阿杰", "sit_down", { seatIndex: 1 });
+        page = await view("小明");
+        await page.getByRole("button", { name: "加电脑" }).first().click();
+        await page.waitForTimeout(400);
+        const botMenu = page.locator(".MuiMenu-paper").first();
+        await highlight(botMenu, "三档难度");
+        await shotRegion(page, "online-add-bot", [page.locator("[data-guide=online-seats]"), botMenu], { padTop: 30, padBottom: 12 });
+        await botMenu.getByRole("menuitem", { name: /^困难/ }).click();
+        await page.waitForTimeout(800);
+        await driver.command("小明", "add_bot", { level: "normal" });
+        await driver.command("小明", "start_game");
+
+        // 推进到满足条件：电脑靠轮询行动，游客阿杰能过就过、否则跟注
+        const hostSeatId = (await driver.seatOf("小明")).id;
+        const jieSeatId = (await driver.seatOf("阿杰")).id;
+        const playUntil = async (done) => {
+            for (let i = 0; i < 200; i += 1) {
+                const snap = await driver.snapshot();
+                if (done(snap)) return snap;
+                const hand = snap.online.hand;
+                if (hand && hand.current_seat_id === jieSeatId) {
+                    await driver.command("阿杰", "act", { action: "check" }).catch(() => driver.command("阿杰", "act", { action: "call" }));
+                }
+                await sleep(400);
+            }
+            throw new Error("线上牌局没有推进到预期状态");
+        };
+        await playUntil((snap) => snap.online.hand?.current_seat_id === hostSeatId);
+        page = await view("小明");
+        await highlight(page.locator("[data-guide=online-actions]"), "轮到你：点一个", "bottom");
+        await shotRegion(page, "online-turn", [page.locator("[data-guide=online-board]"), page.locator("[data-guide=my-hand]")], { padTop: 8, padBottom: 30 });
+        await shotRegion(page, "online-actions", [page.locator("[data-guide=online-actions]")], { padTop: 12, padBottom: 30 });
+        await clearHighlights(page);
+        for (const role of ["BTN", "SB", "BB"]) await highlight(page.locator("[data-guide=online-seats] .MuiChip-root").filter({ hasText: new RegExp(`^${role}$`) }).first(), role);
+        await shotRegion(page, "online-positions", [page.locator("[data-guide=online-seats]")], { padTop: 30, padBottom: 12 });
+
+        // 创建者一律跟注/过牌，打到摊牌
+        await playUntil((snap) => {
+            const hand = snap.online.hand;
+            if (hand?.current_seat_id === hostSeatId) {
+                driver.command("小明", "act", { action: hand.legal_actions.can_check ? "check" : "call" }).catch(() => {});
+            }
+            return !hand && snap.online.last_hand;
+        });
+        page = await view("小明");
+        await highlight(page.locator("[data-guide=online-board]").locator("div.MuiBox-root").last(), "自动比牌分池");
+        await shotRegion(page, "online-result", [page.locator("[data-guide=online-board]"), page.locator("[data-guide=online-seats]")], { padTop: 8, padBottom: 12 });
+
+        await page.getByRole("button", { name: "电脑怎么出牌？" }).click();
+        await page.waitForTimeout(500);
+        await shot(page.locator(".MuiDialog-paper").first(), "online-bot-help");
+        await page.keyboard.press("Escape");
+
+        // 下一手开始后：上一手回顾
+        await playUntil((snap) => snap.online.hand && snap.online.last_hand);
+        page = await view("小明");
+        await highlight(page.locator("[data-guide=last-hand]"), "上一手谁赢了");
+        await shotRegion(page, "online-last-hand", [page.locator("[data-guide=last-hand]")], { padTop: 30, padBottom: 12 });
+
+        // 创建者暂停：倒计时冻结
+        await driver.command("小明", "pause_game");
+        page = await view("小明");
+        await highlight(page.locator("[data-guide=pause]"), "点继续接着打");
+        await highlight(page.locator("[data-guide=online-status]"), "已暂停");
+        await showRealInviteUrl(page);
+        await shotRegion(page, "online-pause", [page.locator("[data-guide=online-header]"), page.locator("[data-guide=online-board]")], { padTop: 10, padBottom: 12 });
+        await driver.command("小明", "resume_game");
+
+        // 散场：本桌战绩
+        await driver.command("小明", "end_game");
+        page = await view("小明");
+        await highlight(page.locator("[data-guide=online-stats] thead th").nth(3), "谁赢多少");
+        await shotRegion(page, "online-settle", [page.locator("[data-guide=online-stats]")], { padTop: 30, padBottom: 12 });
     } finally {
         await browser.close();
         vite.kill();

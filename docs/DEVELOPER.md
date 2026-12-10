@@ -7,7 +7,8 @@
   - `migrations/`, `scripts/migrate-db.js`: schema 版本和显式迁移
   - `schema.sql`: 数据表定义（含 share_links）
   - `users.seed.json`: 默认用户种子（可用 `USERS_SEED_PATH` 覆盖）
-  - `server.Dockerfile`, `docker-compose.yml`
+  - `texas-holdem.js`（底池/边池纯计算）、`texas-holdem-engine.js`（线上发牌、下注、比牌纯引擎）、`texas-holdem-online.js`（线上状态推进与座位视图）、`texas-holdem-bot.js`（三档电脑）、`texas-holdem-routes.js`
+  - `server.Dockerfile`（逐个 COPY 源文件：新增后端模块必须同步加一行，否则容器启动报 MODULE_NOT_FOUND）, `docker-compose.yml`
 - `client/`: Vite + React + MUI 前端
   - `src/App.jsx`: 认证状态、角色保护、模块路由、公共顶栏与分享入口
   - `src/pages/*`: Dashboard、AccountingHome、AccountingActivityPage 及各业务页面
@@ -163,6 +164,10 @@
 - `DELETE /texas-holdem/games/:gameId` — 创建者删除自己已经结束的牌局；等待中或进行中的牌局返回 409，删除通过级联外键清理全部德扑历史数据和邀请链接。
 - `POST /texas-holdem/games/:gameId/commands` — 创建者执行开始、继续下一手、结束、逐街提交/复核、Take、补码、借贷和踢人；`back_to_street_decision` 可撤回主动进入的 Take 并返回当前街道选择；`end_game` 会保留最近一次完成 Take，并丢弃当前未完成手。
 - `POST /texas-holdem/games/:gameId/invite/rotate` — 创建者轮换邀请令牌。
+- 线上对局（schema v16）：创建时传 `playMode: 'online'`（默认 `offline`）、`actionTimeoutSeconds`（15/30/60，默认 30）、`guestCanSit`（默认 true）。线上模式拒绝线下专用命令（逐街提交/复核、Take、手末调整、借贷、补码投票等，409），线下模式拒绝线上专用命令 `act`（fold/check/call/bet/raise/all_in，带 `amount` 为加注到的总额）、`add_bot`/`remove_bot`（创建者，`level` 为 easy/normal/hard）、`request_rebuy` / `respond_rebuy`（`seatId`、`approve`）/ `cancel_rebuy`（只有输光的真人能申请，除申请人外所有在座真人同意才入账，任何人拒绝即作废；无其他真人时直接入账）、`pause_game` / `resume_game`（创建者；暂停时 `advanceOnlineGame` 不推进、`act` 返回 409，继续时把当前行动截止时间与下一手时间顺延暂停时长）和 `update_online_settings`（创建者）。电脑输光在手末离座，不自动补码。摊牌结果展示 8 秒、无人跟注 4 秒。
+- 线上模式没有后台进程：每次 GET 或命令先在事务内调用 `texas-holdem-online.js` 的 `advanceOnlineGame`，按服务器时钟处理超时自动过牌/弃牌、电脑行动（1-2 秒延迟）和结果展示 5 秒后的下一手，有变化才递增 revision。完整牌局状态（含牌堆与所有底牌）只存在 `texas_holdem_online_hands.state_json`，每次推进同步到 `street_entries`、`seats.current_stack`、`hand_players` 和 `take_results`，统计与线下共用。
+- 快照的 `online` 字段由 `buildOnlineView` 按观看者（participant_id）生成，底牌裁剪只在 `texas-holdem-engine.js` 的 `buildSeatView` 一处：只返回观看者自己的底牌和摊牌时赢家/先亮者的牌，不含牌堆。电脑 `texas-holdem-bot.js` 只接收 `{view, level, history, randomInt}`（自己座位的裁剪视图 + 公开行动日志），困难档用蒙特卡洛只对未知牌抽样。`server/test/texas-holdem-online-privacy.test.js` 与 `texas-holdem-bot.test.js` 锁定这些边界。
+- 测试可用 `texas-holdem-online.js` 的 `setTestHooks({ now, random, deck })` 固定时钟、电脑随机数和牌堆（`server/test/helpers/texas-online-harness.js`）。
 - `GET/POST /public/texas-holdem/:inviteToken`、`/join` — 游客读取牌桌、创建观战身份；坐下和站起通过 command 执行。
 - `POST /public/texas-holdem/:inviteToken/commands` — 游客使用观战令牌执行 `sit_down`、`stand_up` 和牌桌记录命令；创建者可通过登录命令 `kick_player` 释放座位。
 - 所有命令都需要 `expectedRevision`；版本过期返回 409。游客加入返回一次性原始座位令牌，服务端只保存令牌哈希。
@@ -209,6 +214,7 @@
 - `chinese_eight_ball_games / chinese_eight_ball_score_events` 保存中式八球球局配置、状态、持久计时和逐次得分；事件固化实际加分，服务端聚合双方积分与普胜/炸清/接清次数。schema v10 为可回退的手动减分调整增加快照，schema v12 增加比赛计时。
 - `chase_score_games / chase_score_players / chase_score_events / chase_score_event_results` 保存 2/3 人追分配置、生命周期、持久计时、逐人初始分、事件快照和实际增减分；`is_manual` 标记直接改分账本项，汇总时不增加五类类型次数，schema v9、v11、v12 通过显式 migration 升级。
 - `texas_holdem_games / texas_holdem_participants / texas_holdem_seats / texas_holdem_invites / texas_holdem_hands / texas_holdem_hand_players / texas_holdem_street_entries / texas_holdem_take_results / texas_holdem_stack_adjustments / texas_holdem_loans / texas_holdem_loan_confirmations / texas_holdem_bankroll_votes / texas_holdem_events` 保存现金桌配置、参与者观战身份、座位、四街投入、Take、手末筹码复核、借贷确认和协作事件；schema v6 通过显式 migration 升级。
+- schema v16 为德扑增加线上对局：`texas_holdem_games.play_mode / action_timeout_seconds / guest_can_sit / online_next_hand_at`、`texas_holdem_participants.is_bot / bot_level`、`texas_holdem_games.online_paused_at`、`texas_holdem_seats.timeout_streak / rebuy_requested_at`，新表 `texas_holdem_rebuy_approvals`（补码同意记录，`UNIQUE(seat_id, voter_participant_id)`）、`texas_holdem_online_hands`（每手完整引擎状态，仅服务端读取）与 `texas_holdem_actions`（行动日志，`UNIQUE(hand_id, seq)`，超时/暂离自动行动记 `auto_reason`）。旧牌局默认 `offline`，行为不变。
 
 ## 前端要点
 - 普通用户登录后进入 Dashboard，再进入具体子功能；受保护路由会在登录后恢复原目标 URL。
@@ -234,8 +240,9 @@
 - 牌局进入 `settled` 后座位操作锁定；前端隐藏站起/坐下/踢出入口，后端相关 command 统一返回 `409`。
 - 德扑四街输入代表实际入池额，未跟注退回需在录入前扣除；系统根据累计投入层级计算主池和边池，Take 页面按每人总额输入并由服务端验证池级资格。
 - 德扑底池资格展示使用座位索引标签（例如“座位 3、座位 4”），不直接暴露内部 seat id。
+- 德扑按钮轮转（线上、线下共用 `texas-holdem.js`）：`getNextButtonSeat` 从原按钮座位顺时针找下一个在座玩家，原按钮玩家已离座也不会跳回最小座位号；`resolveButtonSeat` 在开新一手时把已空的预定按钮座位顺延到下一位。最少 2 人开局，单挑时按钮兼小盲。
 - 德扑 `buildPots` 合并相邻且资格相同的分层：弃牌玩家投入较少不会产生边池，只有资格不同（有人全下）时才拆出边池；`pot_index` 按合并后顺序从 0 编号。
 - 德扑每条街需要提交/确认的玩家是“本街有记录”的玩家（本街开始时仍在手中）；本街弃牌者仍需确认，之前街道已弃牌者不再参与。
-- 德扑指南：`client/src/components/texasHoldem/TexasHoldemGuide.jsx`，“怎么玩”弹窗与指南共用 `texasHoldemConcepts.js`。插图由 `client/scripts/capture-texas-holdem-guide.cjs` 生成：脚本在系统临时目录新建 SQLite 库、进程内启动真实后端、在 5180 端口启动 Vite，通过真实命令打完几手后用 Playwright（390px）截图到 `client/public/guide/texas-holdem/`，不读写开发库/生产库。UI 改动后运行 `NODE_PATH=<含 playwright-core 的 node_modules> node client/scripts/capture-texas-holdem-guide.cjs` 重新生成。
+- 德扑指南：`client/src/components/texasHoldem/TexasHoldemGuide.jsx`，“怎么玩”弹窗与指南共用 `texasHoldemConcepts.js`。插图由 `client/scripts/capture-texas-holdem-guide.cjs` 生成：脚本在系统临时目录新建 SQLite 库、进程内启动真实后端、在 5180 端口启动 Vite，通过真实命令打完几手后用 Playwright（390px）截图到 `client/public/guide/texas-holdem/`，不读写开发库/生产库。脚本最后再开一张线上桌（固定牌堆，时钟和电脑决策保持真实）截 `online-*.jpg`；临时后端用 `SCOREHUB_ALLOWED_ORIGINS` 放行 5180。线上牌桌组件为 `client/src/components/TexasHoldemOnlineTable.jsx`，说明弹窗为 `texasHoldem/TexasHoldemOnlineHelpDialog.jsx`。指南分线下/线上两个标签（列表页 `?guide=online` 直接打开线上标签）；玩法的名称、颜色、图标统一来自 `texasHoldem/texasModes.js`，列表卡片和两种牌桌标题用 `TexasModeBadge`。牌面组件 `texasHoldem/PlayingCard.jsx` 由线上牌桌和指南“规则简介”共用；规则简介沿用“【小标题】+ 术语（一句解释）+ 下方小图 + 因此……”的写法。UI 改动后运行 `NODE_PATH=<含 playwright-core 的 node_modules> node client/scripts/capture-texas-holdem-guide.cjs` 重新生成。
 - 更新依赖或构建时请使用 Node 20+，避免 better-sqlite3 引擎警告。
 - 正式数据库迁移必须由统一发布脚本显式执行，不得依赖应用启动自动升级，也不得用开发数据库覆盖生产数据库。

@@ -1,11 +1,11 @@
 # 德州扑克：线上对局（无纸牌真打）
 
-负责：Claude（计划阶段，用户确认开工后在独立 worktree 实施）
-工作区：待定（开工时创建 `.claude/worktrees/texas-holdem-online-*`）
+负责：Claude（开发完成，待用户验收）
+工作区：`/root/code/Activities/.claude/worktrees/quirky-mcnulty-4ab33e`（分支 `claude/quirky-mcnulty-4ab33e`）
 计划改动的主要文件：`server/texas-holdem*.js`、新增 `server/texas-holdem-engine.js`、`server/schema.sql`、`server/migrations/index.js`、`client/src/components/TexasHoldemTable.jsx`、`client/src/pages/TexasHoldem*.jsx`、`client/src/api/api.js`
 schema：占用 v16
 
-状态：计划已全部确认，待开工（2026-12-10）
+状态：开发完成，待用户验收后合并与发布（2026-12-10，详情见 `execution/texas-holdem-online/EXECUTION.md`）
 
 ## 背景
 
@@ -74,4 +74,4 @@ ScoreHub 现有游戏模块都只做线下记分。用户希望拓宽边界，�
 - 轮询负载：多桌同时进行时请求量上升。必要时把 WebSocket 另行立项。
 - 电脑玩家不能拖慢真人：策略计算必须轻量且有上限。
 
-最后更新：2026-12-10（待确认问题已全部确认）
+最后更新：2026-12-10（7 步已在 worktree 分支完成，未合并 master、未发布）

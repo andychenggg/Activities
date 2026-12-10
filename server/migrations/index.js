@@ -230,10 +230,69 @@ const migrations = [
         },
     },
     {
-        // v16 由线上德扑占用（另一分支）；若本分支先合并，按约定顺延/调整版本号后重新测试。
+        version: 16,
+        name: 'texas_holdem_online_play',
+        up(db) {
+            // 新库在更早的 migration 中已用 schema.sql 建好全部德扑表；极简测试库可能没有，按存在性处理
+            if (!tableExists(db, 'texas_holdem_games')) return;
+            addColumnIfMissing(db, 'texas_holdem_games', 'play_mode', "TEXT NOT NULL DEFAULT 'offline' CHECK (play_mode IN ('offline', 'online'))");
+            addColumnIfMissing(db, 'texas_holdem_games', 'action_timeout_seconds', 'INTEGER NOT NULL DEFAULT 30 CHECK (action_timeout_seconds IN (15, 30, 60))');
+            addColumnIfMissing(db, 'texas_holdem_games', 'guest_can_sit', 'INTEGER NOT NULL DEFAULT 1 CHECK (guest_can_sit IN (0, 1))');
+            addColumnIfMissing(db, 'texas_holdem_games', 'online_next_hand_at', 'INTEGER');
+            addColumnIfMissing(db, 'texas_holdem_participants', 'is_bot', 'INTEGER NOT NULL DEFAULT 0 CHECK (is_bot IN (0, 1))');
+            addColumnIfMissing(db, 'texas_holdem_participants', 'bot_level', "TEXT CHECK (bot_level IS NULL OR bot_level IN ('easy', 'normal', 'hard'))");
+            addColumnIfMissing(db, 'texas_holdem_games', 'online_paused_at', 'INTEGER');
+            addColumnIfMissing(db, 'texas_holdem_seats', 'timeout_streak', 'INTEGER NOT NULL DEFAULT 0 CHECK (timeout_streak >= 0)');
+            addColumnIfMissing(db, 'texas_holdem_seats', 'rebuy_requested_at', 'INTEGER');
+            db.exec(`
+                CREATE TABLE IF NOT EXISTS texas_holdem_online_hands (
+                    hand_id INTEGER PRIMARY KEY,
+                    state_json TEXT NOT NULL,
+                    current_seat_id INTEGER,
+                    action_deadline_ms INTEGER,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(hand_id) REFERENCES texas_holdem_hands(id) ON DELETE CASCADE,
+                    FOREIGN KEY(current_seat_id) REFERENCES texas_holdem_seats(id) ON DELETE SET NULL
+                );
+                CREATE TABLE IF NOT EXISTS texas_holdem_rebuy_approvals (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    seat_id INTEGER NOT NULL,
+                    voter_participant_id INTEGER NOT NULL,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(seat_id) REFERENCES texas_holdem_seats(id) ON DELETE CASCADE,
+                    FOREIGN KEY(voter_participant_id) REFERENCES texas_holdem_participants(id) ON DELETE CASCADE,
+                    UNIQUE(seat_id, voter_participant_id)
+                );
+                CREATE TABLE IF NOT EXISTS texas_holdem_actions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    game_id INTEGER NOT NULL,
+                    hand_id INTEGER NOT NULL,
+                    seq INTEGER NOT NULL CHECK (seq > 0),
+                    street TEXT NOT NULL CHECK (street IN ('preflop', 'flop', 'turn', 'river')),
+                    seat_id INTEGER,
+                    participant_id INTEGER,
+                    action TEXT NOT NULL CHECK (action IN ('small_blind', 'big_blind', 'fold', 'check', 'call', 'bet', 'raise', 'all_in', 'uncalled_return')),
+                    amount INTEGER NOT NULL DEFAULT 0 CHECK (amount >= 0),
+                    to_amount INTEGER NOT NULL DEFAULT 0 CHECK (to_amount >= 0),
+                    auto_reason TEXT CHECK (auto_reason IS NULL OR auto_reason IN ('timeout', 'away')),
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(game_id) REFERENCES texas_holdem_games(id) ON DELETE CASCADE,
+                    FOREIGN KEY(hand_id) REFERENCES texas_holdem_hands(id) ON DELETE CASCADE,
+                    FOREIGN KEY(seat_id) REFERENCES texas_holdem_seats(id) ON DELETE SET NULL,
+                    FOREIGN KEY(participant_id) REFERENCES texas_holdem_participants(id) ON DELETE SET NULL,
+                    UNIQUE(hand_id, seq)
+                );
+                CREATE INDEX IF NOT EXISTS idx_texas_holdem_actions_game_participant ON texas_holdem_actions(game_id, participant_id);
+            `);
+        },
+    },
+    {
         version: 17,
         name: 'dou_dizhu_online_play',
         up(db) {
+            // 新库已由 schema.sql 建好斗地主表；只含其他模块的极简测试库没有，按存在性处理
+            if (!tableExists(db, 'dou_dizhu_games')) return;
             addColumnIfMissing(db, 'dou_dizhu_games', 'play_mode', "TEXT NOT NULL DEFAULT 'offline' CHECK (play_mode IN ('offline', 'online'))");
             addColumnIfMissing(db, 'dou_dizhu_games', 'revision', 'INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0)');
             addColumnIfMissing(db, 'dou_dizhu_games', 'online_variant', "TEXT CHECK (online_variant IS NULL OR online_variant IN ('classic', 'laizi', 'no_shuffle'))");
@@ -323,6 +382,7 @@ function getTableCounts(db) {
         'texas_holdem_participants',
         'texas_holdem_hand_players', 'texas_holdem_street_entries', 'texas_holdem_take_results',
         'texas_holdem_loans', 'texas_holdem_loan_confirmations', 'texas_holdem_bankroll_votes', 'texas_holdem_stack_adjustments', 'texas_holdem_events',
+        'texas_holdem_online_hands', 'texas_holdem_actions', 'texas_holdem_rebuy_approvals',
     ];
     return Object.fromEntries(tables.map(table => {
         const count = tableExists(db, table) ? db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count : 0;

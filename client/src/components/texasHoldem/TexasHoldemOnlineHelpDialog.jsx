@@ -1,0 +1,65 @@
+import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, Typography } from "@mui/material";
+
+const PLAY_LINES = [
+    "系统洗牌发牌：你的两张底牌只有你自己能看到，公共牌按街翻开。",
+    "轮到你时底部出现按钮：弃牌、过牌/跟注、下注/加注（可拖动或点“半池”“一池”）、全下。",
+    "每条街下完注自动发下一街；摊牌、比牌、分主池边池都由系统完成；摊牌结果展示 8 秒（无人跟注 4 秒）后自动开始下一手，新一手里还能在「上一手回顾」看亮出的牌和每人输赢。",
+    "按钮位和大小盲每手自动轮转，盲注自动扣除。",
+];
+
+const RULE_LINES = [
+    ["行动限时", "默认 30 秒（创建者可改 15/60 秒）。到时能过牌就自动过牌，否则自动弃牌。"],
+    ["连续超时", "连续两手都超时会自动「暂离」：座位和筹码保留，点「回到座位」继续。"],
+    ["暂停", "创建者可随时点「暂停」：倒计时冻结、电脑不行动、不开下一手；点「继续」从剩余时间接着打。"],
+    ["亮牌规则", "被跟注到摊牌时，赢家必须亮牌，输家自动盖牌；没人跟注的赢家不亮。有人全下且没人能再下注时，所有人提前亮牌再发完公共牌。"],
+    ["筹码与补码", "只用虚拟筹码，输光就离桌，要珍惜。输光后可以「申请补码」一份初始筹码，桌上其他真人全部同意才入账（计入买入），有人拒绝则作废。"],
+    ["对手全下不够", "对手全下的筹码比你少时，你最多只会输掉他那么多，多出来的筹码留在你手里（不是补码）。"],
+    ["牌型大小", "同花顺 > 四条 > 葫芦 > 同花 > 顺子 > 三条 > 两对 > 一对 > 高牌；A-2-3-4-5 是最小的顺子。"],
+];
+
+const BOT_LINES = [
+    ["电脑看不到你的牌", "电脑和你拿到的是同一份信息：自己的两张底牌、公共牌、每人筹码、底池和大家的下注记录。它拿不到牌堆，也看不到任何人没亮出的底牌——服务端在结构上只把这份“座位视角”交给电脑，并有自动化测试锁定。"],
+    ["三档共同点", "都按朋友局偏松、敢打敢诈的风格：大约四成多的手会入池；会开池加注、3bet、持续下注，好牌下重注、听牌半诈唬，对手少时也会拿空气牌诈唬。都会看自己的筹码：跟注要动用的筹码比例越大，要求的牌越好；只有很强的牌或筹码很短时才全下；输光就离座，不会自动补码。"],
+    ["简单", "只看自己的牌好不好：好牌跟注或加注，差牌就放弃，随机性较大，偶尔乱诈唬。不算底池赔率。"],
+    ["普通", "在牌力之外再算底池赔率（跟注划不划算）和位置（越晚行动越积极、后位开池更宽）；翻牌前加注过的一方翻牌后常会继续下注。"],
+    ["困难", "再加上两样：一是统计对手过去的公开下注习惯（爱加注还是爱弃牌，对爱弃牌的人诈唬更多）；二是蒙特卡洛估算胜率——把自己看不到的牌随机发给对手、补完公共牌，模拟几百次看自己赢的比例。只对“可能的牌”抽样，不偷看。"],
+    ["电脑的节奏", "轮到电脑时它会停 1-2 秒再行动；牌桌至少要有一名真人，电脑不会自己开局。只有创建者能加入或移除电脑，移除在当前这手打完后生效；电脑输光会自动离座，需要时再加。"],
+];
+
+function Lines({ items }) {
+    return (
+        <Stack spacing={1.1}>
+            {items.map(([title, text]) => (
+                <Box key={title} sx={{ p: 1.25, borderRadius: "8px", bgcolor: "#f8fafc" }}>
+                    <Typography sx={{ fontSize: 13.5, fontWeight: 900, color: "#102033" }}>{title}</Typography>
+                    <Typography sx={{ mt: 0.25, fontSize: 13, color: "#33445a", lineHeight: 1.7 }}>{text}</Typography>
+                </Box>
+            ))}
+        </Stack>
+    );
+}
+
+export default function TexasHoldemOnlineHelpDialog({ open, tab = "play", onTabChange, onClose, onOpenGuide }) {
+    return (
+        <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" PaperProps={{ sx: { borderRadius: "10px" } }}>
+            <DialogTitle sx={{ fontWeight: 900, pb: 0.5 }}>线上对局说明</DialogTitle>
+            <Tabs value={tab} onChange={(_, value) => onTabChange?.(value)} sx={{ px: 2 }}>
+                <Tab value="play" label="怎么玩" />
+                <Tab value="bots" label="电脑怎么出牌？" />
+            </Tabs>
+            <DialogContent dividers>
+                {tab === "play" ? (
+                    <Stack spacing={1.5}>
+                        <Stack spacing={0.6}>
+                            {PLAY_LINES.map((line, index) => (
+                                <Typography key={line} sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>{index + 1}、{line}</Typography>
+                            ))}
+                        </Stack>
+                        <Lines items={RULE_LINES} />
+                    </Stack>
+                ) : <Lines items={BOT_LINES} />}
+            </DialogContent>
+            <DialogActions sx={{ p: 2 }}>{onOpenGuide && <Button onClick={onOpenGuide} sx={{ mr: "auto" }}>看图文指南</Button>}<Button variant="contained" onClick={onClose}>知道了</Button></DialogActions>
+        </Dialog>
+    );
+}

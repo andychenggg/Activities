@@ -53,9 +53,9 @@ const SECTIONS = [
             {
                 id: "texas-holdem",
                 name: "德州扑克",
-                description: "有牌没筹码？每人用手机当筹码，自动算底池、边池和输赢。",
+                description: "有牌没筹码？手机当筹码自动算边池；没有牌也能线上对战、加电脑补位。",
                 path: "/games/texas-holdem",
-                modes: ["线下记分"],
+                modes: ["线下记分", "线上对战"],
                 accent: "#2563eb",
                 tint: "#eaf2ff",
                 icon: PokerChipIcon,

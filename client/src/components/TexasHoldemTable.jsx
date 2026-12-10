@@ -36,6 +36,7 @@ import ThumbUpAltOutlinedIcon from "@mui/icons-material/ThumbUpAltOutlined";
 import HelpOutlineOutlinedIcon from "@mui/icons-material/HelpOutlineOutlined";
 import { getPositionLabels } from "../utils/texasHoldemPositions";
 import TexasHoldemRulesDialog from "./texasHoldem/TexasHoldemRulesDialog";
+import TexasModeBadge from "./texasHoldem/TexasModeBadge";
 
 const wideOnly = { display: { xs: "none", sm: "table-cell" } };
 const numberText = (value) => new Intl.NumberFormat("zh-CN").format(Number(value || 0));
@@ -218,8 +219,8 @@ export default function TexasHoldemTable({ snapshot, actorSeatId, actorStatus, c
                     <Stack direction="row" alignItems="flex-start" spacing={0.75}>
                         {onBack && <Tooltip title="返回牌局列表"><IconButton onClick={onBack} sx={{ mt: 0.35, color: "#33445a" }}><ArrowBackOutlinedIcon /></IconButton></Tooltip>}
                         <Box>
-                            <Typography sx={{ color: "#2563eb", fontSize: 13, fontWeight: 900, letterSpacing: 0.2 }}>TEXAS HOLD'EM CASH TABLE</Typography>
-                            <Typography component="h1" variant="h4" sx={{ mt: 0.5, fontWeight: 900, color: "#102033" }}>{game.name}</Typography>
+                            <TexasModeBadge playMode="offline" withHint size="small" />
+                            <Typography component="h1" variant="h4" sx={{ mt: 0.75, fontWeight: 900, color: "#102033" }}>{game.name}</Typography>
                             <Typography sx={{ mt: 0.7, color: "#66758a" }}>{game.seat_count} 人 · 初始 {numberText(game.initial_stack)} · 盲注 {numberText(game.small_blind)} / {numberText(game.big_blind)}</Typography>
                         </Box>
                     </Stack>
