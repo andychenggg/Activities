@@ -181,58 +181,68 @@ function decideBotAction({ view, level = 'normal', history = {}, randomInt = cry
     const me = view.players.find(player => player.seat_id === view.viewer_seat_id);
     if (!me || !Array.isArray(me.hole) || me.hole.length !== 2) return legal.can_check ? { type: 'check' } : { type: 'fold' };
     const r = () => randomUnit(randomInt);
+    const preflop = view.board.length === 0;
     const potAfterCall = view.pot_total + legal.call_amount;
     const potOdds = legal.call_amount > 0 ? legal.call_amount / potAfterCall : 0;
+    // 筹码意识：跟注要动用的自己筹码比例越大，要求的牌越好（输光就出局，补码要全桌同意）
+    const stackBehind = Math.max(1, Number(me.stack) || 0);
+    const risk = Math.min(1, legal.call_amount / stackBehind);
     const opponents = view.players.filter(player => player.seat_id !== me.seat_id && !player.folded).length;
+    const position = positionFactor(view, me);
 
     let strength;
     let callBar;
     let raiseBar;
     let bluff;
+    let float;
     let fraction;
     if (level === 'easy') {
-        // 只看自身牌力，带较大随机波动；不考虑下注大小
-        strength = madeHandStrength(me.hole, view.board) + (r() - 0.5) * 0.2;
-        callBar = view.board.length === 0 ? 0.3 : 0.35;
-        raiseBar = 0.8;
-        bluff = 0.03;
+        // 只看自身牌力，随机波动大；不算底池赔率，但也怕一次输掉大半筹码
+        strength = madeHandStrength(me.hole, view.board) + (r() - 0.5) * 0.24;
+        callBar = (preflop ? 0.23 : 0.25) + risk * 0.45;
+        raiseBar = 0.78;
+        bluff = 0.05;
+        float = 0.12;
         fraction = 0.5;
     } else if (level === 'hard') {
         const knownCards = view.players.filter(player => player.seat_id !== me.seat_id && Array.isArray(player.hole)).flatMap(player => player.hole);
-        const equity = estimateEquity({ hole: me.hole, board: view.board, opponents, knownCards, randomInt });
+        // 翻牌前多数人会弃牌，按最多两名实际对手估胜率
+        const effective = preflop ? Math.min(opponents, 2) : opponents;
+        const equity = estimateEquity({ hole: me.hole, board: view.board, opponents: effective, knownCards, randomInt });
         const profile = opponentProfile(view, me, history);
-        const position = positionFactor(view, me);
-        strength = equity + position * 0.04;
+        strength = equity + position * 0.05;
         // 对手越激进越可以跟得宽；对手越爱弃牌越多诈唬
         const looseness = profile.sample >= 3 ? (profile.aggression - 0.3) * 0.15 : 0;
-        callBar = potOdds + 0.03 - looseness;
-        raiseBar = Math.max(0.62, 1 / (opponents + 1) + 0.28);
-        bluff = 0.06 + (profile.sample >= 3 ? Math.max(0, profile.foldRate - 0.4) * 0.3 : 0) + position * 0.04;
+        const implied = preflop ? 0.6 : 0.85;
+        callBar = potOdds * implied + risk * 0.3 + (preflop ? 0.17 : 0.02) - looseness;
+        raiseBar = Math.max(0.6, 1 / (effective + 1) + 0.3);
+        bluff = 0.08 + (profile.sample >= 3 ? Math.max(0, profile.foldRate - 0.4) * 0.3 : 0) + position * 0.05;
+        float = 0.1;
         fraction = 0.55 + r() * 0.25;
     } else {
-        // 普通：粗略牌力折算为多人胜率，再比较底池赔率与位置
+        // 普通：粗略牌力 + 底池赔率 + 位置 + 筹码比例
         const raw = madeHandStrength(me.hole, view.board);
-        const position = positionFactor(view, me);
-        strength = raw ** Math.max(1, opponents * 0.6) * 0.6 + raw * 0.4 + position * 0.05;
-        callBar = Math.max(potOdds + 0.05, view.board.length === 0 ? 0.28 : 0.3);
-        raiseBar = 0.72;
-        bluff = 0.04 + position * 0.04;
+        strength = raw + position * 0.06 - Math.max(0, opponents - 2) * 0.015;
+        callBar = (preflop ? 0.18 + potOdds * 0.2 : 0.2 + potOdds * 0.35) + risk * 0.4;
+        raiseBar = 0.7;
+        bluff = 0.06 + position * 0.05;
+        float = 0.15;
         fraction = 0.6;
     }
 
     if (legal.can_raise && strength >= raiseBar) {
-        return raiseAction(legal, sizeTo(legal, view, fraction));
+        const to = sizeTo(legal, view, fraction);
+        // 加注要压上大半筹码时只拿真正的强牌去推，否则改为跟注/过牌
+        const commit = (to - me.bet) / stackBehind;
+        if (commit < 0.5 || strength >= raiseBar + 0.12) return raiseAction(legal, to);
     }
     if (legal.can_check) {
         if (legal.can_raise && r() < bluff) return raiseAction(legal, sizeTo(legal, view, 0.5));
         return { type: 'check' };
     }
-    if (level === 'easy') {
-        return strength >= callBar ? { type: 'call' } : { type: 'fold' };
-    }
     if (strength >= callBar) return { type: 'call' };
-    // 便宜的跟注偶尔放行，避免被小注轻易打跑
-    if (potOdds < 0.15 && r() < 0.3) return { type: 'call' };
+    // 便宜的跟注偶尔放行（看一张牌、防被小注打跑），代价大时不放
+    if (risk < 0.1 && potOdds < 0.3 && r() < float) return { type: 'call' };
     return { type: 'fold' };
 }
 

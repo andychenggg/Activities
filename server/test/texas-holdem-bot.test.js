@@ -123,3 +123,25 @@ test('bots always produce legal actions and full bot hands conserve chips within
     const average = elapsed / decisions;
     assert.ok(average < 40, `平均决策耗时 ${average.toFixed(1)}ms`);
 });
+
+test('bots weigh their own stack: a playable hand calls a small raise but folds to a whole-stack shove', () => {
+    const facing = action => {
+        const hole = ['Ts', '9s'];
+        const used = new Set(['Kc', 'Qd', ...hole]);
+        const rest = engine.createDeck().filter(card => !used.has(card));
+        const deck = [hole[0], 'Kc', hole[1], 'Qd', ...rest];
+        let state = engine.startHand({ players: [seat(1, 0, 1000), seat(2, 1, 1000)], buttonSeatIndex: 0, smallBlind: 10, bigBlind: 20, deck });
+        state = engine.applyAction(state, 1, action);
+        return engine.buildSeatView(state, 2);
+    };
+    for (const level of BOT_LEVELS) {
+        let smallCalls = 0;
+        let shoveFolds = 0;
+        for (let trial = 0; trial < 20; trial += 1) {
+            if (decideBotAction({ view: facing({ type: 'raise', amount: 60 }), level }).type !== 'fold') smallCalls += 1;
+            if (decideBotAction({ view: facing({ type: 'all_in' }), level }).type === 'fold') shoveFolds += 1;
+        }
+        assert.ok(smallCalls >= 18, `${level} T9s 面对小加注应继续：${smallCalls}/20`);
+        assert.equal(shoveFolds, 20, `${level} T9s 面对全下整手筹码应弃牌`);
+    }
+});
