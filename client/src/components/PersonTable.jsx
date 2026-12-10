@@ -80,12 +80,27 @@ export default function PersonTable({ people, refresh, activity_id }) {
     /* eslint-enable react-hooks/set-state-in-effect */
 
     // --- 原有逻辑 ---
+    const showRequestError = (e, fallback) => {
+        setErrorMessage(e?.response?.data?.error || fallback);
+        setErrorOpen(true);
+    };
+
     const add = async () => {
         if (!name.trim()) return;
-        await api.addPerson(activity_id, name.trim(), showWeights ? Number(weight) : 1);
-        setName("");
-        setWeight(1);
-        refresh();
+        const nextWeight = showWeights ? Number(weight) : 1;
+        if (!(nextWeight > 0)) {
+            setErrorMessage("份数必须为正数。");
+            setErrorOpen(true);
+            return;
+        }
+        try {
+            await api.addPerson(activity_id, name.trim(), nextWeight);
+            setName("");
+            setWeight(1);
+            refresh();
+        } catch (e) {
+            showRequestError(e, "添加人员失败，请重试");
+        }
     };
 
     const handleLocalChange = (id, field, value) => {
@@ -106,27 +121,40 @@ export default function PersonTable({ people, refresh, activity_id }) {
     };
 
     const saveChanges = async () => {
+        if (localPeople.some(p => !String(p.name ?? "").trim())) {
+            setErrorMessage("人员姓名不能为空。");
+            setErrorOpen(true);
+            return;
+        }
         const updates = localPeople.map(async (localP) => {
             const originalP = people.find(p => p.id === localP.id);
             if (!originalP) return null;
             if (localP.name !== originalP.name || Number(localP.weight) !== originalP.weight) {
                 if (Number(localP.weight) <= 0 || isNaN(Number(localP.weight))) return null;
                 return api.updatePerson(localP.id, {
-                    name: localP.name,
+                    name: String(localP.name).trim(),
                     weight: Number(localP.weight),
                 });
             }
             return null;
         });
-        await Promise.all(updates);
+        try {
+            await Promise.all(updates);
+            setShowSuccess(true);
+        } catch (e) {
+            showRequestError(e, "保存失败，请重试");
+        }
         refresh();
-        setShowSuccess(true);
     };
 
     const handleDeleteClick = (id) => setDeleteId(id);
     const confirmDelete = async () => {
         if (deleteId) {
-            await api.deletePerson(deleteId);
+            try {
+                await api.deletePerson(deleteId);
+            } catch (e) {
+                showRequestError(e, "删除失败，请重试");
+            }
             refresh();
             setDeleteId(null);
         }
@@ -181,9 +209,13 @@ export default function PersonTable({ people, refresh, activity_id }) {
             const deletePromises = people.map(p => api.deletePerson(p.id));
             await Promise.all(deletePromises);
 
-            const addPromises = configPersons.map(p =>
-                api.addPerson(activity_id, p.name.trim(), Number(p.weight))
-            );
+            // 旧模板可能有空名字或非正权重：跳过空名字，权重回退为 1，避免服务端校验拒绝
+            const addPromises = configPersons
+                .filter(p => String(p.name ?? "").trim())
+                .map(p => {
+                    const w = Number(p.weight);
+                    return api.addPerson(activity_id, String(p.name).trim(), w > 0 ? w : 1);
+                });
 
             await Promise.all(addPromises);
             refresh();

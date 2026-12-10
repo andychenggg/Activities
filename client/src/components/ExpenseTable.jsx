@@ -131,10 +131,7 @@ export default function ExpenseTable({ expenses, people, refresh, activity_id, i
             const e = validEntries[0];
             api.addExpense(activity_id, Number(e.personId), Number(e.amount), e.note || "")
                 .then(() => resetForm())
-                .catch(() => {
-                    setErrorMsg("提交失败，请重试");
-                    setShowError(true);
-                });
+                .catch((err) => showRequestError(err, "提交失败，请重试"));
             return;
         }
 
@@ -164,17 +161,33 @@ export default function ExpenseTable({ expenses, people, refresh, activity_id, i
             
         const finalNote = `【共${count}笔】 ${details}`; // 最终拼接
 
-        await api.addExpense(activity_id, Number(personId), Number(total), finalNote);
-        resetForm();
+        try {
+            await api.addExpense(activity_id, Number(personId), Number(total), finalNote);
+            resetForm();
+        } catch (e) {
+            showRequestError(e, "提交失败，请重试");
+        }
     };
 
     // 方式B：分别提交
     const submitSeparately = async () => {
         const { data } = submitSummary;
-        await Promise.all(data.map(e => 
-            api.addExpense(activity_id, Number(e.personId), Number(e.amount), e.note)
-        ));
-        resetForm();
+        try {
+            await Promise.all(data.map(e =>
+                api.addExpense(activity_id, Number(e.personId), Number(e.amount), e.note)
+            ));
+            resetForm();
+        } catch (e) {
+            // 部分笔可能已写入：刷新列表并关闭弹窗，避免重复提交
+            setSubmitDialogOpen(false);
+            refresh();
+            showRequestError(e, "部分支出提交失败，请检查列表后重试");
+        }
+    };
+
+    const showRequestError = (e, fallback) => {
+        setErrorMsg(e?.response?.data?.error || fallback);
+        setShowError(true);
     };
 
     const resetForm = () => {
@@ -187,7 +200,11 @@ export default function ExpenseTable({ expenses, people, refresh, activity_id, i
     const handleDeleteClick = (id) => setDeleteId(id);
     const confirmDelete = async () => {
         if (deleteId) {
-            await api.deleteExpense(deleteId);
+            try {
+                await api.deleteExpense(deleteId);
+            } catch (e) {
+                showRequestError(e, "删除失败，请重试");
+            }
             refresh();
             setDeleteId(null);
         }
@@ -227,9 +244,8 @@ export default function ExpenseTable({ expenses, people, refresh, activity_id, i
             setEditOpen(false);
             refresh();
             setShowSuccess(true);
-        } catch {
-            setErrorMsg("修改失败，请重试");
-            setShowError(true);
+        } catch (e) {
+            showRequestError(e, "修改失败，请重试");
         } finally {
             setEditLoading(false);
         }
