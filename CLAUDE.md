@@ -79,6 +79,8 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 - session 数据库保存 token 哈希，前端 Axios 401 拦截器通过 `scorehub:unauthorized` 通知 App 跳转登录。
 - 德扑游客使用独立的 `participant_token_hash`，不占用登录 session。
 - 登录端、公开游客端、只读观众端和管理员端的权限边界必须分别验证。
+- 后端只信任白名单来源（`server/security.js`，可用 `SCOREHUB_ALLOWED_ORIGINS` 覆盖）：跨站写请求一律 403。新增前端端口或域名时同步白名单。
+- 登录与改密码由生产 Nginx 按 IP 限流（超限 429）；生产安全响应头也在 Nginx 模板里，带 `add_header` 的 location 需重复这些头。
 
 ## 数据库与 migration
 
@@ -216,7 +218,7 @@ bash release-sh/deploy-prod.sh rollback
 - 算账人员/支出写接口已于 2026-12-10 补齐资源归属与参数校验（`server/test/accounting-ownership.test.js`）；新增按 ID 操作的接口同样要 JOIN 到 owner 校验。
 - 前端生产 bundle 单 chunk 超 500 kB；继续增大时考虑代码分割。
 - `server/db-data-dev/` 可能累积多个开发库备份，清理前确认具体文件范围。
-- `server/package.json` 同时依赖 `better-sqlite3` 和未使用的 `sqlite3`，不要在无关任务中顺手改依赖。
+- 尚未启用完整 `script-src`/`style-src` CSP；要启用需先逐页验证 MUI 内联样式和图片导出。
 
 ## Git 约定
 
