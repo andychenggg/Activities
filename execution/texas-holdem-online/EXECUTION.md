@@ -42,6 +42,13 @@
   - 线上线下区分不明显、线上缺指南：新增 `texasModes.js` + `TexasModeBadge`（线下蓝色纸牌、线上青色机器人），列表卡片左边框/图标/标签按玩法着色并加“全部 / 线下记分 / 线上对局”筛选，两种牌桌标题上方加玩法标签，建局弹窗的玩法按钮同色。指南拆成两个标签；线上标签为完整指南（七步上手、默认规则、打到一半会遇到的事），新增截图 online-invite、online-sit、online-last-hand、online-pause、online-settle；线上“怎么玩”加“看图文指南”跳到 `?guide=online`。本桌战绩表头在手机上不再折行。用户给的微信公众号参考文章被人机验证拦截，用户随后贴了截图（五子棋禁手简介：居中章节标题、【小标题】分组、术语加粗+括号解释+下方小图、“因此……”收束、【注意事项】【特殊案例】）。据此给线上指南加“规则简介”：流程、牌型大小（复用牌桌 `PlayingCard` 真实牌面，构成牌型的牌高亮）、操作、位置（新增 online-actions、online-positions 截图）、注意事项、特殊案例。
   - 用户反映的“输光后筹码自动多出一些”经查不是补码：第 26 手对方全下 2,123 而用户有 2,190，多出的 67 本就不在风险内；新的结果说明让这一点一目了然。
 
+## 发布进度（2026-12-10 夜）
+
+- 用户说“上线吧，有什么问题你自己决定”。已把 master 合进本分支（CLAUDE.md 冲突：schema 行保留 v16，生产记录行用 master 的 release `20261210094645-900a3939faab`），后端 67/67、前端 lint/build 通过后 master 快进到 `f2386f4` 并 push 到 GitHub。
+- 生产服务器（本机 `/root/code/Activities`）：`deploy-prod.test.sh` 10 项 PASS；`deploy-prod.sh check` 通过，生产库临时副本 v15 → v16 演练成功。
+- **未执行 `deploy-prod.sh all`**：有待执行 migration，脚本要求在交互终端输入 `MIGRATE PROD 16`，CLAUDE.md 规定不得绕过该门禁，AI 不伪造终端代为输入。生产仍为 `900a393`、schema v15，完整性 ok、外键 0。
+- 用户回来后在服务器交互终端执行 `cd /root/code/Activities && bash release-sh/deploy-prod.sh all`，按提示输入 `MIGRATE PROD 16`；之后由 AI 核对 status、首页、`/api/auth/status` 和匿名拒绝路径，并在 CLAUDE.md 记录发布。
+
 ## 待办
 
 - 用户验收（5175 端口，开发测试账号）后决定是否合并 master；合并后发布需要生产 migration v16（`MIGRATE PROD 16`），由用户确认。
