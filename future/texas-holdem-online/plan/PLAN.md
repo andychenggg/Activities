@@ -1,11 +1,11 @@
 # 德州扑克：线上对局（无纸牌真打）
 
-负责：Claude（计划阶段，用户确认开工后在独立 worktree 实施）
-工作区：待定（开工时创建 `.claude/worktrees/texas-holdem-online-*`）
+负责：Claude（实施中）
+工作区：`/root/code/Activities/.claude/worktrees/quirky-mcnulty-4ab33e`（分支 `claude/quirky-mcnulty-4ab33e`）
 计划改动的主要文件：`server/texas-holdem*.js`、新增 `server/texas-holdem-engine.js`、`server/schema.sql`、`server/migrations/index.js`、`client/src/components/TexasHoldemTable.jsx`、`client/src/pages/TexasHoldem*.jsx`、`client/src/api/api.js`
 schema：占用 v16
 
-状态：计划已全部确认，待开工（2026-12-10）
+状态：实施中（2026-12-10 开工，进度见 `execution/texas-holdem-online/EXECUTION.md`）
 
 ## 背景
 
