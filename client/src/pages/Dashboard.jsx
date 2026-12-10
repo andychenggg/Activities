@@ -43,9 +43,9 @@ const SECTIONS = [
             {
                 id: "dou-dizhu",
                 name: "斗地主",
-                description: "3 人，每把记地主、谁赢、炸了几次，自动算积分并生成战绩图。",
+                description: "3 人，线下记地主、谁赢、炸了几次；也能在线上和朋友或电脑真打一局。",
                 path: "/games/dou-dizhu",
-                modes: ["线下记分"],
+                modes: ["线下记分", "线上对战"],
                 accent: "#0d9488",
                 tint: "#e7f8f5",
                 icon: DouDizhuIcon,
