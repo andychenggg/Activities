@@ -2,13 +2,13 @@
 
 ## 状态
 
-- 状态：进行中
+- 状态：开发完成，待用户验收（未 push、未合并 master、未发布生产）
 - 负责：Claude
 - 工作区：`/root/code/Activities/.claude/worktrees/quirky-mcnulty-4ab33e`（分支 `claude/quirky-mcnulty-4ab33e`）
 - 对应计划：`future/texas-holdem-online/plan/PLAN.md`
 - 开始时间：2026-12-10
 - schema：占用 v16
-- 当前阶段：第 5 步 三档电脑玩家
+- 当前阶段：7 步全部完成，等待用户在 5175 端口验收后决定合并与发布
 
 ## 计划（7 步，每步一个可独立验证的提交）
 
@@ -27,9 +27,14 @@
 - 第 3 步（972d0b5）：`server/texas-holdem-online.js` + commands 端点：`act`、`add_bot`/`remove_bot`（仅创建者、至少 1 名真人、手中移除延后到手末）、`rebuy`（筹码少于初始筹码、两手之间）、`update_online_settings`（游客可坐下、行动时限）；超时能过则过否则弃，连续两手超时站起留座（`left`，点“回到座位”）；结果展示 5 秒后自动开下一手；线上/线下专用命令互相拒绝；线上桌登录用户经邀请链接加入时记录身份。
 - 第 4 步：观看者按参与者身份（而非座位）匹配，避免换人坐进旧座位看到上一位底牌；电脑决策经 `bot.decideBotAction` 调用便于测试拦截；`server/test/texas-holdem-online-privacy.test.js` 覆盖创建者/玩家/弃牌玩家/观众/匿名/伪造令牌/非创建者登录用户/命令响应/只读页/换座/电脑决策输入，变异测试（放开裁剪或亮出输家）均能使测试失败。
 
+- 第 5 步（e14c284）：`server/texas-holdem-bot.js` 三档电脑，只引用 `crypto` 与引擎，输入只有 `{view, level, history, randomInt}`：简单 = 起手牌 Chen 公式/成牌强度 + 随机扰动；普通 = 再算底池赔率与位置；困难 = 蒙特卡洛胜率（只对未知牌抽样，总评估上限 1600 次）+ 对手公开行动画像 + 位置。引擎新增直接评估 `evaluateStrength`（与穷举 7 选 5 一致性测试），困难档单次决策约 1-5ms。`server/test/texas-holdem-bot.test.js` 锁定电脑拿不到牌堆/他人底牌、合法动作、各档行为。
+- 第 6 步（c3a6354）：前端 `TexasHoldemOnlineTable.jsx`（牌桌绿呢、公共牌、倒计时、轮到自己时固定在底部的手牌与操作条：弃牌/过牌或跟注/最小·半池·一池·全下/滑块/输入；座位、电脑难度菜单、暂离/回到座位/补码/站起观战、行动记录、统计、设置与结束弹窗）、`texasHoldem/TexasHoldemOnlineHelpDialog.jsx`（怎么玩 / 电脑怎么出牌？）、`utils/texasHoldemOnline.js`（轮到自己 1 秒轮询，否则 1.5 秒；409 自动重取重试）；建桌弹窗改为“线下记分 / 线上对局”模式选择 + 默认规则卡 + 高级设置（限时、游客可坐下）。同时修复 `server.Dockerfile` 漏拷新模块导致容器 MODULE_NOT_FOUND。
+- 第 7 步：`client/scripts/capture-texas-holdem-guide.cjs` 新增线上桌截图（固定牌堆、真实时钟和电脑决策）：`online-create`、`online-add-bot`、`online-turn`、`online-result`、`online-bot-help`；建局弹窗变化后重截线下 `step-create`、`feature-advanced` 等。脚本临时后端设置 `SCOREHUB_ALLOWED_ORIGINS` 放行 5180（来源白名单上线后原脚本已无法运行）。指南新增“没有扑克牌：线上对局”一节，删去“线上对局在规划中”；README、docs/USER.md、docs/DEVELOPER.md、CLAUDE.md 同步。
+
 ## 待办
 
-- 见计划 1-7。
+- 用户验收（5175 端口，开发测试账号）后决定是否合并 master；合并后发布需要生产 migration v16（`MIGRATE PROD 16`），由用户确认。
+- 可选：真机/Simulator 验收线上牌桌底部固定操作条与安全区。
 
 ## 设计要点
 
@@ -46,6 +51,9 @@
 ## 验证结果
 
 - 2026-12-10 第 1-4 步：`cd server && npm test` 通过（55/55，含原有线下德扑 API 测试）。
+- 2026-12-10 第 5-7 步完成后：`cd server && npm test` 62/62 通过；`cd client && npm run lint` 0 错误（1 条既有 warning，与本任务无关）；`npm run build` 通过（已知 >500kB chunk 警告）。
+- `bash dev-sh/start-dev.sh --own-backend`：本 worktree 后端容器 3003，数据库为共享开发库副本并迁移到 v16；前端 5175。Playwright iPhone 390×844（开发测试账号一键登录）：通过 UI 建线上桌、加简单/困难电脑、打完 4 手，控制台 0 错误、竖屏/横屏无横向溢出；横屏固定操作条遮挡公共牌问题已修复。指南线上一节 5 张截图均加载，无溢出、无控制台错误。
+- 管理员接口不读取任何德扑表；所有返回线上手牌的路径（当前手、上一手、命令响应、只读页、电脑输入）都经过 `buildSeatView`。
 - v16 migration 在共享开发库的临时副本（scratchpad，非共享库本身）上执行：15 → 16，integrity ok，外键检查 0，4 张已有牌桌均为 `offline`。
 
 ## 阻塞点

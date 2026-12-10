@@ -21,6 +21,7 @@ const INTRO_LINES = [
     "每人用自己的手机当筹码，下多少填多少",
     "主池、边池、谁该拿多少，系统自动算",
     "无需下载，打开链接就能入座",
+    "没有扑克牌？选「线上对局」，系统发牌、还能加电脑",
 ];
 
 const STEPS = [
@@ -49,6 +50,14 @@ const FEATURES = [
     { title: "输光了：补码或借", text: "全员投票补一份初始筹码；或者向别人借，全桌确认后入账，结算时自动算进净结果。", where: "手末处理 → 投票全员补码 / 创建者初始化借贷", image: "feature-loan" },
     { title: "散场链接变战绩页", text: "牌局结束后，同一个邀请链接只能查看整局统计，直接发群里不怕被改。", where: "结束牌局后的邀请链接", image: "feature-readonly" },
     { title: "改筹码和盲注", text: "建局时展开「高级设置」，选预设或自己填筹码、小盲、大盲，随时「恢复默认」。", where: "创建新牌局 → 高级设置", image: "feature-advanced" },
+];
+
+// 线上对局：系统发牌、手机直接打，截图同样来自真实后端和真实电脑行动
+const ONLINE_STEPS = [
+    { title: "建局时选「线上对局」", text: "其余默认就行：每步限时 30 秒，朋友打开邀请链接不用登录就能坐下。", image: "online-create" },
+    { title: "人不够？空座位「加电脑」", text: "创建者在空座位点「加电脑」，选简单、普通或困难；至少要有一名真人，电脑不会自己开局。", image: "online-add-bot" },
+    { title: "轮到你时点一个按钮", text: "只看得到自己的两张底牌。「弃牌」「过牌/跟注」一点即可，加注可点「最小」「半池」「一池」「全下」或拖滑块；超时能过牌就自动过牌，否则弃牌。", image: "online-turn" },
+    { title: "自动比牌、自动分池", text: "摊牌时系统比大小、拆边池、把筹码分给赢家，输家的牌不亮；5 秒后自动发下一手。", image: "online-result" },
 ];
 
 const MORE_GAMES = [
@@ -94,7 +103,7 @@ export default function TexasHoldemGuide({ open, onToggle, onCreate }) {
                 <AutoStoriesOutlinedIcon sx={{ color: BLUE }} />
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Typography sx={{ fontWeight: 900, color: "#102033" }}>德州扑克记分指南</Typography>
-                    {!open && <Typography sx={{ fontSize: 12.5, color: "#8491a3" }} noWrap>适合什么场景、怎么记、边池和 Take、好用的功能</Typography>}
+                    {!open && <Typography sx={{ fontSize: 12.5, color: "#8491a3" }} noWrap>适合什么场景、怎么记、边池和 Take、线上对局与电脑</Typography>}
                 </Box>
                 <Button size="small" onClick={onToggle} endIcon={open ? <ExpandLessIcon /> : <ExpandMoreIcon />} sx={{ flexShrink: 0 }}>
                     {open ? "收起" : "展开指南"}
@@ -115,7 +124,7 @@ export default function TexasHoldemGuide({ open, onToggle, onCreate }) {
                         </Box>
                         <Box sx={{ p: 1.25, borderRadius: 2, bgcolor: "#f7f9fc" }}>
                             <Typography sx={{ fontWeight: 900, fontSize: 13.5, color: "#66758a" }}>暂时不适合</Typography>
-                            <Typography sx={{ mt: 0.5, fontSize: 13, color: "#66758a", lineHeight: 1.7 }}>手边没有扑克牌、想直接在手机上发牌比牌（线上对局在规划中）；锦标赛（涨盲、前注）；一个人替全桌记账（每人要用自己的手机提交）。</Typography>
+                            <Typography sx={{ mt: 0.5, fontSize: 13, color: "#66758a", lineHeight: 1.7 }}>锦标赛（涨盲、前注）；一个人替全桌记账（每人要用自己的手机提交）。</Typography>
                         </Box>
                     </Box>
 
@@ -136,6 +145,27 @@ export default function TexasHoldemGuide({ open, onToggle, onCreate }) {
                             ))}
                         </Stack>
                         {onCreate && <Box sx={{ mt: 2.5, textAlign: "center" }}><Button variant="contained" startIcon={<AddIcon />} onClick={onCreate}>现在就建一局</Button></Box>}
+                    </Box>
+
+                    <Box sx={{ mt: 4 }}>
+                        <SectionTitle>没有扑克牌：线上对局</SectionTitle>
+                        <Typography sx={{ mb: 1.5, fontSize: 13.5, color: "#33445a" }}>系统洗牌发牌、手机上直接下注，不用填本街总入池，也没有 Take；统计和净结果和线下记分一样。</Typography>
+                        <Stack spacing={3}>
+                            {ONLINE_STEPS.map((step, index) => (
+                                <Box key={step.title}>
+                                    <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
+                                        <Box sx={{ width: 24, height: 24, flexShrink: 0, borderRadius: "50%", bgcolor: "#0d766d", color: "#fff", display: "grid", placeItems: "center", fontSize: 13, fontWeight: 900 }}>{index + 1}</Box>
+                                        <Typography sx={{ fontWeight: 900, color: "#102033", fontSize: 14.5 }}>{step.title}</Typography>
+                                    </Stack>
+                                    <Typography sx={{ mb: 1, fontSize: 13, color: "#66758a" }}>{step.text}</Typography>
+                                    <Shot name={step.image} alt={step.title} />
+                                </Box>
+                            ))}
+                        </Stack>
+                        <Typography sx={{ mt: 2.25, mb: 0.5, fontSize: 13.5, fontWeight: 900, color: "#102033" }}>电脑会偷看牌吗？</Typography>
+                        <Typography sx={{ mb: 1, fontSize: 13, color: "#66758a" }}>不会。电脑和你拿到的是同一份“座位视角”：自己的底牌、公共牌和公开下注记录。牌桌上的「电脑怎么出牌？」写着三档难度各自看什么。</Typography>
+                        <Shot name="online-bot-help" alt="电脑怎么出牌说明" />
+                        <Note>线上对局的筹码同样只是记分数字；中途离开点「暂离」，连续两次超时也会自动暂离，回来点「回到座位」。</Note>
                     </Box>
 
                     <Box sx={{ mt: 4 }}>
