@@ -20,7 +20,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 当前状态（2026-12-10 核对）：
 
 - 开发代码数据库最新 schema 为 v15（`dou_dizhu_individual_extra_doubles`），以 `server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
-- 生产已完成 release `20261210080930-f4804e12f70e`（commit `f4804e1`），生产数据库为 v15；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
+- 生产已完成 release `20261210091300-91f92052a7d4`（commit `91f9205`），生产数据库为 v15；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
 - 生产状态以 `bash release-sh/deploy-prod.sh status` 的实时输出为准，不要凭本文件或记忆假设。
 
 ## 技术栈
@@ -190,7 +190,7 @@ bash release-sh/deploy-prod.sh rollback
 - 生产备份：`/var/backups/scorehub/`
 - 生产数据库：`server/db-data/accounting.db`
 
-已完成的最近生产发布：release `20261210080930-f4804e12f70e`，commit `f4804e12f70e`，生产 schema v15（无 migration）。上线桌球图文指南与建局默认/高级设置分层，并带上开发测试账号一键登录与 worktree 开发端口改动。备份位于 `/var/backups/scorehub/20261210080930-f4804e12f70e/`；维护已解除，首页、`/api/auth/status` 与指南截图为 HTTP 200，匿名中式八球列表为 HTTP 401。
+已完成的最近生产发布：release `20261210091300-91f92052a7d4`，commit `91f92052a7d4`，生产 schema v15（无 migration）。上线算账人员/支出接口越权修复与安全加固（来源白名单、登录限流、安全响应头、登录耗时统一、移除 sqlite3），并安装新 Nginx 模板。备份位于 `/var/backups/scorehub/20261210091300-91f92052a7d4/`；维护已解除，首页与 `/api/auth/status` 为 HTTP 200 且带安全头，匿名访问活动、中式八球列表和删除支出为 HTTP 401，跨站写请求 403、同源写请求 200，连续错误登录第 12 次起返回 JSON 429。
 
 ## 单人本地开发到生产工作流
 

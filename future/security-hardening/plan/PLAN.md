@@ -4,7 +4,7 @@
 工作区：`.claude/worktrees/project-security-assessment-063371`（分支 `claude/project-security-assessment-063371`）
 计划改动：`server/security.js`（新增）、`server/app.js`、`server/server.Dockerfile`、`server/package.json`、`server/package-lock.json`、`server/test/security.test.js`（新增）、`release-sh/nginx/flowbyte.page.conf`、`client/src/pages/Login.jsx`、`docs/DEVELOPER.md`、`CLAUDE.md`
 
-状态：已完成（2026-12-10，未合并 master、未发布生产）
+状态：已完成并发布生产（release `20261210091300-91f92052a7d4`）
 
 ## 目标
 
