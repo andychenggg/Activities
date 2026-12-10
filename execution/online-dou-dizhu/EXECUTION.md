@@ -3,7 +3,7 @@
 状态：实现完成，待用户验收；未 push、未合并 master、未发布生产
 负责：Claude，worktree `/root/code/Activities/.claude/worktrees/online-dou-dizhu-51af96`（分支 `claude/online-dou-dizhu-51af96`）
 计划：`future/online-dou-dizhu/plan/PLAN.md`（7 项规则 2026-12-10 已确认）
-schema：占用 v17（v16 属线上德扑；合并顺序风险见 PLAN.md）
+schema：占用 v17；线上德扑 v16 已进入 master（67ddae0），并已合并到本分支，顺序为 v16 → v17
 
 ## 计划步骤
 
@@ -23,6 +23,8 @@ schema：占用 v17（v16 属线上德扑；合并顺序风险见 PLAN.md）
 
 ## 验证结果
 
+- 2026-12-10 合并 master（含线上德扑 v16）后，提交 `929d703`：migration 顺序为 v16 → v17，v17 对没有斗地主表的极简库按存在性跳过；`npm test` 105/105 通过；client lint/build 通过；worktree 开发库重新从共享开发库（v15）复制，依次执行 v16、v17 后，WebKit 游客 + 电脑 + simtest 打完一把癞子并正确结算，无控制台错误。合并前只跑过 v17 的旧副本改名保留为 `server/db-data-dev/accounting-dev.db.pre-merge-v17-only`（不进版本库）。
+
 - `cd server && npm test`：全部通过（含牌型 13 项、电脑、状态机、API 隐私与重放测试、migration v15 → v17）。
 - 电脑自对局模拟：每种玩法、每档各 300 局，出牌全部合法、全部终局；胜场 简单 < 普通 < 困难。
 - `cd client && npm run lint && npm run build`：通过，仅既有 PersonTable 警告和已知 >500 kB chunk 警告。
@@ -31,10 +33,10 @@ schema：占用 v17（v16 属线上德扑；合并顺序风险见 PLAN.md）
 
 ## 阻塞点
 
-- 无。合并前需先确认线上德扑（v16）的合并顺序。
+- 无。v16 已在本分支之前；v16 在生产尚未执行，须由用户亲手输入 `MIGRATE PROD 16`（届时若一并发布本分支则为 17）后才发布。
 
 ## 恢复提示
 
 - 先读本文件与 PLAN.md；worktree 内用 `bash dev-sh/start-dev.sh --own-backend`，不要把 v17 migration 跑进共享开发库。
-- 本 worktree 的开发后端容器项目名 `activities-dev-wt-online-dou-dizhu-51af96`（后端 3004，库为 `<worktree>/server/db-data-dev/` 副本），用完 `docker compose -p activities-dev-wt-online-dou-dizhu-51af96 -f docker-compose.dev.yml down`。
+- 本 worktree 的开发后端容器项目名 `activities-dev-wt-online-dou-dizhu-51af96`（合并后重启，后端 3005，库为 `<worktree>/server/db-data-dev/` 副本），用完 `docker compose -p activities-dev-wt-online-dou-dizhu-51af96 -f docker-compose.dev.yml down`。
 - 待办（可选）：为线上模式补一张真实截图的新手指南（按项目“一句话 + 一张截图”约定）。
