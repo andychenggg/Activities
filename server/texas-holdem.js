@@ -46,11 +46,19 @@ function getPositionAssignments(players, buttonSeat) {
     };
 }
 
+// 按钮顺时针移到下一个在座玩家。原按钮玩家已离座（站起、被踢、输光、暂离）时也从他的座位往后数，
+// 不能退回座位号最小的人，否则会有人被跳过按钮和盲注
 function getNextButtonSeat(players, currentButtonSeat) {
     const active = getActivePlayers(players);
     if (active.length < 2) return currentButtonSeat;
-    const index = active.findIndex(player => Number(player.seat_index) === Number(currentButtonSeat));
-    return active[(index + 1 + active.length) % active.length].seat_index;
+    return (active.find(player => Number(player.seat_index) > Number(currentButtonSeat)) || active[0]).seat_index;
+}
+
+// 开新一手时确定按钮：预定的按钮座位没人了，就顺延到它顺时针方向的下一个在座玩家
+function resolveButtonSeat(players, intendedButtonSeat) {
+    const active = [...players].sort((a, b) => Number(a.seat_index) - Number(b.seat_index));
+    if (active.length === 0) return intendedButtonSeat;
+    return Number((active.find(player => Number(player.seat_index) >= Number(intendedButtonSeat)) || active[0]).seat_index);
 }
 
 function buildPots(players) {
@@ -221,5 +229,6 @@ module.exports = {
     getBlindAssignments,
     getPositionAssignments,
     getNextButtonSeat,
+    resolveButtonSeat,
     validateTakeTotals,
 };

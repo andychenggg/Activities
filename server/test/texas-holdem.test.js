@@ -7,6 +7,7 @@ const {
     getBlindAssignments,
     getPositionAssignments,
     getNextButtonSeat,
+    resolveButtonSeat,
     validateTakeTotals,
 } = require('../texas-holdem');
 
@@ -21,6 +22,21 @@ test('calculates blinds and rotates button, including heads-up', () => {
     assert.equal(blinds.smallBlind.id, 2);
     assert.equal(blinds.bigBlind.id, 3);
     assert.equal(getNextButtonSeat(players, 0), 1);
+    assert.equal(getNextButtonSeat(players, 2), 0);
+    // 原按钮玩家已离座：从他的座位顺时针往后数，不跳回最小座位号
+    const afterLeave = [
+        { id: 1, seat_index: 0, status: 'seated' },
+        { id: 2, seat_index: 1, status: 'seated' },
+        { id: 3, seat_index: 2, status: 'left' },
+        { id: 4, seat_index: 3, status: 'seated' },
+    ];
+    assert.equal(getNextButtonSeat(afterLeave, 2), 3);
+    assert.equal(getNextButtonSeat(afterLeave, 3), 0);
+    // 开新一手时预定按钮座位没人：顺延到下一个在座玩家
+    const seatedOnly = afterLeave.filter(player => player.status === 'seated');
+    assert.equal(resolveButtonSeat(seatedOnly, 2), 3);
+    assert.equal(resolveButtonSeat(seatedOnly, 1), 1);
+    assert.equal(resolveButtonSeat(seatedOnly, 5), 0);
 
     const headsUp = getBlindAssignments(players.slice(0, 2), 0);
     assert.equal(headsUp.smallBlind.id, 1);

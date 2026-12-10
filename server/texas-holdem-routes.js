@@ -8,6 +8,7 @@ const {
     getBlindAssignments,
     getPositionAssignments,
     getNextButtonSeat,
+    resolveButtonSeat,
     validateTakeTotals,
 } = require('./texas-holdem');
 const online = require('./texas-holdem-online');
@@ -168,8 +169,7 @@ function createHand(db, game) {
     `).all(game.id);
     if (seats.length < 2) return null;
 
-    const buttonSeat = seats.some(seat => Number(seat.seat_index) === Number(game.button_seat))
-        ? Number(game.button_seat) : Number(seats[0].seat_index);
+    const buttonSeat = resolveButtonSeat(seats, game.button_seat);
     const handNumber = db.prepare(`SELECT COALESCE(MAX(hand_number), 0) + 1 AS next FROM texas_holdem_hands WHERE game_id = ?`).get(game.id).next;
     const handResult = db.prepare(`
         INSERT INTO texas_holdem_hands (game_id, hand_number, button_seat, status, current_street)
