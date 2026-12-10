@@ -527,6 +527,10 @@ const tableSection = (page) => page.locator("div.MuiPaper-root").filter({ has: p
         page = await view("小明");
         await highlight(page.locator("[data-guide=online-actions]"), "轮到你：点一个", "bottom");
         await shotRegion(page, "online-turn", [page.locator("[data-guide=online-board]"), page.locator("[data-guide=my-hand]")], { padTop: 8, padBottom: 30 });
+        await shotRegion(page, "online-actions", [page.locator("[data-guide=online-actions]")], { padTop: 12, padBottom: 30 });
+        await clearHighlights(page);
+        for (const role of ["BTN", "SB", "BB"]) await highlight(page.locator("[data-guide=online-seats] .MuiChip-root").filter({ hasText: new RegExp(`^${role}$`) }).first(), role);
+        await shotRegion(page, "online-positions", [page.locator("[data-guide=online-seats]")], { padTop: 30, padBottom: 12 });
 
         // 创建者一律跟注/过牌，打到摊牌
         await playUntil((snap) => {

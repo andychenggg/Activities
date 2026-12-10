@@ -9,6 +9,7 @@ import { siteInfo } from "../../config/siteInfo";
 import ContactEmail from "../ContactEmail";
 import { TEXAS_CONCEPTS } from "./texasHoldemConcepts";
 import { TEXAS_MODES } from "./texasModes";
+import PlayingCard from "./PlayingCard";
 
 const BLUE = TEXAS_MODES.offline.color;
 const TEAL = TEXAS_MODES.online.color;
@@ -75,6 +76,54 @@ const ONLINE_STEPS = [
     { title: "自动比牌、自动分池", text: "摊牌时系统比大小、拆边池、把筹码分给赢家，输家的牌不亮；结果停 8 秒（没人跟注 4 秒），然后自动发下一手。", images: [["online-result", "摊牌结果"]] },
     { title: "没看清？看「上一手回顾」", text: "新一手开始后，上方仍保留上一手的公共牌、亮出的底牌和每人输赢。", images: [["online-last-hand", "上一手回顾"]] },
     { title: "散场，看「本桌战绩」", text: "创建者点「结束牌局」，“净结果”就是每人输赢了多少筹码；电脑的输赢也单独列出。", images: [["online-settle", "本桌战绩"]] },
+];
+
+// 规则简介：写法参照线下聚会游戏类公众号——【小标题】分组，术语加粗、括号里一句话解释，下面紧跟一张小图
+const ONLINE_STREETS = [
+    { name: "翻牌前", text: "每人发两张底牌，只有自己看得到；大盲左手边的人先说话", cards: [] },
+    { name: "翻牌", text: "桌面一次亮出三张公共牌，再下一轮注", cards: ["Ah", "Kh", "5c"] },
+    { name: "转牌", text: "亮出第四张公共牌，再下一轮注", cards: ["2d"] },
+    { name: "河牌", text: "亮出第五张公共牌，最后一轮注", cards: ["8s"] },
+    { name: "摊牌", text: "没弃牌的人亮牌，系统自动比大小、分筹码", cards: [] },
+];
+
+// 牌型从大到小；hit 为构成牌型的牌（高亮），其余是踢脚
+const HAND_RANKS = [
+    { name: "同花顺", text: "五张同花色且点数相连；A K Q J 10 同花叫皇家同花顺", cards: ["9h", "8h", "7h", "6h", "5h"], hit: 5 },
+    { name: "四条", text: "四张同点数", cards: ["Qs", "Qh", "Qd", "Qc", "7s"], hit: 4 },
+    { name: "葫芦", text: "三条加一对", cards: ["Js", "Jh", "Jd", "4c", "4s"], hit: 5 },
+    { name: "同花", text: "五张同花色，不用相连", cards: ["Ad", "Jd", "8d", "6d", "2d"], hit: 5 },
+    { name: "顺子", text: "五张点数相连，花色不限；A 也能当 1 用（A 2 3 4 5）", cards: ["Ts", "9h", "8d", "7c", "6s"], hit: 5 },
+    { name: "三条", text: "三张同点数", cards: ["7s", "7h", "7d", "Kc", "2s"], hit: 3 },
+    { name: "两对", text: "两个对子", cards: ["As", "Ad", "9c", "9h", "5s"], hit: 4 },
+    { name: "一对", text: "两张同点数", cards: ["Kh", "Kc", "Js", "8d", "3c"], hit: 2 },
+    { name: "高牌", text: "以上都不是，从最大的一张比起", cards: ["Ah", "Qd", "9s", "6c", "3h"], hit: 1 },
+];
+
+const ONLINE_ACTIONS = [
+    ["弃牌", "放弃这一手，已经下的注不退"],
+    ["过牌", "这一轮还没人下注时，不下注也能继续"],
+    ["跟注", "补到和当前最高的下注一样多"],
+    ["加注", "下得比别人多，别人想继续就得补齐"],
+    ["全下", "把剩下的筹码全推进去，之后不用再说话，直接比到摊牌"],
+];
+
+const ONLINE_POSITIONS = [
+    ["按钮 BTN", "翻牌后每一轮都最后说话，能先看完别人怎么下，位置最好"],
+    ["小盲 SB", "按钮左手第一位，发牌前自动下小盲注"],
+    ["大盲 BB", "再下一位，发牌前自动下大盲注"],
+];
+
+const ONLINE_CAUTIONS = [
+    "比的是自己两张底牌加五张公共牌，七张里挑最好的五张；底牌用上一张、两张或者一张都不用都可以。",
+    "公共牌本身就是最好的五张时，还没弃牌的人平分底池。",
+    "限时到了没操作：能过牌就自动过牌，否则自动弃牌。",
+];
+
+const ONLINE_CASES = [
+    { title: "两人都是一对 K", text: "比剩下三张里最大的单张（踢脚），踢脚也一样就平分。" },
+    { title: "对手全下比你少", text: "你最多输他那么多，多出来的筹码退回你手里。" },
+    { title: "三人以上有人全下", text: "系统自动拆主池和边池，筹码投得不够的人赢不了边池。" },
 ];
 
 const ONLINE_RULES = [
@@ -249,6 +298,68 @@ function OfflineGuide({ onCreate }) {
     );
 }
 
+const Bracket = ({ children }) => (
+    <Typography sx={{ mt: 2.25, mb: 1, fontSize: 13.5, fontWeight: 900, color: TEAL }}>【{children}】</Typography>
+);
+
+const Term = ({ name, text }) => (
+    <Typography sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>
+        <Box component="b" sx={{ fontWeight: 900, color: "#102033" }}>{name}</Box>（{text}）
+    </Typography>
+);
+
+/** 一排真实牌面（与线上牌桌同一组件），前 hit 张高亮 */
+const CardRow = ({ cards, hit = 0 }) => (
+    <Stack direction="row" spacing={0.5} sx={{ mt: 0.5, mb: 1.25, justifyContent: "center" }}>
+        {cards.map((card, index) => <PlayingCard key={card} card={card} size="sm" highlight={index < hit} dim={index >= hit} />)}
+    </Stack>
+);
+
+function OnlineRules() {
+    return (
+        <Box sx={{ mt: 4 }}>
+            <SectionTitle>规则简介</SectionTitle>
+            <Typography sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>每人两张自己的底牌，加上桌面五张公共牌，挑最好的五张比大小；谁的牌大，或者别人都弃牌了，底池就归谁。</Typography>
+
+            <Bracket>一手牌的流程</Bracket>
+            {ONLINE_STREETS.map(street => (
+                <Box key={street.name}>
+                    <Term name={street.name} text={street.text} />
+                    {street.cards.length > 0 && <CardRow cards={street.cards} hit={street.cards.length} />}
+                </Box>
+            ))}
+
+            <Bracket>牌型大小（从大到小）</Bracket>
+            {HAND_RANKS.map(rank => (
+                <Box key={rank.name}>
+                    <Term name={rank.name} text={rank.text} />
+                    <CardRow cards={rank.cards} hit={rank.hit} />
+                </Box>
+            ))}
+            <Typography sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>因此，先比牌型；牌型一样比点数（A 最大，2 最小）；点数也一样再比剩下的单张。花色不分大小。</Typography>
+
+            <Bracket>轮到你时能做什么</Bracket>
+            {ONLINE_ACTIONS.map(([name, text]) => <Term key={name} name={name} text={text} />)}
+            <Box sx={{ mt: 1 }}><Shot name="online-actions" alt="轮到你时的操作按钮" /></Box>
+
+            <Bracket>位置</Bracket>
+            {ONLINE_POSITIONS.map(([name, text]) => <Term key={name} name={name} text={text} />)}
+            <Box sx={{ mt: 1 }}><Shot name="online-positions" alt="座位上的 BTN、SB、BB 标记" /></Box>
+            <Typography sx={{ mt: 1, fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>因此，每手按钮顺时针移一位，盲注也跟着轮，大家轮流交；两人单挑时按钮兼小盲。</Typography>
+
+            <Bracket>注意事项</Bracket>
+            <Stack spacing={0.4}>
+                {ONLINE_CAUTIONS.map(text => <Typography key={text} sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>· {text}</Typography>)}
+            </Stack>
+
+            <Bracket>特殊案例</Bracket>
+            <Stack spacing={0.4}>
+                {ONLINE_CASES.map(item => <Term key={item.title} name={item.title} text={item.text} />)}
+            </Stack>
+        </Box>
+    );
+}
+
 function OnlineGuide({ onCreate }) {
     return (
         <>
@@ -264,8 +375,10 @@ function OnlineGuide({ onCreate }) {
                 {onCreate && <Box sx={{ mt: 2.5, textAlign: "center" }}><Button variant="contained" startIcon={<AddIcon />} onClick={() => onCreate("online")} sx={{ bgcolor: TEAL, "&:hover": { bgcolor: TEAL } }}>建一局线上对局</Button></Box>}
             </Box>
 
+            <OnlineRules />
+
             <Box sx={{ mt: 4 }}>
-                <SectionTitle>默认规则</SectionTitle>
+                <SectionTitle>默认设置</SectionTitle>
                 <RuleList rules={ONLINE_RULES} />
                 <Note>和线下记分不同：不用填本街总入池，也没有 Take，系统算好每一笔；统计和净结果的算法与线下一致。</Note>
             </Box>
