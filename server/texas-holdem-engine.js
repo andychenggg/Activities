@@ -103,6 +103,65 @@ function evaluateHand(cards) {
     return { ...best, name: handName(best), cards: bestCards };
 }
 
+// 直接评估 5-7 张牌的牌力（不枚举组合），结果与 evaluateHand 的 category/values 一致；供电脑蒙特卡洛高频调用
+function straightHighFrom(present) {
+    for (let high = 14; high >= 5; high -= 1) {
+        let ok = true;
+        for (let rank = high; rank > high - 5; rank -= 1) {
+            if (!present[rank === 1 ? 14 : rank]) { ok = false; break; }
+        }
+        if (ok) return high;
+    }
+    return 0;
+}
+
+function evaluateStrength(cards) {
+    const counts = new Array(15).fill(0);
+    const suitRanks = { s: [], h: [], d: [], c: [] };
+    for (const card of cards) {
+        const rank = RANKS.indexOf(card[0]) + 2;
+        counts[rank] += 1;
+        suitRanks[card[1]].push(rank);
+    }
+    const flushSuit = Object.keys(suitRanks).find(suit => suitRanks[suit].length >= 5);
+    if (flushSuit) {
+        const present = new Array(15).fill(false);
+        suitRanks[flushSuit].forEach(rank => { present[rank] = true; });
+        const high = straightHighFrom(present);
+        if (high) return { category: 8, values: [high] };
+    }
+    const quads = [];
+    const trips = [];
+    const pairs = [];
+    const singles = [];
+    for (let rank = 14; rank >= 2; rank -= 1) {
+        if (counts[rank] === 4) quads.push(rank);
+        else if (counts[rank] === 3) trips.push(rank);
+        else if (counts[rank] === 2) pairs.push(rank);
+        else if (counts[rank] === 1) singles.push(rank);
+    }
+    const kickers = (exclude, n) => {
+        const result = [];
+        for (let rank = 14; rank >= 2 && result.length < n; rank -= 1) {
+            if (counts[rank] > 0 && !exclude.includes(rank)) result.push(rank);
+        }
+        return result;
+    };
+    if (quads.length) return { category: 7, values: [quads[0], ...kickers([quads[0]], 1)] };
+    if (trips.length && (trips.length > 1 || pairs.length)) {
+        const pair = Math.max(trips[1] || 0, pairs[0] || 0);
+        return { category: 6, values: [trips[0], pair] };
+    }
+    if (flushSuit) return { category: 5, values: [...suitRanks[flushSuit]].sort((a, b) => b - a).slice(0, 5) };
+    const present = counts.map(count => count > 0);
+    const straight = straightHighFrom(present);
+    if (straight) return { category: 4, values: [straight] };
+    if (trips.length) return { category: 3, values: [trips[0], ...kickers([trips[0]], 2)] };
+    if (pairs.length >= 2) return { category: 2, values: [pairs[0], pairs[1], ...kickers([pairs[0], pairs[1]], 1)] };
+    if (pairs.length) return { category: 1, values: [pairs[0], ...kickers([pairs[0]], 3)] };
+    return { category: 0, values: singles.slice(0, 5) };
+}
+
 function combinations(n, k) {
     const result = [];
     const walk = (start, picked) => {
@@ -578,6 +637,7 @@ module.exports = {
     createDeck,
     evaluateFive,
     evaluateHand,
+    evaluateStrength,
     getLegalActions,
     potTotal,
     shuffleDeck,

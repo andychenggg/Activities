@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+    evaluateStrength,
     applyAction,
     applyAutoAction,
     buildSeatView,
@@ -311,4 +312,18 @@ test('a full hand conserves chips across streets with bets and raises', () => {
         assert.equal(state.players.reduce((sum, p) => sum + p.stack, 0), 2800);
         assert.equal(Object.values(state.result.payouts).reduce((a, b) => a + b, 0), state.players.reduce((sum, p) => sum + p.total, 0));
     }
+});
+
+test('direct evaluator agrees with exhaustive 7-choose-5 evaluation', () => {
+    for (let i = 0; i < 3000; i += 1) {
+        const hand = shuffleDeck(createDeck()).slice(0, 5 + (i % 3));
+        const exhaustive = evaluateHand(hand);
+        const direct = evaluateStrength(hand);
+        assert.equal(direct.category, exhaustive.category, hand.join(' '));
+        assert.deepEqual(direct.values, exhaustive.values, hand.join(' '));
+    }
+    ['Ah 2h 3h 4h 5h 9c Js', 'Ah Kh Qh Jh Th 9c 2s', '2c 2d 2h 9s 9d 9c 7s', 'Ac 2d 3h 4s 5d 9c Js', '2c 2d 9h 9s Kd Kc 7s'].forEach(text => {
+        const hand = text.split(' ');
+        assert.deepEqual(evaluateStrength(hand), (({ category, values }) => ({ category, values }))(evaluateHand(hand)), text);
+    });
 });
