@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const LATEST_SCHEMA_VERSION = 15;
+const LATEST_SCHEMA_VERSION = 17;
 
 function tableExists(db, tableName) {
     return Boolean(db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(tableName));
@@ -229,6 +229,55 @@ const migrations = [
             addColumnIfMissing(db, 'dou_dizhu_round_bombs', 'extra_double_count', 'INTEGER NOT NULL DEFAULT 0 CHECK (extra_double_count BETWEEN 0 AND 9)');
         },
     },
+    {
+        // v16 由线上德扑占用（另一分支）；若本分支先合并，按约定顺延/调整版本号后重新测试。
+        version: 17,
+        name: 'dou_dizhu_online_play',
+        up(db) {
+            addColumnIfMissing(db, 'dou_dizhu_games', 'play_mode', "TEXT NOT NULL DEFAULT 'offline' CHECK (play_mode IN ('offline', 'online'))");
+            addColumnIfMissing(db, 'dou_dizhu_games', 'revision', 'INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0)');
+            addColumnIfMissing(db, 'dou_dizhu_games', 'online_variant', "TEXT CHECK (online_variant IS NULL OR online_variant IN ('classic', 'laizi', 'no_shuffle'))");
+            addColumnIfMissing(db, 'dou_dizhu_games', 'online_turn_seconds', 'INTEGER CHECK (online_turn_seconds IS NULL OR online_turn_seconds IN (15, 30, 60))');
+            addColumnIfMissing(db, 'dou_dizhu_games', 'online_allow_guests', 'INTEGER NOT NULL DEFAULT 1 CHECK (online_allow_guests IN (0, 1))');
+            addColumnIfMissing(db, 'dou_dizhu_games', 'online_status', "TEXT CHECK (online_status IS NULL OR online_status IN ('lobby', 'playing'))");
+            addColumnIfMissing(db, 'dou_dizhu_players', 'user_id', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
+            addColumnIfMissing(db, 'dou_dizhu_players', 'participant_token_hash', 'TEXT');
+            addColumnIfMissing(db, 'dou_dizhu_players', 'is_bot', 'INTEGER NOT NULL DEFAULT 0 CHECK (is_bot IN (0, 1))');
+            addColumnIfMissing(db, 'dou_dizhu_players', 'bot_level', "TEXT CHECK (bot_level IS NULL OR bot_level IN ('easy', 'normal', 'hard'))");
+            addColumnIfMissing(db, 'dou_dizhu_players', 'auto_play', 'INTEGER NOT NULL DEFAULT 0 CHECK (auto_play IN (0, 1))');
+            addColumnIfMissing(db, 'dou_dizhu_players', 'ready', 'INTEGER NOT NULL DEFAULT 0 CHECK (ready IN (0, 1))');
+            addColumnIfMissing(db, 'dou_dizhu_players', 'last_seen_ms', 'INTEGER');
+            db.exec(`
+                CREATE TABLE IF NOT EXISTS dou_dizhu_online_invites (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    game_id INTEGER NOT NULL,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    revoked_at DATETIME,
+                    FOREIGN KEY(game_id) REFERENCES dou_dizhu_games(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS dou_dizhu_online_hands (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    game_id INTEGER NOT NULL,
+                    hand_number INTEGER NOT NULL CHECK (hand_number > 0),
+                    status TEXT NOT NULL CHECK (status IN ('bidding', 'doubling', 'playing', 'finished', 'redeal', 'abandoned')),
+                    current_seat INTEGER CHECK (current_seat IS NULL OR current_seat BETWEEN 0 AND 2),
+                    turn_started_ms INTEGER NOT NULL,
+                    turn_deadline_ms INTEGER,
+                    finished_ms INTEGER,
+                    state_json TEXT NOT NULL,
+                    round_id INTEGER,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(game_id) REFERENCES dou_dizhu_games(id) ON DELETE CASCADE,
+                    FOREIGN KEY(round_id) REFERENCES dou_dizhu_rounds(id) ON DELETE SET NULL,
+                    UNIQUE(game_id, hand_number)
+                );
+                CREATE INDEX IF NOT EXISTS idx_dou_dizhu_players_user ON dou_dizhu_players(user_id);
+                CREATE INDEX IF NOT EXISTS idx_dou_dizhu_online_invites_game ON dou_dizhu_online_invites(game_id);
+            `);
+        },
+    },
 ];
 
 function initializeFreshDatabase(db) {
@@ -267,6 +316,7 @@ function getTableCounts(db) {
         'activities', 'persons', 'expenses', 'configs', 'share_links',
         'big_two_games', 'big_two_players', 'big_two_rounds', 'big_two_round_results', 'big_two_summary_shares',
         'dou_dizhu_games', 'dou_dizhu_players', 'dou_dizhu_rounds', 'dou_dizhu_round_bombs',
+        'dou_dizhu_online_invites', 'dou_dizhu_online_hands',
         'chinese_eight_ball_games', 'chinese_eight_ball_score_events',
         'chase_score_games', 'chase_score_players', 'chase_score_events', 'chase_score_event_results',
         'texas_holdem_games', 'texas_holdem_invites', 'texas_holdem_seats', 'texas_holdem_hands',

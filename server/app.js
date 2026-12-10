@@ -15,6 +15,7 @@ const {
 const { insertAudit, registerUserSystemRoutes, validatePassword } = require('./user-system');
 const { buildSummary, normalizeRules, parseRules } = require('./big-two');
 const { registerDouDizhuRoutes } = require('./dou-dizhu-routes');
+const { registerDouDizhuOnlineRoutes } = require('./dou-dizhu-online-routes');
 const { registerChineseEightBallRoutes } = require('./chinese-eight-ball-routes');
 const { registerChaseScoreRoutes } = require('./chase-score-routes');
 const { registerDashboardRoutes } = require('./dashboard-routes');
@@ -948,6 +949,7 @@ app.get('/activities/:id/stats', requireLogin, (req, res) => {
 });
 
 registerDouDizhuRoutes(app, { db, requireLogin });
+registerDouDizhuOnlineRoutes(app, { db, requireLogin });
 registerChineseEightBallRoutes(app, { db, requireLogin });
 registerChaseScoreRoutes(app, { db, requireLogin });
 registerDashboardRoutes(app, { db, requireLogin });

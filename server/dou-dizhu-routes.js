@@ -122,6 +122,14 @@ function registerDouDizhuRoutes(app, { db, requireLogin }) {
     const getOwnedGame = (gameId, userId) => db.prepare(`
         SELECT * FROM dou_dizhu_games WHERE id = ? AND owner_id = ?
     `).get(gameId, userId);
+    // 线上对局的玩家（非创建者）也能查看总结。
+    const getReadableGame = (gameId, userId) => db.prepare(`
+        SELECT g.* FROM dou_dizhu_games g
+        WHERE g.id = ? AND (g.owner_id = ? OR (g.play_mode = 'online' AND EXISTS (
+            SELECT 1 FROM dou_dizhu_players p WHERE p.game_id = g.id AND p.user_id = ?
+        )))
+    `).get(gameId, userId, userId);
+    const ONLINE_LOCKED = '线上对局的记录由系统自动生成，不能手动修改';
 
     const getDetail = (game) => {
         const players = db.prepare(`
@@ -154,9 +162,11 @@ function registerDouDizhuRoutes(app, { db, requireLogin }) {
                     SELECT name FROM dou_dizhu_players p WHERE p.game_id = g.id ORDER BY seat_index ASC
                 )) AS player_names
             FROM dou_dizhu_games g
-            WHERE g.owner_id = ? AND (? = '' OR g.name LIKE '%' || ? || '%')
+            WHERE (g.owner_id = ? OR (g.play_mode = 'online' AND EXISTS (
+                SELECT 1 FROM dou_dizhu_players p WHERE p.game_id = g.id AND p.user_id = ?
+            ))) AND (? = '' OR g.name LIKE '%' || ? || '%')
             ORDER BY g.updated_at DESC, g.id DESC
-        `).all(req.userId, query, query);
+        `).all(req.userId, req.userId, query, query).map(game => ({ ...game, is_owner: Number(game.owner_id) === Number(req.userId) }));
         res.json(games);
     });
 
@@ -185,7 +195,7 @@ function registerDouDizhuRoutes(app, { db, requireLogin }) {
     app.get('/dou-dizhu/games/:gameId', requireLogin, (req, res) => {
         const gameId = parsePositiveId(req.params.gameId);
         if (!gameId) return res.status(400).json({ error: '牌局编号无效' });
-        const game = getOwnedGame(gameId, req.userId);
+        const game = getReadableGame(gameId, req.userId);
         if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
         res.json(getDetail(game));
     });
@@ -195,6 +205,7 @@ function registerDouDizhuRoutes(app, { db, requireLogin }) {
         if (!gameId) { res.status(400).json({ error: '牌局编号无效' }); return null; }
         const game = getOwnedGame(gameId, req.userId);
         if (!game) { res.status(404).json({ error: '牌局不存在或无权限访问' }); return null; }
+        if (game.play_mode === 'online') { res.status(409).json({ error: ONLINE_LOCKED }); return null; }
         if (game.status === 'settled') { res.status(409).json({ error: '牌局已结算，请先重新开启' }); return null; }
         return { gameId, game };
     };
@@ -290,6 +301,7 @@ function registerDouDizhuRoutes(app, { db, requireLogin }) {
         if (!gameId) return res.status(400).json({ error: '牌局编号无效' });
         const game = getOwnedGame(gameId, req.userId);
         if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
+        if (game.play_mode === 'online') return res.status(409).json({ error: '线上对局请在牌桌里结束' });
         db.prepare(`UPDATE dou_dizhu_games SET status = 'settled', settled_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(gameId);
         res.json({ success: true });
     });
@@ -299,6 +311,7 @@ function registerDouDizhuRoutes(app, { db, requireLogin }) {
         if (!gameId) return res.status(400).json({ error: '牌局编号无效' });
         const game = getOwnedGame(gameId, req.userId);
         if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
+        if (game.play_mode === 'online') return res.status(409).json({ error: '线上对局请在牌桌里结束' });
         db.prepare(`UPDATE dou_dizhu_games SET status = 'active', settled_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(gameId);
         res.json({ success: true });
     });

@@ -17,6 +17,10 @@ COPY stock-position-cost-routes.js .
 COPY big-two.js .
 COPY dou-dizhu.js .
 COPY dou-dizhu-routes.js .
+COPY dou-dizhu-cards.js .
+COPY dou-dizhu-bot.js .
+COPY dou-dizhu-online.js .
+COPY dou-dizhu-online-routes.js .
 COPY chinese-eight-ball.js .
 COPY chinese-eight-ball-routes.js .
 COPY chase-score.js .
