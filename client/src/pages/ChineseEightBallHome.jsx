@@ -30,6 +30,10 @@ import ChineseEightBallFormFields from "../components/ChineseEightBallFormFields
 import { api } from "../api/api";
 import { createDefaultChineseEightBallForm, validateChineseEightBallForm } from "../utils/chineseEightBallForm";
 import SiteFooter from "../components/SiteFooter";
+import EightBallGuide from "../components/billiards/EightBallGuide";
+import { readGuidePref, writeGuidePref } from "../utils/guidePref";
+
+const GUIDE_COLLAPSED_KEY = "scorehub.chineseEightBall.guideCollapsed";
 
 const dateText = (value) => value ? new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "short", day: "numeric" }).format(new Date(value)) : "刚刚";
 const raceLabel = (target) => `抢 ${target} 分（${Number(target) * 2 - 1}）`;
@@ -47,6 +51,7 @@ export default function ChineseEightBallHome() {
     const [creating, setCreating] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [deleting, setDeleting] = useState(false);
+    const [guidePref, setGuidePref] = useState(() => readGuidePref(GUIDE_COLLAPSED_KEY));
 
     const loadGames = useCallback(async (search = "") => {
         try {
@@ -124,6 +129,14 @@ export default function ChineseEightBallHome() {
         }
     };
 
+    const guideOpen = guidePref ?? (!loading && !error && games.length === 0 && !query);
+    const toggleGuide = () => {
+        const next = !guideOpen;
+        setGuidePref(next);
+        writeGuidePref(GUIDE_COLLAPSED_KEY, next);
+    };
+    const openCreate = () => { setForm(createDefaultChineseEightBallForm()); setCreateErrors({}); setCreateError(""); setCreateOpen(true); };
+
     return (
         <Box sx={{ flex: 1, overflowY: "auto", py: { xs: 3, md: 5 }, bgcolor: "#f5f8f6", backgroundImage: "linear-gradient(180deg, #dff2e9 0, #f5f8f6 360px)" }}>
             <Container maxWidth="lg">
@@ -140,11 +153,13 @@ export default function ChineseEightBallHome() {
                         <Box sx={{ display: { xs: "none", sm: "grid" }, placeItems: "center", width: 112, height: 92, borderRadius: "14px", bgcolor: "rgba(255,255,255,.72)", border: "1px solid #cfe1da" }}>
                             <Box component="img" src={eightBallRack} alt="中式八球开球阵型" loading="lazy" decoding="async" sx={{ width: 104, height: 104, objectFit: "contain" }} />
                         </Box>
-                        <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setForm(createDefaultChineseEightBallForm()); setCreateErrors({}); setCreateError(""); setCreateOpen(true); }} sx={{ bgcolor: "#087463", "&:hover": { bgcolor: "#075e51" } }}>
+                        <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate} sx={{ bgcolor: "#087463", "&:hover": { bgcolor: "#075e51" } }}>
                             创建新局
                         </Button>
                     </Stack>
                 </Stack>
+
+                <EightBallGuide open={guideOpen} onToggle={toggleGuide} onCreate={openCreate} />
 
                 {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>{error}</Alert>}
 
@@ -172,7 +187,7 @@ export default function ChineseEightBallHome() {
                     <Paper elevation={0} sx={{ px: 3, py: 8, textAlign: "center", border: "1px dashed #adcbbf", borderRadius: "10px" }}>
                         <PoolOutlinedIcon sx={{ fontSize: 44, color: "#087463" }} />
                         <Typography sx={{ mt: 1.5, color: "#102c25", fontWeight: 900 }}>还没有中式八球球局</Typography>
-                        <Typography sx={{ mt: 0.6, color: "#667a72" }}>创建一局，设置双方昵称和三种得分规则后开始记分。</Typography>
+                        <Typography sx={{ mt: 0.6, color: "#667a72" }}>点「创建新局」，填上双方名字就能开始；不会用就展开上面的指南。</Typography>
                     </Paper>
                 ) : (
                     <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>
@@ -195,7 +210,7 @@ export default function ChineseEightBallHome() {
 
             <Dialog open={createOpen} onClose={() => !creating && setCreateOpen(false)} fullWidth maxWidth="sm" PaperProps={{ sx: { borderRadius: "12px" } }}>
                 <DialogTitle sx={{ fontWeight: 900 }}>创建中式八球球局</DialogTitle>
-                <DialogContent dividers>{createError && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setCreateError("")}>{createError}</Alert>}<ChineseEightBallFormFields form={form} onChange={updateForm} errors={createErrors} autoFocusName /></DialogContent>
+                <DialogContent dividers>{createError && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setCreateError("")}>{createError}</Alert>}<ChineseEightBallFormFields form={form} onChange={updateForm} errors={createErrors} autoFocusName collapsible /></DialogContent>
                 <DialogActions sx={{ p: 2 }}><Button onClick={() => setCreateOpen(false)} disabled={creating}>取消</Button><Button variant="contained" onClick={createGame} disabled={creating} sx={{ bgcolor: "#087463", "&:hover": { bgcolor: "#075e51" } }}>{creating ? "正在创建" : "创建并开始记分"}</Button></DialogActions>
             </Dialog>
             <Dialog open={Boolean(deleteTarget)} onClose={() => !deleting && setDeleteTarget(null)} fullWidth maxWidth="xs" PaperProps={{ sx: { borderRadius: "12px" } }}>

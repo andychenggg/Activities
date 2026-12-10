@@ -33,6 +33,10 @@ import ChaseScoreFormFields from "../components/ChaseScoreFormFields";
 import { api } from "../api/api";
 import { chaseScorePayload, createDefaultChaseScoreForm } from "../utils/chaseScoreForm";
 import SiteFooter from "../components/SiteFooter";
+import ChaseScoreGuide from "../components/billiards/ChaseScoreGuide";
+import { readGuidePref, writeGuidePref } from "../utils/guidePref";
+
+const GUIDE_COLLAPSED_KEY = "scorehub.chaseScore.guideCollapsed";
 
 const numberFormat = new Intl.NumberFormat("zh-CN");
 const dateText = (value) => value ? new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "short", day: "numeric" }).format(new Date(value)) : "刚刚";
@@ -54,6 +58,7 @@ export default function ChaseScoreHome() {
     const [creating, setCreating] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [deleting, setDeleting] = useState(false);
+    const [guidePref, setGuidePref] = useState(() => readGuidePref(GUIDE_COLLAPSED_KEY));
 
     const loadGames = useCallback(async (search = "") => {
         try {
@@ -108,6 +113,14 @@ export default function ChaseScoreHome() {
         }
     };
 
+    const guideOpen = guidePref ?? (!loading && !error && games.length === 0 && !query);
+    const toggleGuide = () => {
+        const next = !guideOpen;
+        setGuidePref(next);
+        writeGuidePref(GUIDE_COLLAPSED_KEY, next);
+    };
+    const openCreate = () => { setForm(createDefaultChaseScoreForm()); setCreateOpen(true); };
+
     return (
         <Box sx={{ flex: 1, overflowY: "auto", py: { xs: 3, md: 5 }, bgcolor: "#f6f7fc", backgroundImage: "linear-gradient(180deg, #e9edff 0, #f6f7fc 370px)" }}>
             <Container maxWidth="lg">
@@ -120,10 +133,12 @@ export default function ChaseScoreHome() {
                         <Typography component="h1" variant="h4" sx={{ mt: 0.6, color: "#1f2b43", fontWeight: 900 }}>追分记分</Typography>
                         <Typography sx={{ mt: 1, color: "#65738b" }}>适用于 4、6、7、9 球等线下追分局，支持个人增减、互补结算与临场翻倍。</Typography>
                     </Box>
-                    <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setForm(createDefaultChaseScoreForm()); setCreateOpen(true); }} sx={{ bgcolor: "#3155a6", "&:hover": { bgcolor: "#26478f" } }}>
+                    <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate} sx={{ bgcolor: "#3155a6", "&:hover": { bgcolor: "#26478f" } }}>
                         创建追分球局
                     </Button>
                 </Stack>
+
+                <ChaseScoreGuide open={guideOpen} onToggle={toggleGuide} onCreate={openCreate} />
 
                 {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>{error}</Alert>}
 
@@ -153,7 +168,7 @@ export default function ChaseScoreHome() {
                 </Paper>
 
                 {loading ? <Box sx={{ py: 10, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : games.length === 0 ? (
-                    <Paper elevation={0} sx={{ px: 3, py: 8, textAlign: "center", border: "1px dashed #abb8d4", borderRadius: "12px" }}><QueryStatsOutlinedIcon sx={{ fontSize: 44, color: "#3155a6" }} /><Typography sx={{ mt: 1.5, color: "#1f2b43", fontWeight: 900 }}>还没有追分球局</Typography><Typography sx={{ mt: 0.6, color: "#65738b" }}>创建一局，设置玩家、五类底分和算分方式后开始记分。</Typography></Paper>
+                    <Paper elevation={0} sx={{ px: 3, py: 8, textAlign: "center", border: "1px dashed #abb8d4", borderRadius: "12px" }}><QueryStatsOutlinedIcon sx={{ fontSize: 44, color: "#3155a6" }} /><Typography sx={{ mt: 1.5, color: "#1f2b43", fontWeight: 900 }}>还没有追分球局</Typography><Typography sx={{ mt: 0.6, color: "#65738b" }}>点「创建追分球局」，选人数、填名字就能开始；不会用就展开上面的指南。</Typography></Paper>
                 ) : (
                     <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>
                         {games.map((game) => <Paper key={game.id} elevation={0} sx={{ position: "relative", overflow: "hidden", border: "1px solid #d8e0f0", borderLeft: "4px solid #3155a6", borderRadius: "12px", bgcolor: "#fff", "&:hover": { borderColor: "#3155a6", boxShadow: "0 12px 26px rgba(49,85,166,.13)" } }}>
@@ -173,7 +188,7 @@ export default function ChaseScoreHome() {
 
             <Dialog open={createOpen} onClose={() => !creating && setCreateOpen(false)} fullWidth maxWidth="sm" PaperProps={{ sx: { borderRadius: "12px" } }}>
                 <DialogTitle sx={{ fontWeight: 900 }}>创建追分球局</DialogTitle>
-                <DialogContent dividers><ChaseScoreFormFields form={form} onChange={updateForm} autoFocusName /></DialogContent>
+                <DialogContent dividers><ChaseScoreFormFields form={form} onChange={updateForm} autoFocusName collapsible /></DialogContent>
                 <DialogActions sx={{ p: 2 }}><Button onClick={() => setCreateOpen(false)} disabled={creating}>取消</Button><Button variant="contained" onClick={createGame} disabled={creating} sx={{ bgcolor: "#3155a6", "&:hover": { bgcolor: "#26478f" } }}>{creating ? "正在创建" : "创建并开始记分"}</Button></DialogActions>
             </Dialog>
             <Dialog open={Boolean(deleteTarget)} onClose={() => !deleting && setDeleteTarget(null)} fullWidth maxWidth="xs" PaperProps={{ sx: { borderRadius: "12px" } }}>

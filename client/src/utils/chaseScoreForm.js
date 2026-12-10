@@ -54,3 +54,23 @@ export const chaseScorePayload = (form) => ({
     foulScore: Number(form.foulScore),
     multiplierEnabled: Boolean(form.multiplierEnabled),
 });
+
+export const CHASE_SCORE_RULE_KEYS = ["scoreMode", "normalWinScore", "smallGoldScore", "bigGoldScore", "goldenNineScore", "foulScore", "multiplierEnabled"];
+
+export const isDefaultChaseScoreRules = (form) => {
+    const defaults = createDefaultChaseScoreForm();
+    const initialScoresAreZero = form.players.slice(0, Number(form.playerCount)).every(player => Number(player.initialScore) === 0);
+    return initialScoresAreZero && CHASE_SCORE_RULE_KEYS.every(key => String(form[key]) === String(defaults[key]));
+};
+
+/** 一句话说明当前追分规则，建局弹窗的规则卡与指南共用 */
+export const describeChaseScoreRules = (form) => {
+    const value = (key) => Number(form[key]) || "?";
+    const scores = `普胜 +${value("normalWinScore")}、小金 +${value("smallGoldScore")}、大金 +${value("bigGoldScore")}、黄金九 +${value("goldenNineScore")}，犯规 −${value("foulScore")}`;
+    const mode = form.scoreMode === "zero_sum"
+        ? "增减互补：谁得分就由对手出这份分，所有人总分加起来不变"
+        : "个人增减：只改点到的那个人，其他人不动";
+    const initial = form.players.slice(0, Number(form.playerCount)).every(player => Number(player.initialScore) === 0) ? "所有人从 0 分开始" : "按各自初始分开始";
+    const multiplier = form.multiplierEnabled ? "每次记分可临时填倍数" : "不翻倍";
+    return `${initial}；${scores}；${mode}；${multiplier}。`;
+};
