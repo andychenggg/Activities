@@ -1,6 +1,6 @@
 # 执行记录：安全加固
 
-状态：代码、测试与本地验收完成，待合并 master 并发布
+状态：已合并 master（`8cee881`），待 push 与生产发布
 负责：Claude（worktree `claude/project-security-assessment-063371`）
 计划：`future/security-hardening/plan/PLAN.md`
 
@@ -27,7 +27,8 @@
 
 ## 待办
 
-- 合并到 master（需用户确认），合并后在 master 重建共享开发后端，确认 5173 直连登录正常。
+- 已合并 master，合并后 master 上后端 33/33、前端 lint/build 通过。
+- 重建共享开发后端（3002），确认 5173 直连登录正常（重建前需确认无其他助手在用）。
 - 发布：`deploy-prod.sh all` 会安装新 Nginx 模板（失败自动恢复）；发布后检查响应头、`/api/login` 超限 429、同源写请求正常。
 
 ## 阻塞点
@@ -36,4 +37,4 @@
 
 ## 恢复提示
 
-先读本文件，再看 `git log master..claude/project-security-assessment-063371`。
+先读本文件；代码已在 master 合并提交 `8cee881`。
