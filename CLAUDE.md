@@ -47,6 +47,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 - `server/dou-dizhu.js`、`server/dou-dizhu-routes.js`：斗地主纯计算和受登录保护的牌局 API。
 - `server/chinese-eight-ball.js`、`server/chinese-eight-ball-routes.js`：中式八球得分汇总和受登录保护的球局 API。
 - `server/chase-score.js`、`server/chase-score-routes.js`：追分账本汇总和受登录保护的球局 API。
+- `server/dashboard-routes.js`：功能中心“进行中”汇总接口，只读查询各模块当前用户未结束的牌局。
 - `server/billiards-match-timer.js`：台球（中式八球/追分）共用的球局计时快照与冻结。
 - `server/db.js`：SQLite 连接、schema 版本检查和用户种子导入。
 - `server/schema.sql`：新库的完整 DDL；已有库只能通过 migration 升级。

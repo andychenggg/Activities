@@ -17,7 +17,9 @@ import QueryStatsOutlinedIcon from "@mui/icons-material/QueryStatsOutlined";
 import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
 import ShowChartOutlinedIcon from "@mui/icons-material/ShowChartOutlined";
 import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOutlined";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { api } from "../api/api";
 import SiteFooter from "../components/SiteFooter";
 import { BigTwoIcon, DouDizhuIcon, EightBallIcon, MahjongIcon, PokerChipIcon } from "../components/GameIcons";
 
@@ -124,6 +126,114 @@ const SECTIONS = [
         ],
     },
 ];
+
+// “进行中”栏：各模块未结束牌局的展示信息与详情页路径。
+const IN_PROGRESS_MODULES = {
+    "big-two": { label: "锄大D", icon: BigTwoIcon, accent: "#e04f36", tint: "#fff0ec", path: (id) => `/games/big-two/${id}` },
+    "dou-dizhu": { label: "斗地主", icon: DouDizhuIcon, accent: "#0d9488", tint: "#e7f8f5", path: (id) => `/games/dou-dizhu/${id}` },
+    "texas-holdem": { label: "德州扑克", icon: PokerChipIcon, accent: "#2563eb", tint: "#eaf2ff", path: (id) => `/games/texas-holdem/${id}` },
+    "chinese-eight-ball": { label: "中式八球", icon: EightBallIcon, accent: "#087463", tint: "#e6f6f0", path: (id) => `/games/billiards/chinese-eight-ball/${id}` },
+    "chase-score": { label: "追分", icon: EightBallIcon, accent: "#3155a6", tint: "#eef2fb", path: (id) => `/games/billiards/chase-score/${id}` },
+};
+
+// SQLite CURRENT_TIMESTAMP 为 UTC 的 "YYYY-MM-DD HH:MM:SS"，iOS Safari 不能直接解析，先转成 ISO。
+const parseDbTime = (value) => {
+    if (!value) return null;
+    const text = String(value);
+    const iso = /[zZ]|[+-]\d\d:?\d\d$/.test(text) ? text.replace(" ", "T") : `${text.replace(" ", "T")}Z`;
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const relativeTimeText = (value) => {
+    const date = parseDbTime(value);
+    if (!date) return "";
+    const minutes = Math.max(0, Math.round((Date.now() - date.getTime()) / 60000));
+    if (minutes < 1) return "刚刚";
+    if (minutes < 60) return `${minutes} 分钟前`;
+    const hours = Math.round(minutes / 60);
+    if (hours < 24) return `${hours} 小时前`;
+    const days = Math.round(hours / 24);
+    if (days < 30) return `${days} 天前`;
+    return new Intl.DateTimeFormat("zh-CN", { month: "short", day: "numeric" }).format(date);
+};
+
+const progressText = (game) => {
+    if (game.module === "texas-holdem" && game.status === "waiting") return "等待开局";
+    if (game.round_count > 0) return game.module === "texas-holdem" ? `已打 ${game.round_count} 手` : `已打 ${game.round_count} 把`;
+    if (game.round_count === 0) return "还没开打";
+    return "进行中";
+};
+
+function InProgressStrip({ games, onOpen }) {
+    return (
+        <Box component="section" aria-labelledby="section-in-progress" sx={{ mb: { xs: 3, md: 4 } }}>
+            <Stack direction="row" alignItems="baseline" spacing={1} sx={{ mb: 1.25 }}>
+                <Typography id="section-in-progress" component="h2" sx={{ fontSize: 18, fontWeight: 900, color: "#102033" }}>
+                    进行中
+                </Typography>
+                <Typography sx={{ fontSize: 12.5, color: "#8a97a8", fontWeight: 700 }}>
+                    {games.length} 局未结束，点一下接着打
+                </Typography>
+            </Stack>
+            <Box
+                sx={{
+                    display: "flex",
+                    gap: 1.25,
+                    overflowX: "auto",
+                    mx: { xs: -2, sm: 0 },
+                    px: { xs: 2, sm: 0 },
+                    pb: 0.75,
+                    scrollSnapType: "x proximity",
+                    scrollPaddingInline: { xs: "16px", sm: 0 },
+                    scrollbarWidth: "thin",
+                }}
+            >
+                {games.map((game) => {
+                    const meta = IN_PROGRESS_MODULES[game.module];
+                    if (!meta) return null;
+                    const ModuleIcon = meta.icon;
+                    return (
+                        <Paper
+                            key={`${game.module}-${game.id}`}
+                            component="button"
+                            type="button"
+                            onClick={() => onOpen(meta.path(game.id))}
+                            elevation={0}
+                            sx={{
+                                flex: "0 0 auto",
+                                width: 212,
+                                p: 1.5,
+                                borderRadius: "10px",
+                                border: "1px solid #dfe7f0",
+                                borderTop: `3px solid ${meta.accent}`,
+                                bgcolor: "#ffffff",
+                                color: "inherit",
+                                textAlign: "left",
+                                cursor: "pointer",
+                                font: "inherit",
+                                scrollSnapAlign: "start",
+                                "&:hover": { borderColor: meta.accent, boxShadow: "0 10px 26px rgba(15,61,138,0.10)" },
+                                "&:focus-visible": { outline: `3px solid ${meta.tint}`, outlineOffset: 2 },
+                            }}
+                        >
+                            <Stack direction="row" alignItems="center" spacing={0.75} sx={{ color: meta.accent }}>
+                                <ModuleIcon sx={{ fontSize: 18 }} />
+                                <Typography sx={{ fontSize: 12, fontWeight: 900 }}>{meta.label}</Typography>
+                            </Stack>
+                            <Typography noWrap sx={{ mt: 0.75, fontSize: 15.5, fontWeight: 900, color: "#102033" }}>
+                                {game.name}
+                            </Typography>
+                            <Typography noWrap sx={{ mt: 0.25, fontSize: 12.5, color: "#66758a" }}>
+                                {progressText(game)} · {relativeTimeText(game.updated_at)}
+                            </Typography>
+                        </Paper>
+                    );
+                })}
+            </Box>
+        </Box>
+    );
+}
 
 const tagSx = {
     height: 22,
@@ -241,6 +351,21 @@ export default function Dashboard({ userInfo, comingSoonFeature }) {
     const navigate = useNavigate();
 
     const memberActive = Boolean(userInfo?.membership?.is_member);
+    const [inProgressGames, setInProgressGames] = useState([]);
+
+    useEffect(() => {
+        let cancelled = false;
+        api.getInProgressGames()
+            .then((response) => {
+                if (!cancelled && Array.isArray(response.data)) setInProgressGames(response.data);
+            })
+            .catch(() => {
+                // “进行中”只是快捷入口，失败时静默隐藏，不影响功能中心其余部分。
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     const closeComingSoon = () => {
         navigate("/", { replace: true });
@@ -269,6 +394,8 @@ export default function Dashboard({ userInfo, comingSoonFeature }) {
                         选择一个工具，开始新的牌局或活动记录。
                     </Typography>
                 </Box>
+
+                {inProgressGames.length > 0 && <InProgressStrip games={inProgressGames} onOpen={navigate} />}
 
                 <Stack spacing={{ xs: 3, md: 4 }}>
                     {SECTIONS.map((section) => (

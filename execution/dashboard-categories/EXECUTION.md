@@ -1,6 +1,6 @@
 # 执行记录：功能中心分类与紧凑布局
 
-状态：已完成（2026-12-10）
+状态：第一步、第二步均已完成（2026-12-10）
 计划：`future/dashboard-categories/plan/PLAN.md`
 
 ## 已完成
@@ -17,7 +17,15 @@
 - 点击“麻将”弹出“开发中”对话框；点击“桌球”进入 `/games/billiards`。
 - `npm run lint`、`npm run build` 通过。
 
-## 待办
+## 第二步：“进行中”栏
 
-- “进行中”栏（未结束牌局快速继续）需要后端汇总接口，另行立项。
+- 新增 `server/dashboard-routes.js`（`GET /dashboard/in-progress`），在 `app.js` 注册，并加入 `server/server.Dockerfile`。新增 `server/test/dashboard.test.js`，覆盖未登录 401、只返回本人数据、排除已结算/已完成、排序和 12 条上限。
+- 前端：`api.getInProgressGames()`。功能中心标题下方显示横向滑动卡片（模块图标和名称、牌局名、进度、相对时间），点击进入牌局详情；没有数据或接口失败时隐藏。数据库时间按 UTC 解析，兼容 iOS Safari。
+- 验证：
+  - Node 20 容器内后端测试 34/34 通过。
+  - 共享开发后端已用 master 代码重建：匿名访问返回 401，simtest 返回 `[]`，空数据时不显示该栏。
+  - Playwright（iPhone 13）用 5 条模拟数据检查：横向滚动，无页面横向溢出，首卡与页面左边距对齐，点击德扑卡片跳到 `/games/texas-holdem/12`，无控制台错误。
+  - lint、build 通过。
+
+## 待办
 - 线上德扑合并时在德扑卡片的 `modes` 中加入 `线上对战`。

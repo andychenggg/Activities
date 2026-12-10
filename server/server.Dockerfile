@@ -21,6 +21,7 @@ COPY chinese-eight-ball.js .
 COPY chinese-eight-ball-routes.js .
 COPY chase-score.js .
 COPY chase-score-routes.js .
+COPY dashboard-routes.js .
 COPY billiards-match-timer.js .
 COPY texas-holdem.js .
 COPY texas-holdem-routes.js .
