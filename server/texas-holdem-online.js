@@ -16,7 +16,9 @@ class TexasError extends Error {
     }
 }
 
-const RESULT_DISPLAY_MS = 5000;
+// 结果展示时长：摊牌要留够时间看清各家亮出的牌；无人跟注直接收池的手可以快一些
+const SHOWDOWN_DISPLAY_MS = 8000;
+const UNCONTESTED_DISPLAY_MS = 4000;
 const BOT_MIN_DELAY_MS = 1000;
 const BOT_MAX_DELAY_MS = 2000;
 const TIMEOUT_SIT_OUT_STREAK = 2;
@@ -173,10 +175,11 @@ function releaseSeat(db, seat) {
     db.prepare(`
         UPDATE texas_holdem_seats
         SET participant_id = NULL, user_id = NULL, name = NULL, participant_token_hash = NULL,
-            status = 'empty', current_stack = 0, total_buy_in = 0, leave_requested = 0, timeout_streak = 0,
+            status = 'empty', current_stack = 0, total_buy_in = 0, leave_requested = 0, timeout_streak = 0, rebuy_requested_at = NULL,
             last_seen_at = NULL, joined_at = NULL, left_at = NULL
         WHERE id = ?
     `).run(seat.id);
+    db.prepare(`DELETE FROM texas_holdem_rebuy_approvals WHERE seat_id = ?`).run(seat.id);
 }
 
 const NON_VOLUNTARY = new Set(['small_blind', 'big_blind', 'uncalled_return']);
@@ -201,10 +204,8 @@ function finishHand(db, game, handId, state) {
         const seat = getSeat(db, player.seat_id);
         if (!seat || seat.participant_id !== player.participant_id) return;
         if (seat.is_bot) {
-            if (seat.leave_requested) releaseSeat(db, seat);
-            else if (Number(seat.current_stack) === 0) {
-                db.prepare(`UPDATE texas_holdem_seats SET current_stack = current_stack + ?, total_buy_in = total_buy_in + ? WHERE id = ?`).run(game.initial_stack, game.initial_stack, seat.id);
-            }
+            // 电脑输光即离座（战绩保留在统计里），需要时由创建者重新加电脑；不自动补码
+            if (seat.leave_requested || Number(seat.current_stack) === 0) releaseSeat(db, seat);
             return;
         }
         const voluntary = state.actions.some(action => action.seat_id === player.seat_id && !action.auto && !NON_VOLUNTARY.has(action.type));
@@ -225,7 +226,8 @@ function finishHand(db, game, handId, state) {
     const active = db.prepare(`SELECT * FROM texas_holdem_seats WHERE game_id = ? AND status = 'seated' ORDER BY seat_index`).all(game.id);
     const hand = db.prepare(`SELECT button_seat FROM texas_holdem_hands WHERE id = ?`).get(handId);
     const nextButton = active.length >= 2 ? getNextButtonSeat(active, hand.button_seat) : hand.button_seat;
-    db.prepare(`UPDATE texas_holdem_games SET button_seat = ?, online_next_hand_at = ? WHERE id = ?`).run(nextButton, nowMs() + RESULT_DISPLAY_MS, game.id);
+    const displayMs = state.result?.uncontested ? UNCONTESTED_DISPLAY_MS : SHOWDOWN_DISPLAY_MS;
+    db.prepare(`UPDATE texas_holdem_games SET button_seat = ?, online_next_hand_at = ? WHERE id = ?`).run(nextButton, nowMs() + displayMs, game.id);
 }
 
 function createOnlineHand(db, game) {
@@ -308,7 +310,12 @@ function advanceOnlineGame(db, gameId) {
     return db.transaction(() => {
         let game = getGame(db, gameId);
         if (!isOnline(game) || game.status !== 'active') return false;
-        let changed = false;
+        let changed = resolveRebuyRequests(db, game) > 0;
+        // 暂停：倒计时冻结、电脑不行动、不开下一手
+        if (game.online_paused_at != null) {
+            if (changed) bumpRevision(db, gameId, 'online_advance');
+            return changed;
+        }
         for (let step = 0; step < MAX_ADVANCE_STEPS; step += 1) {
             // 每步重新取时间：暂离玩家在本轮推进中刚轮到时截止时间就是“现在”，必须当场代为行动，
             // 不能等下一次轮询，否则他会先收到一次轮到自己的快照（下注条闪现）
@@ -363,6 +370,7 @@ function restoreDeadlineIfCurrent(db, game, seatId) {
 }
 
 function actOnline(db, game, actor, body) {
+    if (game.online_paused_at != null) throw new TexasError(409, '牌局已暂停，等创建者继续');
     const hand = getCurrentHand(db, game.id);
     if (!hand) throw new TexasError(409, '当前没有进行中的牌');
     const row = getOnlineRow(db, hand.id);
@@ -425,20 +433,121 @@ function removeBot(db, game, body) {
     return { seat_index: seat.seat_index, deferred: false };
 }
 
-function rebuy(db, game, actor) {
-    if (!actor?.id) throw new TexasError(409, '需要先入座才能补码');
-    const seat = getSeat(db, actor.id);
+// ---- 补码：只有输光的真人能申请，其他在座真人全部同意后才入账 ----
+
+// 有表决权的人：除申请人外、当前在座（含等下一手）的真人
+function rebuyVoters(seats, requesterSeatId) {
+    return seats.filter(seat => seat.id !== requesterSeatId && !seat.is_bot && seat.participant_id && ['seated', 'waiting'].includes(seat.status));
+}
+
+function applyRebuy(db, game, seat) {
     const hand = getCurrentHand(db, game.id);
-    const inHand = hand && db.prepare(`SELECT id FROM texas_holdem_hand_players WHERE hand_id = ? AND seat_id = ?`).get(hand.id, seat.id);
-    if (inHand) throw new TexasError(409, '本手结束后才能补码');
-    if (Number(seat.current_stack) >= Number(game.initial_stack)) throw new TexasError(409, '筹码少于初始筹码时才能补码');
-    const nextStatus = seat.status === 'left' ? (hand ? 'waiting' : 'seated') : seat.status;
     db.prepare(`
         UPDATE texas_holdem_seats
-        SET current_stack = current_stack + ?, total_buy_in = total_buy_in + ?, status = ?, timeout_streak = 0, left_at = NULL
+        SET current_stack = current_stack + ?, total_buy_in = total_buy_in + ?, status = ?, rebuy_requested_at = NULL,
+            leave_requested = 0, timeout_streak = 0, left_at = NULL
         WHERE id = ?
-    `).run(game.initial_stack, game.initial_stack, nextStatus, seat.id);
-    return { amount: game.initial_stack };
+    `).run(game.initial_stack, game.initial_stack, hand ? 'waiting' : 'seated', seat.id);
+    db.prepare(`DELETE FROM texas_holdem_rebuy_approvals WHERE seat_id = ?`).run(seat.id);
+}
+
+function clearRebuyRequest(db, seatId) {
+    db.prepare(`UPDATE texas_holdem_seats SET rebuy_requested_at = NULL WHERE id = ?`).run(seatId);
+    db.prepare(`DELETE FROM texas_holdem_rebuy_approvals WHERE seat_id = ?`).run(seatId);
+}
+
+// 所有当前有表决权的人都同意了就入账（有人离座后表决人变少，也在这里结算）
+function resolveRebuyRequests(db, game) {
+    const seats = getSeats(db, game.id);
+    let resolved = 0;
+    seats.filter(seat => seat.rebuy_requested_at != null).forEach(seat => {
+        if (!seat.participant_id || Number(seat.current_stack) > 0) {
+            clearRebuyRequest(db, seat.id);
+            return;
+        }
+        const approved = new Set(db.prepare(`SELECT voter_participant_id FROM texas_holdem_rebuy_approvals WHERE seat_id = ?`).all(seat.id).map(row => row.voter_participant_id));
+        if (rebuyVoters(seats, seat.id).every(voter => approved.has(voter.participant_id))) {
+            applyRebuy(db, game, seat);
+            resolved += 1;
+        }
+    });
+    return resolved;
+}
+
+function requestRebuy(db, game, actor) {
+    if (!actor?.id) throw new TexasError(409, '需要先入座才能补码');
+    const seat = getSeat(db, actor.id);
+    if (seat.is_bot) throw new TexasError(400, '电脑不能补码');
+    if (Number(seat.current_stack) > 0) throw new TexasError(409, '筹码输光后才能申请补码');
+    if (seat.rebuy_requested_at != null) throw new TexasError(409, '已经在等大家同意补码');
+    db.prepare(`UPDATE texas_holdem_seats SET rebuy_requested_at = ? WHERE id = ?`).run(nowMs(), seat.id);
+    db.prepare(`DELETE FROM texas_holdem_rebuy_approvals WHERE seat_id = ?`).run(seat.id);
+    const applied = resolveRebuyRequests(db, game) > 0;
+    return { amount: Number(game.initial_stack), approved: applied };
+}
+
+function respondRebuy(db, game, actor, body) {
+    const seatId = Number(body.seatId ?? body.seat_id);
+    const target = Number.isInteger(seatId) ? getSeat(db, seatId) : null;
+    if (!target || target.game_id !== game.id || target.rebuy_requested_at == null) throw new TexasError(409, '这条补码申请已经处理');
+    const voters = rebuyVoters(getSeats(db, game.id), target.id);
+    if (!actor?.participant_id || !voters.some(voter => voter.participant_id === actor.participant_id)) throw new TexasError(403, '只有在座的其他玩家可以表决补码');
+    const approve = body.approve !== false && body.approve !== 'false';
+    if (!approve) {
+        clearRebuyRequest(db, target.id);
+        return { seat_index: target.seat_index, approve: false, applied: false };
+    }
+    db.prepare(`INSERT OR IGNORE INTO texas_holdem_rebuy_approvals (seat_id, voter_participant_id) VALUES (?, ?)`).run(target.id, actor.participant_id);
+    const applied = resolveRebuyRequests(db, game) > 0;
+    return { seat_index: target.seat_index, approve: true, applied };
+}
+
+function cancelRebuy(db, actor) {
+    if (!actor?.id) throw new TexasError(409, '没有待处理的补码申请');
+    const seat = getSeat(db, actor.id);
+    if (seat.rebuy_requested_at == null) throw new TexasError(409, '没有待处理的补码申请');
+    clearRebuyRequest(db, seat.id);
+    return {};
+}
+
+function listRebuyRequests(db, game, seats, viewerParticipantId) {
+    return seats.filter(seat => seat.rebuy_requested_at != null && seat.participant_id).map(seat => {
+        const approved = new Set(db.prepare(`SELECT voter_participant_id FROM texas_holdem_rebuy_approvals WHERE seat_id = ?`).all(seat.id).map(row => row.voter_participant_id));
+        const voters = rebuyVoters(seats, seat.id);
+        return {
+            seat_id: seat.id,
+            seat_index: seat.seat_index,
+            amount: Number(game.initial_stack),
+            requested_at_ms: Number(seat.rebuy_requested_at),
+            voter_seat_ids: voters.map(voter => voter.id),
+            approved_seat_ids: voters.filter(voter => approved.has(voter.participant_id)).map(voter => voter.id),
+            viewer_can_vote: viewerParticipantId != null && voters.some(voter => voter.participant_id === Number(viewerParticipantId)) && !approved.has(Number(viewerParticipantId)),
+        };
+    });
+}
+
+// ---- 暂停：创建者随时暂停；倒计时与下一手时间整体顺延 ----
+function pauseGame(db, game) {
+    if (game.status !== 'active') throw new TexasError(409, '牌局进行中才能暂停');
+    if (game.online_paused_at != null) throw new TexasError(409, '牌局已经暂停');
+    db.prepare(`UPDATE texas_holdem_games SET online_paused_at = ? WHERE id = ?`).run(nowMs(), game.id);
+    return {};
+}
+
+function resumeGame(db, game) {
+    if (game.online_paused_at == null) throw new TexasError(409, '牌局没有暂停');
+    const delta = Math.max(0, nowMs() - Number(game.online_paused_at));
+    const hand = getCurrentHand(db, game.id);
+    if (hand) {
+        db.prepare(`UPDATE texas_holdem_online_hands SET action_deadline_ms = action_deadline_ms + ? WHERE hand_id = ? AND action_deadline_ms IS NOT NULL`).run(delta, hand.id);
+    }
+    db.prepare(`
+        UPDATE texas_holdem_games
+        SET online_paused_at = NULL,
+            online_next_hand_at = CASE WHEN online_next_hand_at IS NULL THEN NULL ELSE online_next_hand_at + ? END
+        WHERE id = ?
+    `).run(delta, game.id);
+    return { paused_ms: delta };
 }
 
 function updateOnlineSettings(db, game, body) {
@@ -498,7 +607,10 @@ function buildOnlineView(db, game, viewerParticipantId) {
         guest_can_sit: Boolean(game.guest_can_sit),
         server_now_ms: nowMs(),
         next_hand_at_ms: game.online_next_hand_at == null ? null : Number(game.online_next_hand_at),
-        result_display_ms: RESULT_DISPLAY_MS,
+        result_display_ms: last?.result?.uncontested ? UNCONTESTED_DISPLAY_MS : SHOWDOWN_DISPLAY_MS,
+        paused: game.online_paused_at != null,
+        paused_at_ms: game.online_paused_at == null ? null : Number(game.online_paused_at),
+        rebuy_requests: listRebuyRequests(db, game, seats, viewerParticipantId),
         waiting_reason: hand ? null : onlineStartBlocker(seats),
         bots: seats.filter(seat => seat.is_bot && seat.participant_id).map(seat => ({ seat_id: seat.id, seat_index: seat.seat_index, level: seat.bot_level, leave_requested: Boolean(seat.leave_requested) })),
         hand: current,
@@ -516,9 +628,13 @@ module.exports = {
     buildOnlineView,
     expediteIfCurrent,
     restoreDeadlineIfCurrent,
+    cancelRebuy,
     isOnline,
-    rebuy,
+    pauseGame,
     removeBot,
+    requestRebuy,
+    respondRebuy,
+    resumeGame,
     setTestHooks,
     startOnlineGame,
     updateOnlineSettings,

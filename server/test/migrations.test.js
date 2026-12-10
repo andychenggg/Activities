@@ -308,11 +308,13 @@ test('v15 database adds offline-default texas holdem online columns and tables w
 
     assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [16]);
     assert.equal(getCurrentVersion(db), 16);
-    assert.deepEqual(db.prepare(`SELECT play_mode, action_timeout_seconds, guest_can_sit, online_next_hand_at, revision FROM texas_holdem_games WHERE id = 1`).get(), {
-        play_mode: 'offline', action_timeout_seconds: 30, guest_can_sit: 1, online_next_hand_at: null, revision: 42,
+    assert.deepEqual(db.prepare(`SELECT play_mode, action_timeout_seconds, guest_can_sit, online_next_hand_at, online_paused_at, revision FROM texas_holdem_games WHERE id = 1`).get(), {
+        play_mode: 'offline', action_timeout_seconds: 30, guest_can_sit: 1, online_next_hand_at: null, online_paused_at: null, revision: 42,
     });
     assert.deepEqual(db.prepare(`SELECT is_bot, bot_level FROM texas_holdem_participants WHERE id = 1`).get(), { is_bot: 0, bot_level: null });
-    assert.equal(db.prepare(`SELECT timeout_streak FROM texas_holdem_seats WHERE id = 1`).get().timeout_streak, 0);
+    assert.deepEqual(db.prepare(`SELECT timeout_streak, rebuy_requested_at FROM texas_holdem_seats WHERE id = 1`).get(), { timeout_streak: 0, rebuy_requested_at: null });
+    db.prepare(`INSERT INTO texas_holdem_rebuy_approvals (seat_id, voter_participant_id) VALUES (1, 1)`).run();
+    assert.throws(() => db.prepare(`INSERT INTO texas_holdem_rebuy_approvals (seat_id, voter_participant_id) VALUES (1, 1)`).run(), /UNIQUE/);
     assert.throws(() => db.prepare(`UPDATE texas_holdem_games SET play_mode = 'casino' WHERE id = 1`).run(), /CHECK/);
     assert.throws(() => db.prepare(`UPDATE texas_holdem_games SET action_timeout_seconds = 5 WHERE id = 1`).run(), /CHECK/);
     db.prepare(`INSERT INTO texas_holdem_online_hands (hand_id, state_json, current_seat_id) VALUES (1, '{}', 1)`).run();

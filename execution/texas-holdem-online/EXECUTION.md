@@ -31,6 +31,14 @@
 - 第 6 步（c3a6354）：前端 `TexasHoldemOnlineTable.jsx`（牌桌绿呢、公共牌、倒计时、轮到自己时固定在底部的手牌与操作条：弃牌/过牌或跟注/最小·半池·一池·全下/滑块/输入；座位、电脑难度菜单、暂离/回到座位/补码/站起观战、行动记录、统计、设置与结束弹窗）、`texasHoldem/TexasHoldemOnlineHelpDialog.jsx`（怎么玩 / 电脑怎么出牌？）、`utils/texasHoldemOnline.js`（轮到自己 1 秒轮询，否则 1.5 秒；409 自动重取重试）；建桌弹窗改为“线下记分 / 线上对局”模式选择 + 默认规则卡 + 高级设置（限时、游客可坐下）。同时修复 `server.Dockerfile` 漏拷新模块导致容器 MODULE_NOT_FOUND。
 - 第 7 步：`client/scripts/capture-texas-holdem-guide.cjs` 新增线上桌截图（固定牌堆、真实时钟和电脑决策）：`online-create`、`online-add-bot`、`online-turn`、`online-result`、`online-bot-help`；建局弹窗变化后重截线下 `step-create`、`feature-advanced` 等。脚本临时后端设置 `SCOREHUB_ALLOWED_ORIGINS` 放行 5180（来源白名单上线后原脚本已无法运行）。指南新增“没有扑克牌：线上对局”一节，删去“线上对局在规划中”；README、docs/USER.md、docs/DEVELOPER.md、CLAUDE.md 同步。
 
+- 验收反馈修复（2026-12-10）：
+  - 暂离后下注条闪现（3eeb230）：推进循环每步重新取时间，暂离者不下发 `legal_actions`，新增「取消暂离」。
+  - 电脑弃牌太多：实测 6 人桌普通档仅 7% 主动入池、面对下注 88% 弃牌；按用户选择改为朋友局偏松，三档主动入池 43-46%、面对下注弃牌 43-46%。并加入筹码意识：跟注占剩余筹码比例越大门槛越高，压上大半筹码的加注只用强牌。
+  - 暂停（用户选择：创建者随时暂停）：`pause_game`/`resume_game`，暂停时不推进、`act` 返回 409，继续时把截止时间和下一手时间顺延。
+  - 补码（用户选择：需全桌同意）：取消自助补码与电脑自动补满。输光的真人「申请补码」，其他在座真人全部同意才入账；电脑输光即离座。v16（尚未发布）增加 `online_paused_at`、`rebuy_requested_at`、`texas_holdem_rebuy_approvals`，本 worktree 的开发库副本已先备份，再以只加列、加表的方式补齐。
+  - 摊牌结果展示时间从 5 秒改为 8 秒（无人跟注 4 秒），新一手显示「上一手回顾」（公共牌、亮出的底牌、每人输赢及剩余筹码），结果框显示“你本手 ±X，剩 Y”。
+  - 用户反映的“输光后筹码自动多出一些”经查不是补码：第 26 手对方全下 2,123 而用户有 2,190，多出的 67 本就不在风险内；新的结果说明让这一点一目了然。
+
 ## 待办
 
 - 用户验收（5175 端口，开发测试账号）后决定是否合并 master；合并后发布需要生产 migration v16（`MIGRATE PROD 16`），由用户确认。
@@ -53,6 +61,7 @@
 - 2026-12-10 第 1-4 步：`cd server && npm test` 通过（55/55，含原有线下德扑 API 测试）。
 - 2026-12-10 第 5-7 步完成后：`cd server && npm test` 62/62 通过；`cd client && npm run lint` 0 错误（1 条既有 warning，与本任务无关）；`npm run build` 通过（已知 >500kB chunk 警告）。
 - `bash dev-sh/start-dev.sh --own-backend`：本 worktree 后端容器 3003，数据库为共享开发库副本并迁移到 v16；前端 5175。Playwright iPhone 390×844（开发测试账号一键登录）：通过 UI 建线上桌、加简单/困难电脑、打完 4 手，控制台 0 错误、竖屏/横屏无横向溢出；横屏固定操作条遮挡公共牌问题已修复。指南线上一节 5 张截图均加载，无溢出、无控制台错误。
+- 验收反馈修复后：`npm test` 66/66 通过，lint 0 错误，build 通过。Playwright 双浏览器（创建者 + 游客）验证：暂停后双方倒计时冻结、继续时从 27 秒接着走；输光后申请补码，对方同意后入账并在下一手入座；上一手回顾显示正确；控制台 0 错误，无横向溢出。电脑弃牌率用 6 人纯电脑桌模拟（简单/普通各 2000 手，困难 300 手）。
 - 管理员接口不读取任何德扑表；所有返回线上手牌的路径（当前手、上一手、命令响应、只读页、电脑输入）都经过 `buildSeatView`。
 - v16 migration 在共享开发库的临时副本（scratchpad，非共享库本身）上执行：15 → 16，integrity ok，外键检查 0，4 张已有牌桌均为 `offline`。
 

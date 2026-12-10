@@ -376,6 +376,7 @@ CREATE TABLE IF NOT EXISTS texas_holdem_games (
     action_timeout_seconds INTEGER NOT NULL DEFAULT 30 CHECK (action_timeout_seconds IN (15, 30, 60)),
     guest_can_sit INTEGER NOT NULL DEFAULT 1 CHECK (guest_can_sit IN (0, 1)),
     online_next_hand_at INTEGER,
+    online_paused_at INTEGER,
     FOREIGN KEY(owner_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
@@ -422,6 +423,7 @@ CREATE TABLE IF NOT EXISTS texas_holdem_seats (
     joined_at DATETIME,
     left_at DATETIME,
     timeout_streak INTEGER NOT NULL DEFAULT 0 CHECK (timeout_streak >= 0),
+    rebuy_requested_at INTEGER,
     FOREIGN KEY(game_id) REFERENCES texas_holdem_games(id) ON DELETE CASCADE,
     FOREIGN KEY(participant_id) REFERENCES texas_holdem_participants(id) ON DELETE SET NULL,
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL,
@@ -575,6 +577,16 @@ CREATE TABLE IF NOT EXISTS texas_holdem_online_hands (
 );
 
 -- 线上对局公开行动日志（不含任何底牌）
+CREATE TABLE IF NOT EXISTS texas_holdem_rebuy_approvals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    seat_id INTEGER NOT NULL,
+    voter_participant_id INTEGER NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(seat_id) REFERENCES texas_holdem_seats(id) ON DELETE CASCADE,
+    FOREIGN KEY(voter_participant_id) REFERENCES texas_holdem_participants(id) ON DELETE CASCADE,
+    UNIQUE(seat_id, voter_participant_id)
+);
+
 CREATE TABLE IF NOT EXISTS texas_holdem_actions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     game_id INTEGER NOT NULL,

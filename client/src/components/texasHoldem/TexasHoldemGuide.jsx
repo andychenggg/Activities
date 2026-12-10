@@ -57,7 +57,7 @@ const ONLINE_STEPS = [
     { title: "建局时选「线上对局」", text: "其余默认就行：每步限时 30 秒，朋友打开邀请链接不用登录就能坐下。", image: "online-create" },
     { title: "人不够？空座位「加电脑」", text: "创建者在空座位点「加电脑」，选简单、普通或困难；至少要有一名真人，电脑不会自己开局。", image: "online-add-bot" },
     { title: "轮到你时点一个按钮", text: "只看得到自己的两张底牌。「弃牌」「过牌/跟注」一点即可，加注可点「最小」「半池」「一池」「全下」或拖滑块；超时能过牌就自动过牌，否则弃牌。", image: "online-turn" },
-    { title: "自动比牌、自动分池", text: "摊牌时系统比大小、拆边池、把筹码分给赢家，输家的牌不亮；5 秒后自动发下一手。", image: "online-result" },
+    { title: "自动比牌、自动分池", text: "摊牌时系统比大小、拆边池、把筹码分给赢家，输家的牌不亮；8 秒后自动发下一手，新一手里还能看「上一手回顾」。", image: "online-result" },
 ];
 
 const MORE_GAMES = [
@@ -165,7 +165,7 @@ export default function TexasHoldemGuide({ open, onToggle, onCreate }) {
                         <Typography sx={{ mt: 2.25, mb: 0.5, fontSize: 13.5, fontWeight: 900, color: "#102033" }}>电脑会偷看牌吗？</Typography>
                         <Typography sx={{ mb: 1, fontSize: 13, color: "#66758a" }}>不会。电脑和你拿到的是同一份“座位视角”：自己的底牌、公共牌和公开下注记录。牌桌上的「电脑怎么出牌？」写着三档难度各自看什么。</Typography>
                         <Shot name="online-bot-help" alt="电脑怎么出牌说明" />
-                        <Note>线上对局的筹码同样只是记分数字；中途离开点「暂离」，连续两次超时也会自动暂离，回来点「回到座位」。</Note>
+                        <Note>输光就离桌：「申请补码」需桌上其他真人全部同意。创建者可随时「暂停」；中途离开点「暂离」，连续两次超时也会自动暂离，回来点「回到座位」。</Note>
                     </Box>
 
                     <Box sx={{ mt: 4 }}>

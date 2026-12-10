@@ -33,6 +33,7 @@ import EventSeatOutlinedIcon from "@mui/icons-material/EventSeatOutlined";
 import HelpOutlineOutlinedIcon from "@mui/icons-material/HelpOutlineOutlined";
 import LinkOutlinedIcon from "@mui/icons-material/LinkOutlined";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
+import PauseCircleOutlineIcon from "@mui/icons-material/PauseCircleOutline";
 import PlayArrowOutlinedIcon from "@mui/icons-material/PlayArrowOutlined";
 import RestartAltOutlinedIcon from "@mui/icons-material/RestartAltOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
@@ -139,7 +140,7 @@ function SeatTile({ seat, player, isMe, isCurrent, remainingMs, timeoutMs, roles
                 {seat.is_bot && <SmartToyOutlinedIcon sx={{ fontSize: 16, color: "#7c3aed" }} />}
                 <Typography noWrap sx={{ fontWeight: 900, color: seat.status === "empty" ? "#9aa8b8" : "#102033", fontSize: 14.5 }}>{seat.name || "空座位"}</Typography>
             </Stack>
-            {seat.status !== "empty" && <Typography sx={{ fontSize: 12, color: "#66758a" }}>{numberText(player ? player.stack : seat.current_stack)} 筹码{player?.bet ? ` · 本街 ${numberText(player.bet)}` : ""}</Typography>}
+            {seat.status !== "empty" && <Typography sx={{ fontSize: 12, color: "#66758a" }}>{numberText(player && !revealResult ? player.stack : seat.current_stack)} 筹码{player?.bet ? ` · 本街 ${numberText(player.bet)}` : ""}</Typography>}
             {inHand && <Stack direction="row" spacing={0.4} sx={{ mt: 0.6 }}>
                 {Array.isArray(hole)
                     ? hole.map(card => <PlayingCard key={card} card={card} size="sm" dim={player.folded} highlight={Boolean(winner && revealResult)} />)
@@ -154,13 +155,44 @@ function SeatTile({ seat, player, isMe, isCurrent, remainingMs, timeoutMs, roles
                 {winner && <Chip size="small" label={`赢 ${numberText(revealResult.payouts[seat.id])}`} sx={{ height: 19, fontSize: 10, bgcolor: "#e7f8f5", color: "#0d766d", fontWeight: 900 }} />}
                 {handName && <Chip size="small" label={handName} sx={{ height: 19, fontSize: 10, bgcolor: "#f3f6fa" }} />}
                 {seat.status === "waiting" && <Chip size="small" label="下一手入座" sx={{ height: 19, fontSize: 10, bgcolor: "#f3f6fa" }} />}
-                {seat.status === "left" && <Chip size="small" label={Number(seat.current_stack) === 0 ? "待补码" : "暂离"} sx={{ height: 19, fontSize: 10, bgcolor: "#f3f6fa" }} />}
+                {seat.status === "left" && <Chip size="small" label={seat.rebuy_requested_at ? "申请补码中" : Number(seat.current_stack) === 0 ? "输光" : "暂离"} sx={{ height: 19, fontSize: 10, bgcolor: seat.rebuy_requested_at ? "#fff4e5" : "#f3f6fa", color: seat.rebuy_requested_at ? "#b45309" : undefined }} />}
                 {seat.leave_requested ? <Chip size="small" label={seat.is_bot ? "本手后离开" : "本手后暂离"} sx={{ height: 19, fontSize: 10, bgcolor: "#f3f6fa" }} /> : null}
                 {canSit && seat.status === "empty" && <Button size="small" variant="outlined" startIcon={<EventSeatOutlinedIcon />} onClick={() => onSit(seat.seat_index)} sx={{ minHeight: 26, px: 0.8, py: 0, fontSize: 11.5 }}>坐下</Button>}
                 {canManage && seat.status === "empty" && <Button size="small" variant="outlined" color="secondary" startIcon={<SmartToyOutlinedIcon />} onClick={event => onAddBot(event.currentTarget, seat.seat_index)} sx={{ minHeight: 26, px: 0.8, py: 0, fontSize: 11.5 }}>加电脑</Button>}
                 {canManage && seat.is_bot && !seat.leave_requested && <Button size="small" color="error" onClick={() => onRemoveBot(seat.id)} sx={{ minHeight: 26, px: 0.6, py: 0, fontSize: 11.5 }}>移除</Button>}
                 {canManage && !seat.is_bot && seat.status !== "empty" && !isMe && !inHand && <Button size="small" color="error" onClick={() => onKick(seat.id)} sx={{ minHeight: 26, px: 0.6, py: 0, fontSize: 11.5 }}>踢出</Button>}
             </Stack>
+        </Paper>
+    );
+}
+
+// 上一手回顾：新一手开始后仍可看清上一手的公共牌、亮出的底牌、谁赢了和每人输赢
+function LastHandReview({ last, seatNames, actorSeatId }) {
+    const result = last.result;
+    if (!result) return null;
+    const shown = last.players.filter(player => Array.isArray(player.hole) && !player.folded);
+    const changes = last.players.map(player => ({ ...player, change: Number(player.stack) - Number(player.starting_stack) })).filter(player => player.change !== 0);
+    return (
+        <Paper elevation={0} data-guide="last-hand" sx={{ p: 1.25, mb: 1.5, border: "1px solid #dfe7f0", borderRadius: "8px", bgcolor: "#fff" }}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ mb: 0.75 }}>
+                <Typography sx={{ fontWeight: 900, fontSize: 14 }}>上一手回顾 · 第 {last.hand_number} 手</Typography>
+                <Stack direction="row" spacing={0.3}>{[0, 1, 2, 3, 4].map(index => last.board?.[index] ? <PlayingCard key={index} card={last.board[index]} size="sm" /> : null)}</Stack>
+            </Stack>
+            {shown.length > 0 && <Stack spacing={0.5} sx={{ mb: 0.75 }}>
+                {shown.map(player => {
+                    const won = result.payouts?.[player.seat_id] > 0;
+                    return (
+                        <Stack key={player.seat_id} direction="row" spacing={0.75} alignItems="center">
+                            <Stack direction="row" spacing={0.3}>{player.hole.map(card => <PlayingCard key={card} card={card} size="sm" highlight={won} />)}</Stack>
+                            <Typography noWrap sx={{ fontSize: 12.5, fontWeight: won ? 900 : 600, color: won ? "#0d766d" : "#33445a" }}>{seatNames.get(player.seat_id)}{result.hands?.[player.seat_id]?.name ? ` · ${result.hands[player.seat_id].name}` : ""}{won ? " · 赢" : ""}</Typography>
+                        </Stack>
+                    );
+                })}
+            </Stack>}
+            <Typography sx={{ fontSize: 12.5, color: "#66758a", lineHeight: 1.7 }}>
+                {changes.map(player => `${player.seat_id === actorSeatId ? "你" : seatNames.get(player.seat_id)} ${player.change > 0 ? "+" : ""}${numberText(player.change)}（剩 ${numberText(player.stack)}）`).join("；") || "本手无人输赢。"}
+                {result.uncontested ? "；其他人都弃牌，赢家不亮牌。" : ""}
+            </Typography>
         </Paper>
     );
 }
@@ -197,9 +229,12 @@ export default function TexasHoldemOnlineTable({ snapshot, actorSeatId, canManag
     const legal = hand?.legal_actions;
     const myTurn = Boolean(legal) && !readOnly && !actor?.leave_requested;
     const timeoutMs = Number(online.action_timeout_seconds) * 1000;
-    const remaining = hand?.action_deadline_ms ? Math.max(0, hand.action_deadline_ms - now) : null;
+    const paused = Boolean(online.paused);
+    // 暂停时倒计时停在暂停那一刻
+    const clockNow = paused && online.paused_at_ms ? online.paused_at_ms : now;
+    const remaining = hand?.action_deadline_ms ? Math.max(0, hand.action_deadline_ms - clockNow) : null;
     const currentSeat = hand ? snapshot.seats.find(seat => seat.id === hand.current_seat_id) : null;
-    const nextHandIn = online.next_hand_at_ms ? Math.max(0, Math.ceil((online.next_hand_at_ms - now) / 1000)) : null;
+    const nextHandIn = online.next_hand_at_ms ? Math.max(0, Math.ceil((online.next_hand_at_ms - clockNow) / 1000)) : null;
     const rolesBySeat = (seat) => {
         if (!view) return [];
         const roles = [];
@@ -210,11 +245,15 @@ export default function TexasHoldemOnlineTable({ snapshot, actorSeatId, canManag
     };
     const canSit = !readOnly && game.status !== "settled" && actorStatus === "spectator" && !actorSeatId && (game.guest_can_sit || canManage || snapshot.actor_user_linked);
     const inCurrentHand = Boolean(myPlayer);
-    const canRebuy = !readOnly && actor && game.status !== "settled" && !inCurrentHand && Number(actor.current_stack) < Number(game.initial_stack) && actor.status !== "empty";
+    const rebuyRequests = online.rebuy_requests || [];
+    const myRebuyRequest = rebuyRequests.find(request => request.seat_id === actorSeatId);
+    const canRequestRebuy = !readOnly && game.status === "active" && actor && !actor.is_bot && actor.status !== "empty" && Number(actor.current_stack) === 0 && !inCurrentHand && !myRebuyRequest;
+    const votableRequests = readOnly ? [] : rebuyRequests.filter(request => request.viewer_can_vote);
     const canRejoin = !readOnly && actor?.status === "left" && Number(actor.current_stack) > 0 && game.status !== "settled";
     const canSitOut = !readOnly && game.status === "active" && actor && ["seated", "waiting"].includes(actor.status) && !actor.leave_requested;
     const canStand = !readOnly && game.status !== "settled" && actor && !inCurrentHand;
     const canCancelSitOut = !readOnly && game.status === "active" && actor?.status === "seated" && Boolean(actor.leave_requested);
+    const canPause = canManage && !readOnly && game.status === "active";
 
     const send = async (command, payload = {}, successText = "") => {
         if (busy) return false;
@@ -244,6 +283,7 @@ export default function TexasHoldemOnlineTable({ snapshot, actorSeatId, canManag
     let statusLine = "";
     if (game.status === "waiting") statusLine = canManage ? "邀请朋友入座，或在空座位「加电脑」；至少两名玩家（含一名真人）后点「开始第一手」。" : "等待创建者开始第一手。";
     else if (game.status === "settled") statusLine = "牌局已结束。";
+    else if (paused) statusLine = canManage ? "已暂停：倒计时冻结，电脑也不行动。点「继续」恢复。" : "创建者已暂停牌局，倒计时冻结。";
     else if (hand) {
         const name = currentSeat ? seatNames.get(currentSeat.id) : "";
         statusLine = myTurn ? `轮到你行动 · 剩 ${Math.ceil((remaining ?? 0) / 1000)} 秒` : currentSeat ? (currentSeat.is_bot ? `${name} 思考中…` : `等待 ${name} 行动 · 剩 ${Math.ceil((remaining ?? 0) / 1000)} 秒`) : "发牌中…";
@@ -271,6 +311,9 @@ export default function TexasHoldemOnlineTable({ snapshot, actorSeatId, canManag
                         <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" justifyContent={{ md: "flex-end" }}>
                             <Button size="small" variant="outlined" color="inherit" startIcon={<HelpOutlineOutlinedIcon />} onClick={() => setHelp({ open: true, tab: "play" })}>怎么玩</Button>
                             <Button size="small" variant="outlined" color="secondary" startIcon={<SmartToyOutlinedIcon />} onClick={() => setHelp({ open: true, tab: "bots" })} data-guide="bot-help">电脑怎么出牌？</Button>
+                            {canPause && (paused
+                                ? <Button size="small" variant="contained" color="warning" startIcon={<PlayArrowOutlinedIcon />} disabled={busy} onClick={() => send("resume_game")} data-guide="pause">继续</Button>
+                                : <Button size="small" variant="outlined" color="warning" startIcon={<PauseCircleOutlineIcon />} disabled={busy} onClick={() => send("pause_game", {}, "已暂停，倒计时冻结。")} data-guide="pause">暂停</Button>)}
                             {canManage && !readOnly && game.status !== "settled" && <Button size="small" variant="outlined" color="inherit" startIcon={<SettingsOutlinedIcon />} onClick={() => setSettingsOpen(true)}>牌桌设置</Button>}
                             {canManage && onRotateInvite && !readOnly && game.status !== "settled" && <Button size="small" variant="outlined" startIcon={<RestartAltOutlinedIcon />} onClick={onRotateInvite}>轮换链接</Button>}
                             {canManage && !readOnly && game.status === "active" && <Button size="small" variant="outlined" color="error" startIcon={<StopCircleOutlinedIcon />} onClick={() => setEndDialogOpen(true)}>结束牌局</Button>}
@@ -285,7 +328,7 @@ export default function TexasHoldemOnlineTable({ snapshot, actorSeatId, canManag
                 <Paper elevation={0} data-guide="online-board" sx={{ p: { xs: 1.5, sm: 2.25 }, mb: 1.5, borderRadius: "14px", background: "radial-gradient(ellipse at 50% 30%, #17806f 0%, #0f5f57 55%, #0b4741 100%)", color: "#fff", boxShadow: "inset 0 0 0 3px rgba(255,255,255,0.08)" }}>
                     <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
                         <Typography sx={{ fontWeight: 900, fontSize: 14 }}>{view ? `第 ${view.hand_number} 手 · ${streetLabels[hand ? hand.street : "complete"]}` : game.status === "waiting" ? "等待开始" : "牌桌"}</Typography>
-                        <Chip size="small" label={game.status === "waiting" ? "等待开始" : game.status === "settled" ? "已结束" : "进行中"} sx={{ bgcolor: "rgba(255,255,255,0.16)", color: "#fff", fontWeight: 800 }} />
+                        <Chip size="small" label={game.status === "waiting" ? "等待开始" : game.status === "settled" ? "已结束" : paused ? "已暂停" : "进行中"} sx={{ bgcolor: paused ? "#f59e0b" : "rgba(255,255,255,0.16)", color: "#fff", fontWeight: 800 }} />
                     </Stack>
                     <Stack direction="row" spacing={{ xs: 0.6, sm: 1 }} justifyContent="center" sx={{ my: 1.75 }}>
                         {[0, 1, 2, 3, 4].map(index => <PlayingCard key={index} card={view?.board?.[index]} size="md" />)}
@@ -301,11 +344,17 @@ export default function TexasHoldemOnlineTable({ snapshot, actorSeatId, canManag
                                 {result.pots.length > 1 ? (pot.pot_index === 0 ? "主池" : `边池 ${pot.pot_index}`) : "底池"} {numberText(pot.amount)}：{pot.winners.map(winner => `${seatNames.get(winner.seat_id)} +${numberText(winner.amount)}`).join("、")}{pot.hand_name ? `（${pot.hand_name}）` : result.uncontested ? "（其他人都弃牌）" : ""}
                             </Typography>
                         ))}
+                        {(() => {
+                            const mine = view.players.find(player => player.seat_id === actorSeatId);
+                            if (!mine) return null;
+                            const change = Number(mine.stack) - Number(mine.starting_stack);
+                            return <Typography sx={{ mt: 0.4, fontSize: 12.5, textAlign: "center", color: change > 0 ? "#a7f3d0" : change < 0 ? "#fecaca" : "rgba(255,255,255,0.8)" }}>你本手 {change > 0 ? "+" : ""}{numberText(change)}，剩 {numberText(mine.stack)} 筹码</Typography>;
+                        })()}
                     </Box>}
                     {game.status === "waiting" && canManage && !readOnly && <Box sx={{ mt: 1.5, textAlign: "center" }}><Button variant="contained" color="warning" startIcon={<PlayArrowOutlinedIcon />} disabled={busy} onClick={() => send("start_game")}>开始第一手</Button></Box>}
                 </Paper>
 
-                {myPlayer && <Paper elevation={0} data-guide="my-hand" sx={{ p: 1.5, mb: 1.5, border: `1.5px solid ${myTurn ? "#f59e0b" : "#dfe7f0"}`, borderRadius: "10px", bgcolor: "#fff", position: { xs: myTurn ? "sticky" : "static", md: "static" }, bottom: 8, zIndex: 3, "@media (max-height: 520px)": { position: "static" }, boxShadow: myTurn ? "0 10px 30px rgba(245,158,11,0.18)" : "none" }}>
+                {myPlayer && <Paper elevation={0} data-guide="my-hand" sx={{ p: 1.5, mb: 1.5, border: `1.5px solid ${myTurn ? "#f59e0b" : "#dfe7f0"}`, borderRadius: "10px", bgcolor: "#fff", position: { xs: myTurn && !paused ? "sticky" : "static", md: "static" }, bottom: 8, zIndex: 3, "@media (max-height: 520px)": { position: "static" }, boxShadow: myTurn ? "0 10px 30px rgba(245,158,11,0.18)" : "none" }}>
                     <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: myTurn ? 1.25 : 0 }}>
                         <Stack direction="row" spacing={0.6}>{(myPlayer.hole || []).map(card => <PlayingCard key={card} card={card} size="lg" dim={myPlayer.folded} />)}</Stack>
                         <Box sx={{ minWidth: 0 }}>
@@ -315,16 +364,28 @@ export default function TexasHoldemOnlineTable({ snapshot, actorSeatId, canManag
                             {myTurn && <LinearProgress variant="determinate" value={Math.max(0, Math.min(100, (remaining / timeoutMs) * 100))} color="warning" sx={{ mt: 0.75, height: 6, borderRadius: 3 }} />}
                         </Box>
                     </Stack>
-                    {myTurn && <ActionBar legal={legal} view={hand} disabled={busy} onAct={act} />}
+                    {myTurn && <ActionBar legal={legal} view={hand} disabled={busy || paused} onAct={act} />}
                 </Paper>}
 
                 {canCancelSitOut && <Alert severity="info" sx={{ mb: 1.5 }} action={<Button color="inherit" size="small" disabled={busy} onClick={() => send("cancel_leave", {}, "已取消暂离。")}>取消暂离</Button>}>{inCurrentHand ? "已暂离：本手轮到你时自动过牌/弃牌，结束后离座。" : "本手结束后暂离。"}</Alert>}
-                {(canRebuy || canRejoin || canSitOut || canStand) && <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 1.5 }}>
+                {votableRequests.map(request => (
+                    <Alert key={request.seat_id} severity="warning" sx={{ mb: 1.5 }} action={<Stack direction="row" spacing={0.5}><Button color="inherit" size="small" disabled={busy} onClick={() => send("respond_rebuy", { seatId: request.seat_id, approve: false }, "已拒绝补码。")}>拒绝</Button><Button color="warning" variant="contained" size="small" disabled={busy} onClick={() => send("respond_rebuy", { seatId: request.seat_id, approve: true }, "已同意补码。")}>同意</Button></Stack>}>
+                        {seatNames.get(request.seat_id)} 输光了，申请补码 {numberText(request.amount)}（{request.approved_seat_ids.length}/{request.voter_seat_ids.length} 人已同意）
+                    </Alert>
+                ))}
+                {myRebuyRequest && <Alert severity="info" sx={{ mb: 1.5 }} action={<Button color="inherit" size="small" disabled={busy} onClick={() => send("cancel_rebuy", {}, "已撤回补码申请。")}>撤回</Button>}>
+                    已申请补码 {numberText(myRebuyRequest.amount)}，等其他玩家同意（{myRebuyRequest.approved_seat_ids.length}/{myRebuyRequest.voter_seat_ids.length}）。全部同意后下一手自动入座。
+                </Alert>}
+                {canRequestRebuy && <Alert severity="error" sx={{ mb: 1.5 }} action={<Button color="inherit" size="small" disabled={busy} onClick={() => send("request_rebuy", {}, "已提交补码申请。")}>申请补码</Button>}>
+                    筹码输光了。补码 {numberText(game.initial_stack)} 需要桌上其他玩家全部同意，会计入你的买入；也可以「站起观战」。
+                </Alert>}
+                {(canRejoin || canSitOut || canStand) && <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 1.5 }}>
                     {canRejoin && <Button variant="contained" onClick={() => send("rejoin", {}, "已回到座位，下一手开始发牌。")}>回到座位</Button>}
-                    {canRebuy && <Button variant="outlined" onClick={() => send("rebuy", {}, `已补码 ${numberText(game.initial_stack)}。`)}>补码 {numberText(game.initial_stack)}</Button>}
                     {canSitOut && <Button variant="outlined" color="inherit" onClick={() => send("leave", {}, inCurrentHand ? "本手结束后暂离，轮到你时自动过牌/弃牌。" : "已暂离，座位和筹码保留。")}>暂离</Button>}
                     {canStand && <Button variant="outlined" color="inherit" onClick={() => send("stand_up")}>站起观战</Button>}
                 </Stack>}
+
+                {hand && last && <LastHandReview last={last} seatNames={seatNames} actorSeatId={actorSeatId} />}
 
                 <Box data-guide="online-seats" sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", sm: "repeat(3, minmax(0, 1fr))", md: "repeat(5, minmax(0, 1fr))" }, gap: 1, mb: 1.5 }}>
                     {snapshot.seats.map(seat => (

@@ -84,10 +84,11 @@ test('online heads-up: auto blinds, turn order, 409s, showdown, next hand, timeo
         assert.equal(bobStats.wins, 1);
         assert.equal(bobStats.net_result, 160);
         assert.equal(snapshot.stats.find(item => item.name === 'Alice').net_result, -160);
-        assert.equal(snapshot.online.next_hand_at_ms, h.clock.now + 5000);
+        // 摊牌结果展示 8 秒，留够时间看清亮出的牌
+        assert.equal(snapshot.online.next_hand_at_ms, h.clock.now + 8000);
 
         // 结果展示期间不开下一手；到时后轮询自动开第 2 手，按钮轮到 Bob
-        h.tick(4000);
+        h.tick(7000);
         assert.equal((await h.hostGet(cookie, gameId)).online.hand, null);
         h.tick(1000);
         snapshot = await h.hostGet(cookie, gameId);
@@ -297,7 +298,7 @@ test('guest seating can be restricted to logged-in users; offline tables reject 
     }
 });
 
-test('online rebuy is self-service between hands and busted players sit out until they rebuy', async () => {
+test('online rebuy needs every other seated player to agree; busted players sit out until approved', async () => {
     const h = await startHarness();
     try {
         const cookie = await h.login('alice');
@@ -309,33 +310,102 @@ test('online rebuy is self-service between hands and busted players sit out unti
         // Bob AA 对创建者 72：全下后 Bob 赢走全部
         h.setDeck(stackDeck([['As', 'Ah'], ['7c', '2d']], ['Kd', '9s', '4h', '3c', '8d']));
         await h.hostCommand(cookie, gameId, 'start_game');
-        assert.equal((await h.publicCommand(invite, bob, 'rebuy')).status, 409); // 手中不能补码
+        assert.equal((await h.hostCommand(cookie, gameId, 'request_rebuy')).status, 409); // 没输光不能申请
+        assert.equal((await h.publicCommand(invite, bob, 'rebuy')).status, 400); // 旧的自助补码命令已取消
         assert.equal((await h.hostCommand(cookie, gameId, 'act', { action: 'all_in' })).status, 200);
         const called = await h.publicCommand(invite, bob, 'act', { action: 'call' });
         assert.equal(called.status, 200);
         let snapshot = called.data.snapshot;
-        const last = snapshot.online.last_hand;
-        assert.equal(last.early_reveal, true);
+        assert.equal(snapshot.online.last_hand.early_reveal, true);
         // 全下提前亮牌：观众也能看到双方底牌
         const spectatorView = await h.publicGet(invite);
         assert.equal(spectatorView.online.last_hand.players.every(player => Array.isArray(player.hole)), true);
 
         snapshot = await h.hostGet(cookie, gameId);
-        const host = mySeat(snapshot);
-        assert.equal(host.current_stack, 0);
-        assert.equal(host.status, 'left');
+        const hostSeat = mySeat(snapshot);
+        assert.equal(hostSeat.current_stack, 0);
+        assert.equal(hostSeat.status, 'left');
         assert.equal((await h.hostCommand(cookie, gameId, 'rejoin')).status, 409);
-        assert.equal((await h.publicCommand(invite, bob, 'rebuy')).status, 409); // 筹码不少于初始筹码
-        const rebought = await h.hostCommand(cookie, gameId, 'rebuy');
-        assert.equal(rebought.status, 200);
-        assert.equal(mySeat(rebought.data.snapshot).current_stack, 1000);
-        assert.equal(mySeat(rebought.data.snapshot).total_buy_in, 2000);
-        assert.equal(mySeat(rebought.data.snapshot).status, 'seated');
-        h.tick(5000);
+        assert.equal((await h.publicCommand(invite, bob, 'request_rebuy')).status, 409); // Bob 没输光
+
+        // 申请后要 Bob 同意；自己不能给自己投票；Bob 拒绝则作废
+        const asked = await h.hostCommand(cookie, gameId, 'request_rebuy');
+        assert.equal(asked.status, 200);
+        assert.equal(mySeat(asked.data.snapshot).current_stack, 0);
+        assert.equal((await h.hostCommand(cookie, gameId, 'request_rebuy')).status, 409);
+        let bobView = await h.publicGet(invite, bob);
+        assert.equal(bobView.online.rebuy_requests.length, 1);
+        assert.equal(bobView.online.rebuy_requests[0].viewer_can_vote, true);
+        assert.equal((await h.hostGet(cookie, gameId)).online.rebuy_requests[0].viewer_can_vote, false);
+        assert.equal((await h.hostCommand(cookie, gameId, 'respond_rebuy', { seatId: hostSeat.id, approve: true })).status, 403);
+        assert.equal((await h.publicCommand(invite, bob, 'respond_rebuy', { seatId: hostSeat.id, approve: false })).status, 200);
+        snapshot = await h.hostGet(cookie, gameId);
+        assert.equal(snapshot.online.rebuy_requests.length, 0);
+        assert.equal(mySeat(snapshot).current_stack, 0);
+        h.tick(10_000);
+        assert.equal((await h.hostGet(cookie, gameId)).online.waiting_reason, 'need_players');
+
+        // 再申请，Bob 同意后入账并自动开下一手
+        assert.equal((await h.hostCommand(cookie, gameId, 'request_rebuy')).status, 200);
+        const approved = await h.publicCommand(invite, bob, 'respond_rebuy', { seatId: hostSeat.id, approve: true });
+        assert.equal(approved.status, 200);
         snapshot = await h.hostGet(cookie, gameId);
         assert.equal(snapshot.online.hand.hand_number, 2);
+        assert.equal(mySeat(snapshot).total_buy_in, 2000);
+        assert.equal(snapshot.online.rebuy_requests.length, 0);
         const aliceStats = snapshot.stats.find(item => item.name === 'Alice');
         assert.equal(aliceStats.total_buy_in, 2000);
+    } finally {
+        await h.close();
+    }
+});
+
+test('busted bots leave their seat instead of refilling; pause freezes the clock and only the host controls it', async () => {
+    const h = await startHarness();
+    try {
+        const cookie = await h.login('alice');
+        const created = await h.createGame(cookie, { seatCount: 3 });
+        const gameId = created.data.id;
+        const invite = created.data.inviteToken;
+        const bob = (await h.joinGuest(invite, 'Bob')).data.participantToken;
+        assert.equal((await h.hostCommand(cookie, gameId, 'add_bot', { level: 'normal', seatIndex: 1 })).status, 200);
+        // 创建者 AA 全下，电脑 KK 跟注后输光
+        h.setDeck(stackDeck([['Kc', 'Kd'], ['As', 'Ah']], ['2c', '7d', '9h', '3s', '4d']));
+        let snapshot = (await h.hostCommand(cookie, gameId, 'start_game')).data.snapshot;
+        const botSeat = snapshot.seats.find(seat => seat.is_bot);
+        assert.equal((await h.hostCommand(cookie, gameId, 'act', { action: 'all_in' })).status, 200);
+        h.tick(1000);
+        snapshot = await h.hostGet(cookie, gameId);
+        assert.equal(snapshot.online.hand, null);
+        assert.equal(snapshot.online.last_hand.actions.some(action => action.seat_id === botSeat.id && action.type === 'call'), true);
+        assert.equal(snapshot.seats.find(seat => seat.id === botSeat.id).status, 'empty');
+        assert.equal(snapshot.stats.some(item => item.is_bot && item.net_result === -1000), true);
+        assert.equal(snapshot.online.waiting_reason, 'need_players');
+
+        // Bob 坐下，开第 2 手后测试暂停
+        assert.equal((await h.publicCommand(invite, bob, 'sit_down', { seatIndex: 2 })).status, 200);
+        h.tick(8000);
+        snapshot = await h.hostGet(cookie, gameId);
+        assert.equal(snapshot.online.hand.hand_number, 2);
+        const current = snapshot.online.hand.current_seat_id;
+        const remaining = snapshot.online.hand.action_deadline_ms - h.clock.now;
+        assert.equal((await h.publicCommand(invite, bob, 'pause_game')).status, 403);
+        const paused = await h.hostCommand(cookie, gameId, 'pause_game');
+        assert.equal(paused.status, 200);
+        assert.equal(paused.data.snapshot.online.paused, true);
+        h.tick(120_000);
+        snapshot = await h.hostGet(cookie, gameId);
+        assert.equal(snapshot.online.hand.current_seat_id, current);
+        assert.equal(snapshot.online.hand.actions.some(action => action.auto), false);
+        const actor = current === mySeat(snapshot).id ? () => h.hostCommand(cookie, gameId, 'act', { action: 'call' }) : () => h.publicCommand(invite, bob, 'act', { action: 'call' });
+        assert.equal((await actor()).status, 409);
+        const resumed = await h.hostCommand(cookie, gameId, 'resume_game');
+        assert.equal(resumed.status, 200);
+        assert.equal(resumed.data.snapshot.online.paused, false);
+        // 继续后剩余时间与暂停前一致
+        assert.equal(resumed.data.snapshot.online.hand.action_deadline_ms - h.clock.now, remaining);
+        assert.equal((await actor()).status, 200);
+        assert.equal((await h.hostCommand(cookie, gameId, 'resume_game')).status, 409);
     } finally {
         await h.close();
     }

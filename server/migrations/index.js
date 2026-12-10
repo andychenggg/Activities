@@ -241,7 +241,9 @@ const migrations = [
             addColumnIfMissing(db, 'texas_holdem_games', 'online_next_hand_at', 'INTEGER');
             addColumnIfMissing(db, 'texas_holdem_participants', 'is_bot', 'INTEGER NOT NULL DEFAULT 0 CHECK (is_bot IN (0, 1))');
             addColumnIfMissing(db, 'texas_holdem_participants', 'bot_level', "TEXT CHECK (bot_level IS NULL OR bot_level IN ('easy', 'normal', 'hard'))");
+            addColumnIfMissing(db, 'texas_holdem_games', 'online_paused_at', 'INTEGER');
             addColumnIfMissing(db, 'texas_holdem_seats', 'timeout_streak', 'INTEGER NOT NULL DEFAULT 0 CHECK (timeout_streak >= 0)');
+            addColumnIfMissing(db, 'texas_holdem_seats', 'rebuy_requested_at', 'INTEGER');
             db.exec(`
                 CREATE TABLE IF NOT EXISTS texas_holdem_online_hands (
                     hand_id INTEGER PRIMARY KEY,
@@ -252,6 +254,15 @@ const migrations = [
                     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY(hand_id) REFERENCES texas_holdem_hands(id) ON DELETE CASCADE,
                     FOREIGN KEY(current_seat_id) REFERENCES texas_holdem_seats(id) ON DELETE SET NULL
+                );
+                CREATE TABLE IF NOT EXISTS texas_holdem_rebuy_approvals (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    seat_id INTEGER NOT NULL,
+                    voter_participant_id INTEGER NOT NULL,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(seat_id) REFERENCES texas_holdem_seats(id) ON DELETE CASCADE,
+                    FOREIGN KEY(voter_participant_id) REFERENCES texas_holdem_participants(id) ON DELETE CASCADE,
+                    UNIQUE(seat_id, voter_participant_id)
                 );
                 CREATE TABLE IF NOT EXISTS texas_holdem_actions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -320,7 +331,7 @@ function getTableCounts(db) {
         'texas_holdem_participants',
         'texas_holdem_hand_players', 'texas_holdem_street_entries', 'texas_holdem_take_results',
         'texas_holdem_loans', 'texas_holdem_loan_confirmations', 'texas_holdem_bankroll_votes', 'texas_holdem_stack_adjustments', 'texas_holdem_events',
-        'texas_holdem_online_hands', 'texas_holdem_actions',
+        'texas_holdem_online_hands', 'texas_holdem_actions', 'texas_holdem_rebuy_approvals',
     ];
     return Object.fromEntries(tables.map(table => {
         const count = tableExists(db, table) ? db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count : 0;

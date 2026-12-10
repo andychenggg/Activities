@@ -366,7 +366,7 @@ function getStats(db, game) {
 function getSnapshot(db, game, viewerParticipantId = null) {
     const seats = db.prepare(`
         SELECT s.id, s.game_id, s.seat_index, s.user_id, s.name, s.status, s.current_stack, s.total_buy_in, s.leave_requested,
-               s.last_seen_at, s.joined_at, s.left_at, s.timeout_streak,
+               s.last_seen_at, s.joined_at, s.left_at, s.timeout_streak, s.rebuy_requested_at,
                COALESCE(p.is_bot, 0) AS is_bot, p.bot_level
         FROM texas_holdem_seats s
         LEFT JOIN texas_holdem_participants p ON p.id = s.participant_id
@@ -641,7 +641,7 @@ const OFFLINE_ONLY_COMMANDS = new Set([
     'submit_take', 'confirm_take', 'submit_stack_adjustment', 'confirm_stack_adjustment', 'bankroll_vote',
     'propose_loan', 'confirm_loan',
 ]);
-const ONLINE_ONLY_COMMANDS = new Set(['act', 'add_bot', 'remove_bot', 'rebuy', 'update_online_settings']);
+const ONLINE_ONLY_COMMANDS = new Set(['act', 'add_bot', 'remove_bot', 'request_rebuy', 'respond_rebuy', 'cancel_rebuy', 'pause_game', 'resume_game', 'update_online_settings']);
 
 function executeCommand(db, gameId, req, body, publicToken) {
     return db.transaction(() => {
@@ -653,7 +653,7 @@ function executeCommand(db, gameId, req, body, publicToken) {
         const isOnline = online.isOnline(game);
         if (isOnline && OFFLINE_ONLY_COMMANDS.has(command)) throw new TexasError(409, '线上对局自动推进，不需要此操作');
         if (!isOnline && ONLINE_ONLY_COMMANDS.has(command)) throw new TexasError(409, '线下记分牌桌不支持此操作');
-        const hostCommands = new Set(['start_game', 'start_next_hand', 'end_game', 'rotate_invite', 'kick_player', 'back_to_street_decision', 'add_bot', 'remove_bot', 'update_online_settings']);
+        const hostCommands = new Set(['start_game', 'start_next_hand', 'end_game', 'rotate_invite', 'kick_player', 'back_to_street_decision', 'add_bot', 'remove_bot', 'update_online_settings', 'pause_game', 'resume_game']);
         if (hostCommands.has(command) && (!actor || !actor.is_host)) throw new TexasError(403, '只有创建者可以执行此操作');
         if (!actor && !hostCommands.has(command)) throw new TexasError(401, '需要有效的玩家令牌');
         if (actor) touchActor(db, actor);
@@ -681,9 +681,14 @@ function executeCommand(db, gameId, req, body, publicToken) {
         } else if (command === 'remove_bot') {
             if (game.status === 'settled') throw new TexasError(409, '牌局已经结束');
             Object.assign(payload, online.removeBot(db, game, body), { action: command });
-        } else if (command === 'rebuy') {
+        } else if (command === 'request_rebuy' || command === 'respond_rebuy' || command === 'cancel_rebuy') {
             if (game.status === 'settled') throw new TexasError(409, '牌局已经结束');
-            Object.assign(payload, online.rebuy(db, game, actor), { action: command });
+            const result = command === 'request_rebuy' ? online.requestRebuy(db, game, actor)
+                : command === 'respond_rebuy' ? online.respondRebuy(db, game, actor, body)
+                    : online.cancelRebuy(db, actor);
+            Object.assign(payload, result, { action: command });
+        } else if (command === 'pause_game' || command === 'resume_game') {
+            Object.assign(payload, command === 'pause_game' ? online.pauseGame(db, game) : online.resumeGame(db, game), { action: command });
         } else if (command === 'update_online_settings') {
             if (game.status === 'settled') throw new TexasError(409, '牌局已经结束');
             Object.assign(payload, online.updateOnlineSettings(db, game, body), { action: command });
@@ -706,7 +711,9 @@ function executeCommand(db, gameId, req, body, publicToken) {
         } else if (command === 'end_game') {
             if (game.status !== 'active') throw new TexasError(409, '牌局当前不能结束');
             endGame(db, game, hand);
-            db.prepare(`UPDATE texas_holdem_games SET online_next_hand_at = NULL WHERE id = ?`).run(game.id);
+            db.prepare(`UPDATE texas_holdem_games SET online_next_hand_at = NULL, online_paused_at = NULL WHERE id = ?`).run(game.id);
+            db.prepare(`UPDATE texas_holdem_seats SET rebuy_requested_at = NULL WHERE game_id = ?`).run(game.id);
+            db.prepare(`DELETE FROM texas_holdem_rebuy_approvals WHERE seat_id IN (SELECT id FROM texas_holdem_seats WHERE game_id = ?)`).run(game.id);
             hand = null;
             payload.action = command;
         } else if (command === 'rotate_invite') {
