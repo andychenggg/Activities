@@ -157,8 +157,11 @@ test('bots decide only from their own cropped seat view', async () => {
         h.setDeck(deck);
         await h.hostCommand(alice, gameId, 'start_game');
         let snapshot = await h.hostGet(alice, gameId);
+        // 电脑可能本手输光离座，先记下座位；只检查第一手（牌堆只预设了这一手）
+        const botSeats = snapshot.seats.filter(seat => seat.is_bot).map(seat => seat.id);
+        const firstHand = snapshot.online.hand.hand_number;
         // 推进直到本手结束：Alice 一律跟注/过牌，电脑按延迟自动行动
-        for (let guard = 0; guard < 40 && snapshot.online.hand; guard += 1) {
+        for (let guard = 0; guard < 40 && snapshot.online.hand?.hand_number === firstHand && !snapshot.online.hand.result; guard += 1) {
             if (snapshot.online.hand.current_seat_id === snapshot.actor_seat_id) {
                 const legal = snapshot.online.hand.legal_actions;
                 await h.hostCommand(alice, gameId, 'act', { action: legal.can_check ? 'check' : 'call' });
@@ -168,7 +171,6 @@ test('bots decide only from their own cropped seat view', async () => {
             snapshot = await h.hostGet(alice, gameId);
         }
         assert.ok(inputs.length >= 2, '电脑应至少行动两次');
-        const botSeats = snapshot.seats.filter(seat => seat.is_bot).map(seat => seat.id);
         const handOrder = [botSeats[0], botSeats[1], snapshot.actor_seat_id];
         const holes = new Map([[handOrder[0], botOne], [handOrder[1], botTwo], [handOrder[2], ALICE]]);
         inputs.forEach(input => {
