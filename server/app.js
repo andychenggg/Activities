@@ -20,19 +20,23 @@ const { registerChaseScoreRoutes } = require('./chase-score-routes');
 const { registerTexasHoldemRoutes } = require('./texas-holdem-routes');
 const { createRequireActiveMember } = require('./membership');
 const { registerStockPositionCostRoutes } = require('./stock-position-cost-routes');
+const { createOriginPolicy } = require('./security');
 
 const app = express();
-const corsOptions = {
-    origin: true,   // 前端地址
-    credentials: true,                 // ⭐允许发送 cookie
-};
-app.use(cors(corsOptions));
+// 来源白名单见 server/security.js（SCOREHUB_ALLOWED_ORIGINS 可覆盖默认值）
+const originPolicy = createOriginPolicy();
+app.disable('x-powered-by');
+app.use(cors(originPolicy.corsOptions));
+app.use(originPolicy.requireTrustedOrigin);
 app.use(express.json());
 app.use(cookieParser());
 
 const requireLogin = createRequireLogin(db);
 const requireAdmin = createRequireAdmin();
 const requireStockCostMember = createRequireActiveMember('stock_position_cost');
+
+// 用户名不存在时也比较一次，使响应耗时与“密码错误”一致，避免枚举用户名
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10);
 
 // 登录
 app.post('/login', (req, res) => {
@@ -46,7 +50,8 @@ app.post('/login', (req, res) => {
         SELECT * FROM users WHERE username = ?
     `).get(username.trim());
 
-    if (!user || !bcrypt.compareSync(password, user.password)) {
+    const passwordMatches = bcrypt.compareSync(password, user ? user.password : DUMMY_PASSWORD_HASH);
+    if (!user || !passwordMatches) {
         return res.status(401).json({ error: "用户名或密码错误" });
     }
 

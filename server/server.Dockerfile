@@ -27,6 +27,7 @@ COPY texas-holdem-routes.js .
 COPY db.js .
 COPY schema.sql .
 COPY user-system.js .
+COPY security.js .
 COPY migrations ./migrations
 COPY scripts ./scripts
 

@@ -45,7 +45,9 @@ export default function Login({ onLogin }) {
             await onLogin();
         } catch (error) {
             console.error("登录失败", error);
-            setErr("用户名或密码错误");
+            setErr(error?.response?.status === 429
+                ? (error.response.data?.error || "尝试过于频繁，请稍后再试")
+                : "用户名或密码错误");
         }
     };
     // -------------------------
