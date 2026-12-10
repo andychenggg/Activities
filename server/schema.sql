@@ -372,6 +372,10 @@ CREATE TABLE IF NOT EXISTS texas_holdem_games (
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     started_at DATETIME,
     settled_at DATETIME,
+    play_mode TEXT NOT NULL DEFAULT 'offline' CHECK (play_mode IN ('offline', 'online')),
+    action_timeout_seconds INTEGER NOT NULL DEFAULT 30 CHECK (action_timeout_seconds IN (15, 30, 60)),
+    guest_can_sit INTEGER NOT NULL DEFAULT 1 CHECK (guest_can_sit IN (0, 1)),
+    online_next_hand_at INTEGER,
     FOREIGN KEY(owner_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
@@ -395,6 +399,8 @@ CREATE TABLE IF NOT EXISTS texas_holdem_participants (
     total_buy_in INTEGER NOT NULL DEFAULT 0 CHECK (total_buy_in >= 0),
     last_seen_at DATETIME,
     joined_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    is_bot INTEGER NOT NULL DEFAULT 0 CHECK (is_bot IN (0, 1)),
+    bot_level TEXT CHECK (bot_level IS NULL OR bot_level IN ('easy', 'normal', 'hard')),
     FOREIGN KEY(game_id) REFERENCES texas_holdem_games(id) ON DELETE CASCADE,
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL,
     UNIQUE(game_id, user_id)
@@ -415,6 +421,7 @@ CREATE TABLE IF NOT EXISTS texas_holdem_seats (
     last_seen_at DATETIME,
     joined_at DATETIME,
     left_at DATETIME,
+    timeout_streak INTEGER NOT NULL DEFAULT 0 CHECK (timeout_streak >= 0),
     FOREIGN KEY(game_id) REFERENCES texas_holdem_games(id) ON DELETE CASCADE,
     FOREIGN KEY(participant_id) REFERENCES texas_holdem_participants(id) ON DELETE SET NULL,
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL,
@@ -555,6 +562,39 @@ CREATE TABLE IF NOT EXISTS texas_holdem_events (
     FOREIGN KEY(actor_seat_id) REFERENCES texas_holdem_seats(id) ON DELETE SET NULL
 );
 
+-- 线上对局每手的完整引擎状态（含牌堆与全部底牌），只在服务端读取，对外必须经按座位裁剪的视图
+CREATE TABLE IF NOT EXISTS texas_holdem_online_hands (
+    hand_id INTEGER PRIMARY KEY,
+    state_json TEXT NOT NULL,
+    current_seat_id INTEGER,
+    action_deadline_ms INTEGER,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(hand_id) REFERENCES texas_holdem_hands(id) ON DELETE CASCADE,
+    FOREIGN KEY(current_seat_id) REFERENCES texas_holdem_seats(id) ON DELETE SET NULL
+);
+
+-- 线上对局公开行动日志（不含任何底牌）
+CREATE TABLE IF NOT EXISTS texas_holdem_actions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    hand_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL CHECK (seq > 0),
+    street TEXT NOT NULL CHECK (street IN ('preflop', 'flop', 'turn', 'river')),
+    seat_id INTEGER,
+    participant_id INTEGER,
+    action TEXT NOT NULL CHECK (action IN ('small_blind', 'big_blind', 'fold', 'check', 'call', 'bet', 'raise', 'all_in', 'uncalled_return')),
+    amount INTEGER NOT NULL DEFAULT 0 CHECK (amount >= 0),
+    to_amount INTEGER NOT NULL DEFAULT 0 CHECK (to_amount >= 0),
+    auto_reason TEXT CHECK (auto_reason IS NULL OR auto_reason IN ('timeout', 'away')),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(game_id) REFERENCES texas_holdem_games(id) ON DELETE CASCADE,
+    FOREIGN KEY(hand_id) REFERENCES texas_holdem_hands(id) ON DELETE CASCADE,
+    FOREIGN KEY(seat_id) REFERENCES texas_holdem_seats(id) ON DELETE SET NULL,
+    FOREIGN KEY(participant_id) REFERENCES texas_holdem_participants(id) ON DELETE SET NULL,
+    UNIQUE(hand_id, seq)
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
@@ -648,3 +688,4 @@ CREATE INDEX IF NOT EXISTS idx_texas_holdem_seats_game_status ON texas_holdem_se
 CREATE INDEX IF NOT EXISTS idx_texas_holdem_hands_game_number ON texas_holdem_hands(game_id, hand_number DESC);
 CREATE INDEX IF NOT EXISTS idx_texas_holdem_entries_hand_street ON texas_holdem_street_entries(hand_id, street, seat_id);
 CREATE INDEX IF NOT EXISTS idx_texas_holdem_events_game_revision ON texas_holdem_events(game_id, revision DESC);
+CREATE INDEX IF NOT EXISTS idx_texas_holdem_actions_game_participant ON texas_holdem_actions(game_id, participant_id);
