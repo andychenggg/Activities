@@ -340,3 +340,48 @@ test('online rebuy is self-service between hands and busted players sit out unti
         await h.close();
     }
 });
+
+test('sitting out mid-hand: the away seat is auto-played in the same request and never gets a betting prompt', async () => {
+    const h = await startHarness();
+    try {
+        const cookie = await h.login('alice');
+        const created = await h.createGame(cookie, { seatCount: 4 });
+        const gameId = created.data.id;
+        const invite = created.data.inviteToken;
+        const carol = (await h.joinGuest(invite, 'Carol')).data.participantToken;
+        assert.equal((await h.hostCommand(cookie, gameId, 'add_bot', { level: 'easy' })).status, 200);
+        assert.equal((await h.publicCommand(invite, carol, 'sit_down', { seatIndex: 2 })).status, 200);
+        let snapshot = (await h.hostCommand(cookie, gameId, 'start_game')).data.snapshot;
+        const hostSeat = snapshot.actor_seat_id;
+        const botSeat = snapshot.seats.find(seat => seat.is_bot).id;
+        const carolSeat = snapshot.seats.find(seat => seat.seat_index === 2).id;
+        // 三人桌：按钮（创建者）先行动，然后小盲电脑，然后大盲 Carol
+        assert.equal(snapshot.online.hand.current_seat_id, hostSeat);
+        assert.equal((await h.hostCommand(cookie, gameId, 'act', { action: 'call' })).status, 200);
+        assert.equal((await h.hostGet(cookie, gameId)).online.hand.current_seat_id, botSeat);
+
+        const left = await h.publicCommand(invite, carol, 'leave');
+        assert.equal(left.status, 200);
+        assert.equal(left.data.snapshot.seats.find(seat => seat.id === carolSeat).leave_requested, 1);
+
+        // 真实时间在一次请求内部也在走：电脑行动后轮到暂离的 Carol，必须在同一次推进里代为行动
+        h.clock.step = 1;
+        h.tick(1000);
+        snapshot = await h.publicGet(invite, carol);
+        const hand = snapshot.online.hand || snapshot.online.last_hand;
+        assert.notEqual(snapshot.online.hand?.current_seat_id, carolSeat);
+        const carolActions = hand.actions.filter(action => action.seat_id === carolSeat && !['small_blind', 'big_blind'].includes(action.type));
+        assert.equal(carolActions.length > 0, true);
+        assert.equal(carolActions.every(action => action.auto === 'away'), true);
+        if (snapshot.online.hand) assert.equal(snapshot.online.hand.legal_actions, null);
+
+        // 取消暂离：恢复正常行动
+        if (snapshot.online.hand) {
+            const cancelled = await h.publicCommand(invite, carol, 'cancel_leave');
+            assert.equal(cancelled.status, 200);
+            assert.equal(cancelled.data.snapshot.seats.find(seat => seat.id === carolSeat).leave_requested, 0);
+        }
+    } finally {
+        await h.close();
+    }
+});

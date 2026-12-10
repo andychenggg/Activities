@@ -195,7 +195,7 @@ export default function TexasHoldemOnlineTable({ snapshot, actorSeatId, canManag
     const seatNames = new Map(snapshot.seats.map(seat => [seat.id, seat.name || `座位 ${seat.seat_index + 1}`]));
     const myPlayer = hand ? players.get(actorSeatId) : null;
     const legal = hand?.legal_actions;
-    const myTurn = Boolean(legal) && !readOnly;
+    const myTurn = Boolean(legal) && !readOnly && !actor?.leave_requested;
     const timeoutMs = Number(online.action_timeout_seconds) * 1000;
     const remaining = hand?.action_deadline_ms ? Math.max(0, hand.action_deadline_ms - now) : null;
     const currentSeat = hand ? snapshot.seats.find(seat => seat.id === hand.current_seat_id) : null;
@@ -214,6 +214,7 @@ export default function TexasHoldemOnlineTable({ snapshot, actorSeatId, canManag
     const canRejoin = !readOnly && actor?.status === "left" && Number(actor.current_stack) > 0 && game.status !== "settled";
     const canSitOut = !readOnly && game.status === "active" && actor && ["seated", "waiting"].includes(actor.status) && !actor.leave_requested;
     const canStand = !readOnly && game.status !== "settled" && actor && !inCurrentHand;
+    const canCancelSitOut = !readOnly && game.status === "active" && actor?.status === "seated" && Boolean(actor.leave_requested);
 
     const send = async (command, payload = {}, successText = "") => {
         if (busy) return false;
@@ -317,6 +318,7 @@ export default function TexasHoldemOnlineTable({ snapshot, actorSeatId, canManag
                     {myTurn && <ActionBar legal={legal} view={hand} disabled={busy} onAct={act} />}
                 </Paper>}
 
+                {canCancelSitOut && <Alert severity="info" sx={{ mb: 1.5 }} action={<Button color="inherit" size="small" disabled={busy} onClick={() => send("cancel_leave", {}, "已取消暂离。")}>取消暂离</Button>}>{inCurrentHand ? "已暂离：本手轮到你时自动过牌/弃牌，结束后离座。" : "本手结束后暂离。"}</Alert>}
                 {(canRebuy || canRejoin || canSitOut || canStand) && <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 1.5 }}>
                     {canRejoin && <Button variant="contained" onClick={() => send("rejoin", {}, "已回到座位，下一手开始发牌。")}>回到座位</Button>}
                     {canRebuy && <Button variant="outlined" onClick={() => send("rebuy", {}, `已补码 ${numberText(game.initial_stack)}。`)}>补码 {numberText(game.initial_stack)}</Button>}

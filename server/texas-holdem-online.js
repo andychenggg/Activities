@@ -308,9 +308,11 @@ function advanceOnlineGame(db, gameId) {
     return db.transaction(() => {
         let game = getGame(db, gameId);
         if (!isOnline(game) || game.status !== 'active') return false;
-        const now = nowMs();
         let changed = false;
         for (let step = 0; step < MAX_ADVANCE_STEPS; step += 1) {
+            // 每步重新取时间：暂离玩家在本轮推进中刚轮到时截止时间就是“现在”，必须当场代为行动，
+            // 不能等下一次轮询，否则他会先收到一次轮到自己的快照（下注条闪现）
+            const now = nowMs();
             const hand = getCurrentHand(db, gameId);
             if (hand) {
                 const row = getOnlineRow(db, hand.id);
@@ -332,7 +334,7 @@ function advanceOnlineGame(db, gameId) {
                 changed = true;
                 continue;
             }
-            if (game.online_next_hand_at != null && Number(game.online_next_hand_at) <= now && createOnlineHand(db, game)) {
+            if (game.online_next_hand_at != null && Number(game.online_next_hand_at) <= nowMs() && createOnlineHand(db, game)) {
                 changed = true;
                 game = getGame(db, gameId);
                 continue;
@@ -350,6 +352,14 @@ function expediteIfCurrent(db, seatId) {
         UPDATE texas_holdem_online_hands SET action_deadline_ms = ?
         WHERE current_seat_id = ? AND action_deadline_ms IS NOT NULL
     `).run(nowMs(), seatId);
+}
+
+// 取消暂离且正轮到他时，恢复完整行动时限（否则会按超时被代为行动）
+function restoreDeadlineIfCurrent(db, game, seatId) {
+    db.prepare(`
+        UPDATE texas_holdem_online_hands SET action_deadline_ms = ?
+        WHERE current_seat_id = ? AND action_deadline_ms IS NOT NULL
+    `).run(nowMs() + Number(game.action_timeout_seconds || 30) * 1000, seatId);
 }
 
 function actOnline(db, game, actor, body) {
@@ -449,9 +459,12 @@ function updateOnlineSettings(db, game, body) {
 }
 
 // 观看者只按参与者身份匹配（而非座位），避免换人坐进同一座位后看到上一位的底牌
-function viewForParticipant(state, participantId) {
+function viewForParticipant(state, participantId, awaySeatIds = new Set()) {
     const me = participantId == null ? null : state.players.find(player => player.participant_id === Number(participantId));
-    return engine.buildSeatView(state, me ? me.seat_id : null);
+    const view = engine.buildSeatView(state, me ? me.seat_id : null);
+    // 暂离中由服务端代为过牌/弃牌，不给他可操作的下注选项
+    if (me && awaySeatIds.has(me.seat_id)) view.legal_actions = null;
+    return view;
 }
 
 function buildOnlineView(db, game, viewerParticipantId) {
@@ -466,7 +479,7 @@ function buildOnlineView(db, game, viewerParticipantId) {
                 hand_id: hand.id,
                 hand_number: hand.hand_number,
                 action_deadline_ms: row.action_deadline_ms == null ? null : Number(row.action_deadline_ms),
-                ...viewForParticipant(loadState(row), viewerParticipantId),
+                ...viewForParticipant(loadState(row), viewerParticipantId, new Set(seats.filter(seat => seat.leave_requested || seat.status === 'left').map(seat => seat.id))),
             };
         }
     }
@@ -502,6 +515,7 @@ module.exports = {
     advanceOnlineGame,
     buildOnlineView,
     expediteIfCurrent,
+    restoreDeadlineIfCurrent,
     isOnline,
     rebuy,
     removeBot,

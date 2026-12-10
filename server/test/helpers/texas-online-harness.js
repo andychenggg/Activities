@@ -38,10 +38,11 @@ async function startHarness(users = [['alice', 'Alice'], ['bob', 'Bob']]) {
     delete require.cache[require.resolve('../../app')];
     const app = require('../../app');
     const online = require('../../texas-holdem-online');
-    const clock = { now: 1_000_000_000 };
+    // step > 0 时每次读时间都前进 step 毫秒，模拟一次请求内部真实时间在流逝
+    const clock = { now: 1_000_000_000, step: 0 };
     let deck = null;
     online.setTestHooks({
-        now: () => clock.now,
+        now: () => { const value = clock.now; clock.now += clock.step; return value; },
         random: (a, b) => (b === undefined ? 0 : a),
         deck: () => (deck ? [...deck] : undefined) || require('../../texas-holdem-engine').createDeck(),
     });

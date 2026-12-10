@@ -942,6 +942,7 @@ function executeCommand(db, gameId, req, body, publicToken) {
         } else if (command === 'cancel_leave') {
             if (!actor || (actor.is_host && !isOnline) || actor.status !== 'seated' || !actor.leave_requested) throw new TexasError(409, '当前没有待处理的离桌请求');
             db.prepare(`UPDATE texas_holdem_seats SET leave_requested = 0, last_seen_at = CURRENT_TIMESTAMP WHERE id = ?`).run(actor.id);
+            if (isOnline) online.restoreDeadlineIfCurrent(db, game, actor.id);
         } else if (command === 'leave') {
             if (!actor || (actor.is_host && !isOnline)) throw new TexasError(400, '创建者不能通过游客离桌命令离开');
             if (isOnline && (!actor.id || !['seated', 'waiting'].includes(actor.status))) throw new TexasError(409, '当前没有可离开的座位');
