@@ -12,18 +12,14 @@ import {
     Typography,
 } from "@mui/material";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
-import CasinoOutlinedIcon from "@mui/icons-material/CasinoOutlined";
-import AgricultureOutlinedIcon from "@mui/icons-material/AgricultureOutlined";
 import ConstructionOutlinedIcon from "@mui/icons-material/ConstructionOutlined";
 import QueryStatsOutlinedIcon from "@mui/icons-material/QueryStatsOutlined";
 import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
-import StyleOutlinedIcon from "@mui/icons-material/StyleOutlined";
-import AdjustOutlinedIcon from "@mui/icons-material/AdjustOutlined";
 import ShowChartOutlinedIcon from "@mui/icons-material/ShowChartOutlined";
 import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOutlined";
 import { useNavigate } from "react-router-dom";
 import SiteFooter from "../components/SiteFooter";
+import { BigTwoIcon, DouDizhuIcon, EightBallIcon, MahjongIcon, PokerChipIcon } from "../components/GameIcons";
 
 // 功能中心按用途分组；新增游戏挂到对应分组，并在 modes 里标出支持的模式（线下记分 / 线上对战）。
 const SECTIONS = [
@@ -40,7 +36,7 @@ const SECTIONS = [
                 modes: ["线下记分"],
                 accent: "#e04f36",
                 tint: "#fff0ec",
-                icon: StyleOutlinedIcon,
+                icon: BigTwoIcon,
             },
             {
                 id: "dou-dizhu",
@@ -50,7 +46,7 @@ const SECTIONS = [
                 modes: ["线下记分"],
                 accent: "#0d9488",
                 tint: "#e7f8f5",
-                icon: AgricultureOutlinedIcon,
+                icon: DouDizhuIcon,
             },
             {
                 id: "texas-holdem",
@@ -60,7 +56,7 @@ const SECTIONS = [
                 modes: ["线下记分"],
                 accent: "#2563eb",
                 tint: "#eaf2ff",
-                icon: CasinoOutlinedIcon,
+                icon: PokerChipIcon,
             },
             {
                 id: "mahjong",
@@ -70,7 +66,7 @@ const SECTIONS = [
                 status: "development",
                 accent: "#7c3aed",
                 tint: "#f2edff",
-                icon: GridViewOutlinedIcon,
+                icon: MahjongIcon,
             },
         ],
     },
@@ -87,7 +83,7 @@ const SECTIONS = [
                 modes: ["中式八球", "追分"],
                 accent: "#087463",
                 tint: "#e6f6f0",
-                icon: AdjustOutlinedIcon,
+                icon: EightBallIcon,
             },
         ],
     },
