@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+    ToggleButton,
+    ToggleButtonGroup,
     Alert,
     Box,
     Button,
@@ -30,11 +32,13 @@ import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
 import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
 import StyleOutlinedIcon from "@mui/icons-material/StyleOutlined";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/api";
 import { PokerChipIcon } from "../components/GameIcons";
 import SiteFooter from "../components/SiteFooter";
 import TexasHoldemGuide from "../components/texasHoldem/TexasHoldemGuide";
+import TexasModeBadge, { TexasModeIcon } from "../components/texasHoldem/TexasModeBadge";
+import { texasMode } from "../components/texasHoldem/texasModes";
 
 const GUIDE_STORAGE_KEY = "scorehub:texas-holdem:guide-open";
 const DEFAULT_FORM = { name: "德州扑克现金桌", seatCount: 6, initialStack: 1000, smallBlind: 10, bigBlind: 20, playMode: "offline", actionTimeoutSeconds: 30, guestCanSit: true };
@@ -58,7 +62,12 @@ const dateText = (value) => value ? new Intl.DateTimeFormat("zh-CN", { year: "nu
 
 export default function TexasHoldemHome() {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    // 线上牌桌「怎么玩」里的“看图文指南”带 ?guide=online，直接展开线上指南
+    const guideParam = searchParams.get("guide");
     const [games, setGames] = useState([]);
+    const [modeFilter, setModeFilter] = useState("all");
+    const [guideTab, setGuideTab] = useState(guideParam === "online" ? "online" : "offline");
     const [query, setQuery] = useState("");
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -72,6 +81,7 @@ export default function TexasHoldemHome() {
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const [guideOpen, setGuideOpen] = useState(() => {
         const saved = window.localStorage.getItem(GUIDE_STORAGE_KEY);
+        if (guideParam) return true;
         return saved === null ? null : saved === "1";
     });
 
@@ -96,7 +106,10 @@ export default function TexasHoldemHome() {
         total: games.length,
         active: games.filter(game => game.status === "active").length,
         seated: games.reduce((sum, game) => sum + Number(game.seated_count || 0), 0),
+        offline: games.filter(game => game.play_mode !== "online").length,
+        online: games.filter(game => game.play_mode === "online").length,
     }), [games]);
+    const visibleGames = modeFilter === "all" ? games : games.filter(game => (game.play_mode === "online" ? "online" : "offline") === modeFilter);
 
     // 没存过偏好时：没有牌局默认展开指南，有牌局默认收起
     const guideExpanded = guideOpen ?? (!loading && games.length === 0 && !query.trim());
@@ -105,9 +118,10 @@ export default function TexasHoldemHome() {
         window.localStorage.setItem(GUIDE_STORAGE_KEY, next ? "1" : "0");
         setGuideOpen(next);
     };
-    const openCreate = () => {
+    // 指南里的“建一局线上对局”直接选好线上模式；按钮的点击事件不是字符串，按默认线下处理
+    const openCreate = (playMode) => {
         setCreateError("");
-        setForm(DEFAULT_FORM);
+        setForm(playMode === "online" ? { ...DEFAULT_FORM, playMode: "online", name: DEFAULT_NAMES.online } : DEFAULT_FORM);
         setAdvancedOpen(false);
         setOpen(true);
     };
@@ -163,18 +177,26 @@ export default function TexasHoldemHome() {
             <Container maxWidth="lg">
                 <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ xs: "stretch", sm: "flex-end" }} spacing={2} sx={{ mb: 3 }}>
                     <Box><Typography sx={{ color: "#2563eb", fontSize: 13, fontWeight: 900 }}>TEXAS HOLD'EM</Typography><Typography component="h1" variant="h4" sx={{ mt: 0.5, fontWeight: 900, color: "#102033" }}>德州扑克现金桌</Typography><Typography sx={{ mt: 1, color: "#66758a" }}>有扑克牌、没有筹码？每人用手机当筹码，自动算底池、边池和输赢；没有牌也能线上对战、加电脑补位。</Typography></Box>
-                    <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>创建新牌局</Button>
+                    <Button variant="contained" startIcon={<AddIcon />} onClick={() => openCreate()}>创建新牌局</Button>
                 </Stack>
-                <TexasHoldemGuide open={guideExpanded} onToggle={toggleGuide} onCreate={openCreate} />
+                <TexasHoldemGuide open={guideExpanded} onToggle={toggleGuide} onCreate={openCreate} tab={guideTab} onTabChange={setGuideTab} />
                 <Paper elevation={0} sx={{ border: "1px solid #dfe7f0", borderRadius: "8px", mb: 2.5, overflow: "hidden" }}>
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={{ xs: 1.5, sm: 4 }} alignItems={{ xs: "stretch", sm: "center" }} sx={{ p: 2, bgcolor: "#fff" }}>
-                        <Stack direction="row" spacing={1} alignItems="center"><PokerChipIcon sx={{ color: "#2563eb" }} /><Box><Typography sx={{ color: "#8491a3", fontSize: 12 }}>牌局总数</Typography><Typography sx={{ fontWeight: 900, fontSize: 21 }}>{stats.total}</Typography></Box></Stack>
-                        <Stack direction="row" spacing={1} alignItems="center"><GroupsOutlinedIcon sx={{ color: "#0d9488" }} /><Box><Typography sx={{ color: "#8491a3", fontSize: 12 }}>进行中</Typography><Typography sx={{ fontWeight: 900, fontSize: 21 }}>{stats.active}</Typography></Box></Stack>
+                        <Stack direction="row" spacing={4} alignItems="center"><Stack direction="row" spacing={1} alignItems="center"><PokerChipIcon sx={{ color: "#2563eb" }} /><Box><Typography sx={{ color: "#8491a3", fontSize: 12 }}>牌局总数</Typography><Typography sx={{ fontWeight: 900, fontSize: 21 }}>{stats.total}</Typography></Box></Stack>
+                        <Stack direction="row" spacing={1} alignItems="center"><GroupsOutlinedIcon sx={{ color: "#0d9488" }} /><Box><Typography sx={{ color: "#8491a3", fontSize: 12 }}>进行中</Typography><Typography sx={{ fontWeight: 900, fontSize: 21 }}>{stats.active}</Typography></Box></Stack></Stack>
+                        <ToggleButtonGroup exclusive size="small" value={modeFilter} onChange={(_, value) => value && setModeFilter(value)} aria-label="按玩法筛选" sx={{ "& .MuiToggleButton-root": { px: 1.25, fontWeight: 800, whiteSpace: "nowrap" } }}>
+                            <ToggleButton value="all">全部 {stats.total}</ToggleButton>
+                            <ToggleButton value="offline" sx={{ "&.Mui-selected": { color: texasMode("offline").color, bgcolor: texasMode("offline").bg } }}>线下记分 {stats.offline}</ToggleButton>
+                            <ToggleButton value="online" sx={{ "&.Mui-selected": { color: texasMode("online").color, bgcolor: texasMode("online").bg } }}>线上对局 {stats.online}</ToggleButton>
+                        </ToggleButtonGroup>
                         <TextField size="small" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索牌局名称" sx={{ ml: { sm: "auto" }, minWidth: { sm: 280 } }} InputProps={{ startAdornment: <SearchIcon fontSize="small" sx={{ mr: 1, color: "#8491a3" }} /> }} />
                     </Stack>
                 </Paper>
                 {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-                {loading ? <Box sx={{ minHeight: 260, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : games.length === 0 ? <Paper elevation={0} sx={{ p: 8, textAlign: "center", border: "1px dashed #c8d4e2", borderRadius: "8px" }}><PokerChipIcon sx={{ fontSize: 42, color: "#2563eb" }} /><Typography sx={{ mt: 1.5, fontWeight: 900 }}>还没有现金桌牌局</Typography><Typography sx={{ mt: 0.75, color: "#66758a" }}>创建一局，把邀请链接发到群里，朋友用手机打开就能入座。</Typography><Button variant="contained" startIcon={<AddIcon />} onClick={openCreate} sx={{ mt: 2 }}>创建新牌局</Button></Paper> : <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>{games.map(game => <Paper key={game.id} elevation={0} sx={{ border: "1px solid #dfe7f0", borderLeft: `4px solid ${game.status === "settled" ? "#197444" : "#2563eb"}`, borderRadius: "8px", bgcolor: "#fff", overflow: "hidden", "&:hover": { borderColor: "#2563eb", boxShadow: "0 12px 28px rgba(37,99,235,0.12)" } }}><Stack direction="row" alignItems="stretch"><Button variant="text" color="inherit" onClick={() => navigate(`/games/texas-holdem/${game.id}`)} sx={{ flex: 1, minWidth: 0, p: 2.25, textAlign: "left", justifyContent: "flex-start", borderRadius: 0, font: "inherit" }}><Box sx={{ width: "100%" }}><Stack direction="row" justifyContent="space-between" spacing={1}><Box sx={{ minWidth: 0 }}><Typography noWrap sx={{ fontWeight: 900, fontSize: 18 }}>{game.name}</Typography><Typography sx={{ mt: 0.35, color: "#66758a", fontSize: 12 }}>{dateText(game.updated_at)} 更新</Typography></Box><Chip size="small" label={game.status === "waiting" ? "等待开始" : game.status === "settled" ? "已结束" : "进行中"} color={game.status === "settled" ? "success" : "primary"} /></Stack><Stack direction="row" spacing={0.75} sx={{ mt: 1.5 }}>{game.play_mode === "online" && <Chip size="small" label="线上对局" sx={{ bgcolor: "#e7f8f5", color: "#0d766d", fontWeight: 800 }} />}<Chip size="small" label={`${game.seated_count}/${game.seat_count} 人`} sx={{ bgcolor: "#f3f6fa" }} /><Chip size="small" label={`盲注 ${game.small_blind}/${game.big_blind}`} sx={{ bgcolor: "#f3f6fa" }} /><Chip size="small" label={`${game.round_count || 0} 手`} sx={{ bgcolor: "#f3f6fa" }} /></Stack></Box></Button>{game.status === "settled" && <Tooltip title="删除牌局"><IconButton aria-label="删除牌局" onClick={event => { event.stopPropagation(); setDeleteError(""); setDeleteTarget(game); }} sx={{ alignSelf: "flex-start", m: 1, color: "#b42318" }}><DeleteOutlineOutlinedIcon /></IconButton></Tooltip>}</Stack></Paper>)}</Box>}
+                {loading ? <Box sx={{ minHeight: 260, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : games.length === 0 ? <Paper elevation={0} sx={{ p: 8, textAlign: "center", border: "1px dashed #c8d4e2", borderRadius: "8px" }}><PokerChipIcon sx={{ fontSize: 42, color: "#2563eb" }} /><Typography sx={{ mt: 1.5, fontWeight: 900 }}>还没有现金桌牌局</Typography><Typography sx={{ mt: 0.75, color: "#66758a" }}>创建一局，把邀请链接发到群里，朋友用手机打开就能入座。</Typography><Button variant="contained" startIcon={<AddIcon />} onClick={() => openCreate()} sx={{ mt: 2 }}>创建新牌局</Button></Paper> : visibleGames.length === 0 ? <Paper elevation={0} sx={{ p: 5, textAlign: "center", border: "1px dashed #c8d4e2", borderRadius: "8px", color: "#66758a" }}>没有{texasMode(modeFilter).label}的牌局。</Paper> : <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>{visibleGames.map(game => {
+                    const mode = texasMode(game.play_mode);
+                    return <Paper key={game.id} elevation={0} sx={{ border: "1px solid #dfe7f0", borderLeft: `5px solid ${mode.color}`, borderRadius: "8px", bgcolor: "#fff", overflow: "hidden", "&:hover": { borderColor: mode.color, boxShadow: "0 12px 28px rgba(16,32,51,0.10)" } }}><Stack direction="row" alignItems="stretch"><Button variant="text" color="inherit" onClick={() => navigate(`/games/texas-holdem/${game.id}`)} sx={{ flex: 1, minWidth: 0, p: 2.25, textAlign: "left", justifyContent: "flex-start", borderRadius: 0, font: "inherit" }}><Box sx={{ width: "100%" }}><Stack direction="row" spacing={1.25} alignItems="flex-start"><TexasModeIcon playMode={game.play_mode} /><Box sx={{ flex: 1, minWidth: 0 }}><Stack direction="row" justifyContent="space-between" spacing={1}><Typography noWrap sx={{ fontWeight: 900, fontSize: 18 }}>{game.name}</Typography><Chip size="small" label={game.status === "waiting" ? "等待开始" : game.status === "settled" ? "已结束" : "进行中"} color={game.status === "settled" ? "success" : "primary"} variant={game.status === "settled" ? "outlined" : "filled"} sx={{ flexShrink: 0 }} /></Stack><Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 0.5, minWidth: 0 }}><TexasModeBadge playMode={game.play_mode} size="small" /><Typography noWrap sx={{ color: "#8491a3", fontSize: 12 }}>{dateText(game.updated_at)} 更新</Typography></Stack></Box></Stack><Stack direction="row" spacing={0.75} sx={{ mt: 1.5, pl: { xs: 0, sm: 6.25 } }}><Chip size="small" label={`${game.seated_count}/${game.seat_count} 人`} sx={{ bgcolor: "#f3f6fa" }} /><Chip size="small" label={`盲注 ${game.small_blind}/${game.big_blind}`} sx={{ bgcolor: "#f3f6fa" }} /><Chip size="small" label={`${game.round_count || 0} 手`} sx={{ bgcolor: "#f3f6fa" }} /></Stack></Box></Button>{game.status === "settled" && <Tooltip title="删除牌局"><IconButton aria-label="删除牌局" onClick={event => { event.stopPropagation(); setDeleteError(""); setDeleteTarget(game); }} sx={{ alignSelf: "flex-start", m: 1, color: "#b42318" }}><DeleteOutlineOutlinedIcon /></IconButton></Tooltip>}</Stack></Paper>;
+                })}</Box>}
                 <SiteFooter sx={{ mt: 4 }} />
             </Container>
             <Dialog open={open} onClose={() => !creating && setOpen(false)} fullWidth maxWidth="sm" PaperProps={{ sx: { borderRadius: "8px" } }}>
@@ -187,8 +209,9 @@ export default function TexasHoldemHome() {
                                 const { value, title, text } = mode;
                                 const ModeIcon = mode.Icon;
                                 const active = form.playMode === value;
+                                const tone = texasMode(value);
                                 return (
-                                    <Button key={value} variant={active ? "contained" : "outlined"} color={active ? "primary" : "inherit"} onClick={() => chooseMode(value)} aria-pressed={active} sx={{ p: 1.25, justifyContent: "flex-start", alignItems: "flex-start", textAlign: "left", borderColor: "#dfe7f0" }}>
+                                    <Button key={value} variant={active ? "contained" : "outlined"} color="inherit" onClick={() => chooseMode(value)} aria-pressed={active} sx={{ p: 1.25, justifyContent: "flex-start", alignItems: "flex-start", textAlign: "left", borderColor: "#dfe7f0", ...(active ? { bgcolor: tone.color, color: "#fff", "&:hover": { bgcolor: tone.color } } : { color: tone.color }) }}>
                                         <Box>
                                             <Stack direction="row" spacing={0.6} alignItems="center"><ModeIcon fontSize="small" /><Typography sx={{ fontWeight: 900, fontSize: 14 }}>{title}</Typography></Stack>
                                             <Typography sx={{ mt: 0.4, fontSize: 12, opacity: 0.85, lineHeight: 1.5 }}>{text}</Typography>

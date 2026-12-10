@@ -39,6 +39,7 @@ import RestartAltOutlinedIcon from "@mui/icons-material/RestartAltOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
 import StopCircleOutlinedIcon from "@mui/icons-material/StopCircleOutlined";
+import TexasModeBadge from "./texasHoldem/TexasModeBadge";
 import TexasHoldemOnlineHelpDialog from "./texasHoldem/TexasHoldemOnlineHelpDialog";
 
 const numberText = (value) => new Intl.NumberFormat("zh-CN").format(Number(value || 0));
@@ -204,7 +205,7 @@ function describeAction(action, seatName) {
     return `${seatName} ${label}${amount ? ` ${numberText(amount)}` : ""}${auto}`;
 }
 
-export default function TexasHoldemOnlineTable({ snapshot, actorSeatId, canManage, mode = "player", inviteUrl, onCommand, onRotateInvite, onBack }) {
+export default function TexasHoldemOnlineTable({ snapshot, actorSeatId, canManage, mode = "player", inviteUrl, onCommand, onRotateInvite, onBack, onOpenGuide }) {
     const [notice, setNotice] = useState(null);
     const [busy, setBusy] = useState(false);
     const [help, setHelp] = useState({ open: false, tab: "play" });
@@ -297,13 +298,13 @@ export default function TexasHoldemOnlineTable({ snapshot, actorSeatId, canManag
     return (
         <Box sx={{ flex: 1, overflowY: "auto", bgcolor: "#f6f8fb", py: { xs: 2, md: 4 } }}>
             <Box sx={{ width: "min(1180px, calc(100% - 24px))", mx: "auto" }}>
-                <Stack direction={{ xs: "column", md: "row" }} justifyContent="space-between" spacing={1.5} sx={{ mb: 2 }}>
+                <Stack data-guide="online-header" direction={{ xs: "column", md: "row" }} justifyContent="space-between" spacing={1.5} sx={{ mb: 2 }}>
                     <Stack direction="row" alignItems="flex-start" spacing={0.5}>
                         {onBack && <Tooltip title="返回牌局列表"><IconButton onClick={onBack} sx={{ mt: 0.2, color: "#33445a" }}><ArrowBackOutlinedIcon /></IconButton></Tooltip>}
                         <Box sx={{ minWidth: 0 }}>
-                            <Typography sx={{ color: "#0d9488", fontSize: 12.5, fontWeight: 900, letterSpacing: 0.2 }}>TEXAS HOLD'EM ONLINE</Typography>
-                            <Typography component="h1" variant="h5" sx={{ mt: 0.25, fontWeight: 900, color: "#102033" }}>{game.name}</Typography>
-                            <Typography sx={{ mt: 0.4, color: "#66758a", fontSize: 13 }}>线上对局 · 盲注 {numberText(game.small_blind)}/{numberText(game.big_blind)} · 初始 {numberText(game.initial_stack)} · 限时 {online.action_timeout_seconds} 秒</Typography>
+                            <TexasModeBadge playMode="online" withHint size="small" />
+                            <Typography component="h1" variant="h5" sx={{ mt: 0.5, fontWeight: 900, color: "#102033" }}>{game.name}</Typography>
+                            <Typography sx={{ mt: 0.4, color: "#66758a", fontSize: 13 }}>盲注 {numberText(game.small_blind)}/{numberText(game.big_blind)} · 初始 {numberText(game.initial_stack)} · 限时 {online.action_timeout_seconds} 秒</Typography>
                         </Box>
                     </Stack>
                     <Stack spacing={1} alignItems={{ xs: "stretch", md: "flex-end" }}>
@@ -417,10 +418,10 @@ export default function TexasHoldemOnlineTable({ snapshot, actorSeatId, canManag
                     </Stack>
                 </Paper>}
 
-                <Paper elevation={0} sx={{ border: "1px solid #dfe7f0", borderRadius: "8px", bgcolor: "#fff", overflow: "hidden" }}>
+                <Paper elevation={0} data-guide="online-stats" sx={{ border: "1px solid #dfe7f0", borderRadius: "8px", bgcolor: "#fff", overflow: "hidden" }}>
                     <Typography sx={{ fontWeight: 900, px: 1.5, pt: 1.25 }}>本桌战绩</Typography>
                     <Box sx={{ overflowX: "auto" }}>
-                        <Table size="small">
+                        <Table size="small" sx={{ "& th, & td": { whiteSpace: "nowrap", px: { xs: 1, sm: 2 } } }}>
                             <TableHead><TableRow><TableCell>玩家</TableCell><TableCell align="right">买入</TableCell><TableCell align="right">当前</TableCell><TableCell align="right">净结果</TableCell><TableCell align="right">手数</TableCell></TableRow></TableHead>
                             <TableBody>
                                 {snapshot.stats.map(item => (
@@ -443,7 +444,7 @@ export default function TexasHoldemOnlineTable({ snapshot, actorSeatId, canManag
                     <MenuItem key={level} onClick={() => { const seatIndex = botMenu.seatIndex; setBotMenu(null); send("add_bot", { level, seatIndex }); }}>{label}</MenuItem>
                 ))}
             </Menu>
-            <TexasHoldemOnlineHelpDialog open={help.open} tab={help.tab} onTabChange={tab => setHelp(current => ({ ...current, tab }))} onClose={() => setHelp(current => ({ ...current, open: false }))} />
+            <TexasHoldemOnlineHelpDialog open={help.open} tab={help.tab} onTabChange={tab => setHelp(current => ({ ...current, tab }))} onClose={() => setHelp(current => ({ ...current, open: false }))} onOpenGuide={onOpenGuide} />
             <Dialog open={settingsOpen} onClose={() => setSettingsOpen(false)} fullWidth maxWidth="xs" PaperProps={{ sx: { borderRadius: "8px" } }}>
                 <DialogTitle sx={{ fontWeight: 900 }}>牌桌设置</DialogTitle>
                 <DialogContent>

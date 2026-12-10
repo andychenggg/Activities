@@ -39,7 +39,7 @@ function Lines({ items }) {
     );
 }
 
-export default function TexasHoldemOnlineHelpDialog({ open, tab = "play", onTabChange, onClose }) {
+export default function TexasHoldemOnlineHelpDialog({ open, tab = "play", onTabChange, onClose, onOpenGuide }) {
     return (
         <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" PaperProps={{ sx: { borderRadius: "10px" } }}>
             <DialogTitle sx={{ fontWeight: 900, pb: 0.5 }}>线上对局说明</DialogTitle>
@@ -59,7 +59,7 @@ export default function TexasHoldemOnlineHelpDialog({ open, tab = "play", onTabC
                     </Stack>
                 ) : <Lines items={BOT_LINES} />}
             </DialogContent>
-            <DialogActions sx={{ p: 2 }}><Button variant="contained" onClick={onClose}>知道了</Button></DialogActions>
+            <DialogActions sx={{ p: 2 }}>{onOpenGuide && <Button onClick={onOpenGuide} sx={{ mr: "auto" }}>看图文指南</Button>}<Button variant="contained" onClick={onClose}>知道了</Button></DialogActions>
         </Dialog>
     );
 }

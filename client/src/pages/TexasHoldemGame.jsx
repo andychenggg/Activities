@@ -69,7 +69,7 @@ export default function TexasHoldemGame() {
     if (loading) return <Box sx={{ flex: 1, display: "grid", placeItems: "center", bgcolor: "#f6f8fb" }}><CircularProgress /></Box>;
     if (error || !snapshot) return <Box sx={{ flex: 1, p: 3, bgcolor: "#f6f8fb" }}><Alert severity="error">{error || "无法加载牌局"}</Alert></Box>;
     if (snapshot.game.play_mode === "online") {
-        return <TexasHoldemOnlineTable snapshot={snapshot} actorSeatId={actorSeatId} canManage mode="player" inviteUrl={inviteUrl} onCommand={command} onRotateInvite={rotateInvite} onBack={() => navigate("/games/texas-holdem")} />;
+        return <TexasHoldemOnlineTable snapshot={snapshot} actorSeatId={actorSeatId} canManage mode="player" inviteUrl={inviteUrl} onCommand={command} onRotateInvite={rotateInvite} onBack={() => navigate("/games/texas-holdem")} onOpenGuide={() => navigate("/games/texas-holdem?guide=online")} />;
     }
     return <TexasHoldemTable snapshot={snapshot} actorSeatId={actorSeatId} actorStatus={snapshot.actor_status} canManage mode="player" inviteUrl={inviteUrl} onCommand={command} onRotateInvite={rotateInvite} onBack={() => navigate("/games/texas-holdem")} />;
 }
