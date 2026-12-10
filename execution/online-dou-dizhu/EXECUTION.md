@@ -1,32 +1,40 @@
 # 线上斗地主执行记录
 
-状态：实施中
+状态：实现完成，待用户验收；未 push、未合并 master、未发布生产
 负责：Claude，worktree `/root/code/Activities/.claude/worktrees/online-dou-dizhu-51af96`（分支 `claude/online-dou-dizhu-51af96`）
 计划：`future/online-dou-dizhu/plan/PLAN.md`（7 项规则 2026-12-10 已确认）
-schema：占用 v17
+schema：占用 v17（v16 属线上德扑；合并顺序风险见 PLAN.md）
 
 ## 计划步骤
 
-1. [ ] 纯规则模块 `server/dou-dizhu-cards.js` + 测试
-2. [ ] 电脑决策 `server/dou-dizhu-bot.js` + 测试
-3. [ ] schema v17 migration + `schema.sql` + migration 测试
-4. [ ] 线上状态机 `server/dou-dizhu-online.js`、路由 `server/dou-dizhu-online-routes.js` + API 测试
-5. [ ] 前端线上牌桌、创建入口、邀请页、Dashboard 标签
-6. [ ] Playwright iPhone 竖/横屏自检，三人（含电脑）完整打完一局
-7. [ ] 文档同步
+1. [x] 纯规则模块 `server/dou-dizhu-cards.js` + 测试
+2. [x] 电脑决策 `server/dou-dizhu-bot.js` + 测试
+3. [x] schema v17 migration + `schema.sql` + migration 测试
+4. [x] 线上状态机 `server/dou-dizhu-online.js`、路由 `server/dou-dizhu-online-routes.js` + API 测试
+5. [x] 前端线上牌桌、创建入口、邀请页、Dashboard 标签
+6. [x] Playwright iPhone 竖/横屏自检，三人（含电脑）完整打完一局
+7. [x] 文档同步（README、docs/USER.md、docs/DEVELOPER.md、CLAUDE.md、斗地主指南“暂时不适合”文案）
 
 ## 已完成
 
 - 2026-12-10：读完 CLAUDE.md、线上德扑计划与现有斗地主代码；写 PLAN.md；与用户确认 7 项规则。
+- 2026-12-10：提交 `ac8154c`（计划、牌型规则、电脑决策、单把状态机）、`02e946f`（schema v17、对局接口、惰性推进）、`1504b76`（前端牌桌与模式切换），随后提交文档与记录。
+- 实施中的取舍：单把状态整体存 `dou_dizhu_online_hands.state_json`，不拆座位手牌表和动作表；观众不需要令牌；超时立即托管并由普通档电脑代打。
 
 ## 验证结果
 
-（待补）
+- `cd server && npm test`：全部通过（含牌型 13 项、电脑、状态机、API 隐私与重放测试、migration v15 → v17）。
+- 电脑自对局模拟：每种玩法、每档各 300 局，出牌全部合法、全部终局；胜场 简单 < 普通 < 困难。
+- `cd client && npm run lint && npm run build`：通过，仅既有 PersonTable 警告和已知 >500 kB chunk 警告。
+- Playwright Chromium iPhone 390×844 竖屏与 844×390 横屏：simtest + 2 个普通电脑打完一整把并结算（地主输，-6/+3/+3），无溢出、无控制台错误。
+- Playwright WebKit：simtest（创建者）+ 游客“小王同学”+ 电脑，癞子玩法打完一把并结算（-48/+24/+24，炸弹 3 次）；第三个未入座上下文作为观众，只看到出过的牌和剩余张数。WebKit 唯一的控制台报错是页面跳转时被取消的通知未读数请求，与本功能无关。
 
 ## 阻塞点
 
-- 无。
+- 无。合并前需先确认线上德扑（v16）的合并顺序。
 
 ## 恢复提示
 
 - 先读本文件与 PLAN.md；worktree 内用 `bash dev-sh/start-dev.sh --own-backend`，不要把 v17 migration 跑进共享开发库。
+- 本 worktree 的开发后端容器项目名 `activities-dev-wt-online-dou-dizhu-51af96`（后端 3004，库为 `<worktree>/server/db-data-dev/` 副本），用完 `docker compose -p activities-dev-wt-online-dou-dizhu-51af96 -f docker-compose.dev.yml down`。
+- 待办（可选）：为线上模式补一张真实截图的新手指南（按项目“一句话 + 一张截图”约定）。

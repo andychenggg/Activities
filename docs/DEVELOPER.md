@@ -52,6 +52,8 @@
 - `/games/dou-dizhu`：斗地主牌局列表与创建页。
 - `/games/dou-dizhu/:gameId`：斗地主逐把记录页。
 - `/games/dou-dizhu/:gameId/summary`：登录内战况总结与 PNG 战绩图下载页。
+- `/games/dou-dizhu/online/:gameId`：斗地主线上牌桌（登录，全屏，不套 AppBar）；线上局访问 `/games/dou-dizhu/:gameId` 会自动跳转到这里。
+- `/?doudizhu=<inviteToken>`：斗地主线上对局邀请页，游客起名坐下或观战，顶层短路入口。
 - `/games/billiards`：桌球记分首页，展示中式八球和追分记分入口。
 - `/games/billiards/chinese-eight-ball`：中式八球球局列表、搜索与创建页。
 - `/games/billiards/chinese-eight-ball/:gameId`：中式八球详情、设置和全屏记分板。
@@ -125,6 +127,18 @@
 - 公共单价仍由底分、炸弹和春天计算；每名农民结算单价为 `公共单价 × 2^(地主额外次数 + 该农民额外次数)`，地主得失为两名农民结算单价之和。
 - 前端 `client/src/utils/douDizhuScoring.js` 复刻上述计算，仅用于建局默认规则卡、“新增一把”实时得失预览和规则弹窗；改后端算法时必须同步。建局表单默认 `scoreMode: zero_sum`（后端不设默认值）。指南组件在 `client/src/components/douDizhu/`。
 
+### 斗地主线上对局
+- 纯计算：`server/dou-dizhu-cards.js`（牌编码 0-51 为 `(点数-3)*4+花色`，52/53 小王/大王；牌型识别 `identify` 返回全部解释，`resolvePlay` 在多种牌型都合法时返回 `choices` 让玩家选；`generatePlays` 枚举可出的牌；经典洗牌用 `crypto.randomInt`，“不洗牌”按点数成团后分块发牌）、`server/dou-dizhu-bot.js`（电脑三档决策，纯函数，输入只有座位视图）、`server/dou-dizhu-online.js`（单把状态机 bidding → doubling → playing → finished/redeal，`buildSeatView` 是唯一的视图裁剪点）。
+- 路由：`server/dou-dizhu-online-routes.js`。
+  - `POST /dou-dizhu/online/games`（登录）创建线上局，返回 `{id, inviteToken}`；参数 `variant`（classic/laizi/no_shuffle）、`turnSeconds`（15/30/60）、`doublingEnabled`（仅 zero_sum）、`allowGuests`，以及与线下相同的底分和记分规则。
+  - `GET /dou-dizhu/online/games/:id`、`POST /dou-dizhu/online/games/:id/commands`：创建者或已入座的登录用户。
+  - `GET /public/dou-dizhu/:inviteToken`、`POST /public/dou-dizhu/:inviteToken/join`、`POST /public/dou-dizhu/:inviteToken/commands`：邀请链接入口；游客凭 `participantToken`（库里只存哈希）操作自己的座位，未入座者是观众。
+  - commands 统一带 `revision` 乐观锁，旧 revision 返回 409。大厅：`add_bot`、`set_bot_level`、`remove_seat`、`leave_seat`、`start`；对局：`bid`、`double`、`play{cards, comboKey}`、`pass`、`set_auto`、`ready`；创建者：`rotate_invite`、`end_game`。
+- 推进方式：没有后台进程。每次 GET 或命令在事务内调用 `tick`，按时间推进电脑出牌（间隔 `DOU_DIZHU_BOT_DELAY_MS`，默认 1200）、超时托管（超时即开启托管，由普通档电脑代打）和下一把开局（结果展示 `DOU_DIZHU_RESULT_DELAY_MS`，默认 8000，或所有未托管真人点“准备”）。
+- 隐私：响应里的 `table` 就是 `buildSeatView(state, 本人座位)`，电脑的输入也是同一个函数的输出；他人手牌只在一把结束后作为 `remaining_cards` 公开，底牌在地主确定后公开。`server/test/dou-dizhu-online-api.test.js` 断言 API 视图与引擎视图逐字段相等，并重放出牌记录证明每次电脑输入都等于当时的座位视图。
+- 记分：每把结束写入 `dou_dizhu_rounds` / `dou_dizhu_round_bombs`（底分 = 叫分 × 默认底分；癞子玩法软炸记 1 次、硬炸/四癞子/王炸记 2 次；加倍记为额外翻倍 1 次），总结页、战绩图和列表与线下共用。线上局的逐把记录、结算和重开接口返回 409，只能在牌桌里结束。
+- 前端：`client/src/pages/DouDizhuOnlineGame.jsx`、`DouDizhuOnlinePublic.jsx`，组件在 `client/src/components/douDizhu/online/`（`useOnlinePolling` 对局中每 1 秒、大厅每 2 秒轮询，忽略 revision 更旧的快照），牌面工具在 `client/src/utils/douDizhuCards.js`。邀请令牌存 localStorage `scorehub:dou-dizhu-invite:<gameId>`，游客令牌存 `scorehub:dou-dizhu-guest:<inviteToken>`。
+
 ### 中式八球记分
 - `GET/POST /chinese-eight-ball/games` — 当前用户球局列表（支持 `q` 搜索）与创建；双方昵称、三类实际分值和抢分目标均在创建或更新时校验。
 - `GET/PUT/DELETE /chinese-eight-ball/games/:gameId` — 读取详情、更新设置、删除自己的球局；删除经外键级联清除全部得分记录。
@@ -191,7 +205,7 @@
 - `configs / config_persons`（模板）
 - `share_links(activity_id, token UNIQUE, expires_at, created_at)`
 - `big_two_games / big_two_players / big_two_rounds / big_two_round_results / big_two_summary_shares` 保存牌局、玩家、逐把输入和公开战绩令牌；schema v2 通过显式 migration 升级。
-- `dou_dizhu_games / dou_dizhu_players / dou_dizhu_rounds / dou_dizhu_round_bombs` 保存三人斗地主的固定规则、初始积分、逐把地主/胜方/春天，以及每位玩家的炸弹和额外翻倍次数；后端纯计算模块派生公共单价、每名农民独立结算单价、分数变动和累计排行。schema v7 建立模块，schema v15 增加玩家单独额外翻倍。
+- `dou_dizhu_games / dou_dizhu_players / dou_dizhu_rounds / dou_dizhu_round_bombs` 保存三人斗地主的固定规则、初始积分、逐把地主/胜方/春天，以及每位玩家的炸弹和额外翻倍次数；后端纯计算模块派生公共单价、每名农民独立结算单价、分数变动和累计排行。schema v7 建立模块，schema v15 增加玩家单独额外翻倍。schema v17 增加线上对局：`dou_dizhu_games` 增加 `play_mode`（offline/online）、`revision` 和 `online_*` 设置列，`dou_dizhu_players` 增加 `user_id`、游客令牌哈希、电脑档位、托管和准备状态；新表 `dou_dizhu_online_invites`（邀请令牌哈希）与 `dou_dizhu_online_hands`（每把一行，`state_json` 保存完整单把状态，含所有手牌，只在服务端读取）。
 - `chinese_eight_ball_games / chinese_eight_ball_score_events` 保存中式八球球局配置、状态、持久计时和逐次得分；事件固化实际加分，服务端聚合双方积分与普胜/炸清/接清次数。schema v10 为可回退的手动减分调整增加快照，schema v12 增加比赛计时。
 - `chase_score_games / chase_score_players / chase_score_events / chase_score_event_results` 保存 2/3 人追分配置、生命周期、持久计时、逐人初始分、事件快照和实际增减分；`is_manual` 标记直接改分账本项，汇总时不增加五类类型次数，schema v9、v11、v12 通过显式 migration 升级。
 - `texas_holdem_games / texas_holdem_participants / texas_holdem_seats / texas_holdem_invites / texas_holdem_hands / texas_holdem_hand_players / texas_holdem_street_entries / texas_holdem_take_results / texas_holdem_stack_adjustments / texas_holdem_loans / texas_holdem_loan_confirmations / texas_holdem_bankroll_votes / texas_holdem_events` 保存现金桌配置、参与者观战身份、座位、四街投入、Take、手末筹码复核、借贷确认和协作事件；schema v6 通过显式 migration 升级。

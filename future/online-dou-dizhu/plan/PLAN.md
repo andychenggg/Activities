@@ -5,7 +5,7 @@
 计划改动的主要文件：新增 `server/dou-dizhu-cards.js`（牌型/比较/合法出牌）、`server/dou-dizhu-bot.js`（电脑决策）、`server/dou-dizhu-online.js`（线上状态机与视图裁剪）、`server/dou-dizhu-online-routes.js`；小改 `server/dou-dizhu-routes.js`、`server/schema.sql`、`server/migrations/index.js`、`server/app.js`、`server/server.Dockerfile`；前端新增 `client/src/pages/DouDizhuOnline*.jsx`、`client/src/components/douDizhu/online/*`，小改 `DouDizhuHome.jsx`、`DouDizhuGame.jsx`、`App.jsx`、`api.js`、`Dashboard.jsx`
 schema：占用 v17（v16 已由线上德扑 `future/texas-holdem-online` 占用）
 
-状态：规则已全部确认，实施中（2026-12-10）
+状态：已在分支上完成实现与自检，待用户验收后合并（2026-12-10）
 
 ## 背景
 
@@ -60,8 +60,9 @@ ScoreHub 的斗地主目前只做三人线下记分。线上德扑（另一会�
 
 
 - `dou_dizhu_games`：新增 `play_mode`（`offline`/`online`，默认 `offline`）、`revision`、线上设置（玩法 `online_variant`、超时秒数、是否允许游客坐下）、`online_status`（`lobby`/`playing`）；加倍复用 `extra_multiplier_enabled`。
-- `dou_dizhu_players`：线上牌局的三个座位复用此表，新增 `user_id`、`participant_token_hash`、`is_bot`、`bot_level`、`auto_play`、`timeout_streak`、`last_seen_at`。开局前可进出座位，开局后座位锁定；真人离开即转托管。
-- 新表 `dou_dizhu_online_invites`（邀请令牌哈希，可轮换/作废）、`dou_dizhu_online_spectators`（游客观战令牌）、`dou_dizhu_online_hands`（每把状态、叫分、地主、底牌、当前行动座位与截止时间、上一手牌、完成后关联的 `round_id`）、`dou_dizhu_online_hand_seats`（每座位手牌，仅服务端）、`dou_dizhu_online_actions`（叫分/出牌/不出日志，电脑理由）。
+- `dou_dizhu_players`：线上牌局的三个座位复用此表，新增 `user_id`、`participant_token_hash`、`is_bot`、`bot_level`、`auto_play`、`ready`、`last_seen_ms`。开局前可进出座位，开局后座位锁定；超时即转托管。
+- 新表 `dou_dizhu_online_invites`（邀请令牌哈希，可轮换）、`dou_dizhu_online_hands`（每把一行：状态、当前座位、开始/截止时间、完成后关联的 `round_id`；`state_json` 保存完整单把状态，含三家手牌、底牌和带电脑理由的出牌记录，只在服务端读取，由 `buildSeatView` 裁剪后返回）。
+- 实施中简化：原计划的观战令牌表、每座位手牌表和动作日志表都并入 `state_json`；观众不需要令牌（未入座即观众）。
 - 完成的一把写入既有 `dou_dizhu_rounds` + `dou_dizhu_round_bombs`，复用 `buildSummary`、总结页和战绩图。
 
 ### 服务端
@@ -100,5 +101,6 @@ ScoreHub 的斗地主目前只做三人线下记分。线上德扑（另一会�
 - 牌型识别歧义（如 333444555666 既是四连飞机也可能是三连飞机带单）需按“任一解释成立即可”处理并测试。
 - 惰性推进依赖有人轮询；全员离线时牌局停在原处，回来后继续，属预期。
 - 隐私：手牌泄露是最严重缺陷，视图裁剪集中在一处并用测试锁定。
+- 合并顺序：本分支 migration 为 v17、`LATEST_SCHEMA_VERSION = 17`，依赖 v16 由线上德扑先合并。若本分支先合并到 master，需改成 v16 并把 migration 测试的版本数组一起调整，德扑分支再顺延到 v17；两边都没上生产前改号不影响任何已发布数据库。注意 `runPendingMigrations` 只执行“版本号大于当前版本”的 migration：任何库一旦升到 v17，之后再合入的 v16 会被永久跳过，所以绝不能让 v17 先于 v16 进入 master 的开发库或生产库。只有本 worktree 的开发库副本跑过 v17，共享开发库和生产库都没有。
 
-最后更新：2026-12-10（7 项规则已确认，开始实施）
+最后更新：2026-12-10（实现完成，测试与手机自检通过，未合并）
