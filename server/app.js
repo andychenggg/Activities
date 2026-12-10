@@ -20,19 +20,23 @@ const { registerChaseScoreRoutes } = require('./chase-score-routes');
 const { registerTexasHoldemRoutes } = require('./texas-holdem-routes');
 const { createRequireActiveMember } = require('./membership');
 const { registerStockPositionCostRoutes } = require('./stock-position-cost-routes');
+const { createOriginPolicy } = require('./security');
 
 const app = express();
-const corsOptions = {
-    origin: true,   // 前端地址
-    credentials: true,                 // ⭐允许发送 cookie
-};
-app.use(cors(corsOptions));
+// 来源白名单见 server/security.js（SCOREHUB_ALLOWED_ORIGINS 可覆盖默认值）
+const originPolicy = createOriginPolicy();
+app.disable('x-powered-by');
+app.use(cors(originPolicy.corsOptions));
+app.use(originPolicy.requireTrustedOrigin);
 app.use(express.json());
 app.use(cookieParser());
 
 const requireLogin = createRequireLogin(db);
 const requireAdmin = createRequireAdmin();
 const requireStockCostMember = createRequireActiveMember('stock_position_cost');
+
+// 用户名不存在时也比较一次，使响应耗时与“密码错误”一致，避免枚举用户名
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10);
 
 // 登录
 app.post('/login', (req, res) => {
@@ -46,7 +50,8 @@ app.post('/login', (req, res) => {
         SELECT * FROM users WHERE username = ?
     `).get(username.trim());
 
-    if (!user || !bcrypt.compareSync(password, user.password)) {
+    const passwordMatches = bcrypt.compareSync(password, user ? user.password : DUMMY_PASSWORD_HASH);
+    if (!user || !passwordMatches) {
         return res.status(401).json({ error: "用户名或密码错误" });
     }
 
@@ -471,36 +476,93 @@ app.post('/activities/:id/persons/batch', requireLogin, (req, res) => {
    PERSONS API
    ====================================================== */
 
+// 算账资源归属：只返回当前用户拥有的活动/人员/支出
+function getOwnedActivityId(activityId, userId) {
+    const row = db.prepare(`SELECT id FROM activities WHERE id = ? AND owner_id = ?`).get(activityId, userId);
+    return row ? row.id : null;
+}
+
+function getOwnedPerson(personId, userId) {
+    return db.prepare(`
+        SELECT p.id, p.activity_id
+        FROM persons p
+        JOIN activities a ON a.id = p.activity_id
+        WHERE p.id = ? AND a.owner_id = ?
+    `).get(personId, userId);
+}
+
+function getOwnedExpense(expenseId, userId) {
+    return db.prepare(`
+        SELECT e.id, e.activity_id
+        FROM expenses e
+        JOIN activities a ON a.id = e.activity_id
+        WHERE e.id = ? AND a.owner_id = ?
+    `).get(expenseId, userId);
+}
+
+function personBelongsToActivity(personId, activityId) {
+    return Boolean(db.prepare(`SELECT 1 FROM persons WHERE id = ? AND activity_id = ?`).get(personId, activityId));
+}
+
+function parsePersonInput(body, { requireWeight = false } = {}) {
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!name) return { error: '人员名称不能为空' };
+    if (body.weight === undefined && !requireWeight) return { name, weight: 1 };
+    const weight = Number(body.weight);
+    if (!Number.isFinite(weight) || weight <= 0) return { error: '权重必须为正数' };
+    return { name, weight };
+}
+
+function parseExpenseInput(body) {
+    const personId = parseAccountingId(body.person_id);
+    const amount = Number(body.amount);
+    if (!personId || !Number.isFinite(amount) || amount <= 0) return { error: '参数错误' };
+    const note = typeof body.note === 'string' ? body.note : '';
+    return { personId, amount, note };
+}
+
+function parseAccountingId(value) {
+    const id = Number(value);
+    return Number.isInteger(id) && id > 0 ? id : null;
+}
+
 // 添加人员
 app.post('/activities/:id/persons', requireLogin, (req, res) => {
-    const { name, weight = 1 } = req.body;
+    const activityId = getOwnedActivityId(parseAccountingId(req.params.id), req.userId);
+    if (!activityId) return res.status(403).json({ error: "无权限" });
 
-    const stmt = db.prepare(`
+    const input = parsePersonInput(req.body || {});
+    if (input.error) return res.status(400).json({ error: input.error });
+
+    const result = db.prepare(`
         INSERT INTO persons (activity_id, name, weight)
         VALUES (?, ?, ?)
-    `);
-
-    const result = stmt.run(req.params.id, name, weight);
+    `).run(activityId, input.name, input.weight);
     res.json({ id: result.lastInsertRowid });
 });
 
 // 更新人员信息（名字或权重）
 app.put('/persons/:id', requireLogin, (req, res) => {
-    const { name, weight } = req.body;
+    const person = getOwnedPerson(parseAccountingId(req.params.id), req.userId);
+    if (!person) return res.status(404).json({ error: "人员不存在或无权限" });
 
-    const stmt = db.prepare(`
+    const input = parsePersonInput(req.body || {}, { requireWeight: true });
+    if (input.error) return res.status(400).json({ error: input.error });
+
+    db.prepare(`
         UPDATE persons
         SET name = ?, weight = ?
         WHERE id = ?
-    `);
-
-    stmt.run(name, weight, req.params.id);
+    `).run(input.name, input.weight, person.id);
     res.json({ success: true });
 });
 
 // 删除人员（级联删除 TA 的支出）
 app.delete('/persons/:id', requireLogin, (req, res) => {
-    db.prepare(`DELETE FROM persons WHERE id = ?`).run(req.params.id);
+    const person = getOwnedPerson(parseAccountingId(req.params.id), req.userId);
+    if (!person) return res.status(404).json({ error: "人员不存在或无权限" });
+
+    db.prepare(`DELETE FROM persons WHERE id = ?`).run(person.id);
     res.json({ success: true });
 });
 
@@ -510,50 +572,48 @@ app.delete('/persons/:id', requireLogin, (req, res) => {
 
 // 添加支出
 app.post('/activities/:id/expenses', requireLogin, (req, res) => {
-    const { person_id, amount, note } = req.body;
+    const activityId = getOwnedActivityId(parseAccountingId(req.params.id), req.userId);
+    if (!activityId) return res.status(403).json({ error: "无权限" });
 
-    const stmt = db.prepare(`
+    const input = parseExpenseInput(req.body || {});
+    if (input.error) return res.status(400).json({ error: input.error });
+    if (!personBelongsToActivity(input.personId, activityId)) {
+        return res.status(400).json({ error: "人员不属于该活动" });
+    }
+
+    const result = db.prepare(`
         INSERT INTO expenses (activity_id, person_id, amount, note)
         VALUES (?, ?, ?, ?)
-    `);
-
-    const result = stmt.run(req.params.id, person_id, amount, note || "");
+    `).run(activityId, input.personId, input.amount, input.note);
     res.json({ id: result.lastInsertRowid });
 });
 
 // 删除支出
 app.delete('/expenses/:id', requireLogin, (req, res) => {
-    db.prepare(`DELETE FROM expenses WHERE id = ?`).run(req.params.id);
+    const expense = getOwnedExpense(parseAccountingId(req.params.id), req.userId);
+    if (!expense) return res.status(404).json({ error: "支出不存在或无权限" });
+
+    db.prepare(`DELETE FROM expenses WHERE id = ?`).run(expense.id);
     res.json({ success: true });
 });
 
 // 修改支出
 app.put('/expenses/:id', requireLogin, (req, res) => {
-    const expenseId = req.params.id;
-    const { person_id, amount, note } = req.body;
+    const input = parseExpenseInput(req.body || {});
+    if (input.error) return res.status(400).json({ error: input.error });
 
-    const personIdNum = Number(person_id);
-    const amountNum = Number(amount);
-    if (!personIdNum || isNaN(amountNum) || amountNum <= 0) {
-        return res.status(400).json({ error: "参数错误" });
-    }
+    const expense = getOwnedExpense(parseAccountingId(req.params.id), req.userId);
+    if (!expense) return res.status(404).json({ error: "支出不存在或无权限" });
 
-    const expense = db.prepare(`
-        SELECT e.id, e.activity_id
-        FROM expenses e
-        JOIN activities a ON a.id = e.activity_id
-        WHERE e.id = ? AND a.owner_id = ?
-    `).get(expenseId, req.userId);
-
-    if (!expense) {
-        return res.status(404).json({ error: "支出不存在或无权限" });
+    if (!personBelongsToActivity(input.personId, expense.activity_id)) {
+        return res.status(400).json({ error: "人员不属于该活动" });
     }
 
     db.prepare(`
         UPDATE expenses
         SET person_id = ?, amount = ?, note = ?
         WHERE id = ?
-    `).run(personIdNum, amountNum, note || "", expenseId);
+    `).run(input.personId, input.amount, input.note, expense.id);
 
     res.json({ success: true });
 });

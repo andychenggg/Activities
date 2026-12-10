@@ -97,7 +97,8 @@
 - `GET /activities/:id` — 详情（人员、支出）
 - `GET /activities/:id/stats` — 统计
 - 人员：`POST /activities/:id/persons`，`PUT /persons/:id`，`DELETE /persons/:id`
-- 支出：`POST /activities/:id/expenses`，`DELETE /expenses/:id`
+- 支出：`POST /activities/:id/expenses`，`PUT /expenses/:id`，`DELETE /expenses/:id`
+- 人员/支出写接口都校验资源属于当前用户：按活动 ID 写入时他人活动返回 403 `无权限`；按人员/支出 ID 操作时他人资源返回 404 `不存在或无权限`（不暴露是否存在）。人员名称不能为空、权重须为正数（新增时缺省为 1，修改时必填）；支出金额须为正数，且 `person_id` 必须属于同一活动，否则 400。
 - 批量人员导入：`POST /activities/:id/persons/batch`
 
 ### 配置（模板）
@@ -204,6 +205,13 @@
 - 公共分享页：`/?share=<token>`，无顶部菜单/退出按钮，支持滚动。
 - 单笔支出直接提交；多笔支出弹窗选择合并/分笔。
 - 密码输入：登录与管理员页均支持显示/隐藏密码。
+
+## 安全机制
+- 来源白名单（`server/security.js`）：CORS 只对白名单来源返回跨域头；非 GET/HEAD/OPTIONS 请求若带 `Origin` 且既不在白名单也不同源（与 `Host` 一致；`Host` 不带端口时只比主机名），直接 403 `请求来源不受信任`。无 `Origin` 的请求放行。
+- 白名单默认值：生产 `https://www.flowbyte.page`；其他环境为 `http://127.0.0.1` 与 `http://localhost` 的 5173-5179。可用环境变量 `SCOREHUB_ALLOWED_ORIGINS`（逗号分隔）覆盖。新增前端端口或域名时同步修改。
+- 登录对不存在的用户名也做一次 bcrypt 比较，响应耗时与密码错误一致。
+- 生产 Nginx（`release-sh/nginx/flowbyte.page.conf`）：`/api/login` 与 `/api/me/password` 按 IP 每分钟 10 次、突发 10 次限流，超限返回 JSON 429，登录页显示“尝试过于频繁，请稍后再试”；主站统一加 HSTS、`X-Content-Type-Options`、`X-Frame-Options: DENY`、`Referrer-Policy` 和最小 CSP（`frame-ancestors`/`object-src`/`base-uri`）。带 `add_header` 的 location 不继承 server 级头，新增此类 location 时要重复这些安全头。
+- 尚未启用完整 `script-src`/`style-src` CSP（MUI 内联样式需逐项验证）。
 
 ## 开发提示
 - 角色/权限依赖 `auth/status`；确保前端请求带 `withCredentials`.
