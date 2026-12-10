@@ -455,3 +455,45 @@ test('sitting out mid-hand: the away seat is auto-played in the same request and
         await h.close();
     }
 });
+
+test('button moves clockwise every hand, even when the button player leaves the table', async () => {
+    const h = await startHarness();
+    try {
+        const cookie = await h.login('alice');
+        const created = await h.createGame(cookie, { seatCount: 4 });
+        const gameId = created.data.id;
+        for (const seatIndex of [1, 2, 3]) assert.equal((await h.hostCommand(cookie, gameId, 'add_bot', { level: 'easy', seatIndex })).status, 200);
+        let snapshot = (await h.hostCommand(cookie, gameId, 'start_game')).data.snapshot;
+        const hostSeat = snapshot.actor_seat_id;
+        const buttons = [];
+        const playHand = async (beforeEnd) => {
+            snapshot = await h.hostGet(cookie, gameId);
+            const handNumber = snapshot.online.hand.hand_number;
+            buttons.push(snapshot.online.hand.button_seat_index);
+            if (beforeEnd) await beforeEnd(snapshot);
+            for (let guard = 0; guard < 100; guard += 1) {
+                snapshot = await h.hostGet(cookie, gameId);
+                if (!snapshot.online.hand || snapshot.online.hand.hand_number !== handNumber) break;
+                if (snapshot.online.hand.current_seat_id === hostSeat) {
+                    await h.hostCommand(cookie, gameId, 'act', { action: snapshot.online.hand.legal_actions.can_check ? 'check' : 'fold' });
+                } else {
+                    h.tick(2000);
+                }
+            }
+            h.tick(8000);
+        };
+        await playHand();
+        await playHand();
+        // 第 3 手按钮在座位 3（index 2）：手中移除这台电脑，手末离座
+        await playHand(async current => {
+            const buttonSeat = current.seats.find(seat => seat.seat_index === current.online.hand.button_seat_index);
+            assert.equal(buttonSeat.seat_index, 2);
+            assert.equal((await h.hostCommand(cookie, gameId, 'remove_bot', { seatId: buttonSeat.id })).status, 200);
+        });
+        await playHand();
+        // 顺时针：0 → 1 → 2 →（2 离座）3，而不是跳回 0
+        assert.deepEqual(buttons, [0, 1, 2, 3]);
+    } finally {
+        await h.close();
+    }
+});

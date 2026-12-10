@@ -6,7 +6,6 @@ const engine = require('./texas-holdem-engine');
 const bot = require('./texas-holdem-bot');
 
 const { BOT_LEVELS } = bot;
-const { getNextButtonSeat } = require('./texas-holdem');
 
 class TexasError extends Error {
     constructor(status, message, details = {}) {
@@ -225,7 +224,10 @@ function finishHand(db, game, handId, state) {
     db.prepare(`UPDATE texas_holdem_seats SET status = 'seated' WHERE game_id = ? AND status = 'waiting' AND leave_requested = 0`).run(game.id);
     const active = db.prepare(`SELECT * FROM texas_holdem_seats WHERE game_id = ? AND status = 'seated' ORDER BY seat_index`).all(game.id);
     const hand = db.prepare(`SELECT button_seat FROM texas_holdem_hands WHERE id = ?`).get(handId);
-    const nextButton = active.length >= 2 ? getNextButtonSeat(active, hand.button_seat) : hand.button_seat;
+    // 按钮顺时针移到下一个在座玩家；即使原按钮玩家本手后离座，也从他的座位往后数，不跳回最小座位号
+    const nextButton = active.length >= 2
+        ? (active.find(seat => Number(seat.seat_index) > Number(hand.button_seat)) || active[0]).seat_index
+        : hand.button_seat;
     const displayMs = state.result?.uncontested ? UNCONTESTED_DISPLAY_MS : SHOWDOWN_DISPLAY_MS;
     db.prepare(`UPDATE texas_holdem_games SET button_seat = ?, online_next_hand_at = ? WHERE id = ?`).run(nextButton, nowMs() + displayMs, game.id);
 }
