@@ -40,7 +40,7 @@
 
 ### 前端路由
 - `/login`：登录页。
-- `/`：普通用户功能中心。
+- `/`：普通用户功能中心。入口数据在 `Dashboard.jsx` 的 `SECTIONS` 中按“牌桌游戏 / 球类运动 / 账本工具”分组；新增功能挂到对应分组，并用 `modes` 标出支持的模式（`线下记分`、`线上对战` 等），开发中的功能设 `status: "development"`。
 - `/accounting`：活动算账工作区。
 - `/accounting/activities/:activityId`：活动详情，支持刷新和直接访问。
 - `/games/big-two`：锄大D牌局列表。
