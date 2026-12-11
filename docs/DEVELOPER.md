@@ -138,7 +138,7 @@
 - 推进方式：没有后台进程。每次 GET 或命令在事务内调用 `tick`，按时间推进电脑出牌（间隔 `DOU_DIZHU_BOT_DELAY_MS`，默认 1200）、超时托管（超时即开启托管，由普通档电脑代打）和下一把开局（结果展示 `DOU_DIZHU_RESULT_DELAY_MS`，默认 8000，或所有未托管真人点“准备”）。
 - 隐私：响应里的 `table` 就是 `buildSeatView(state, 本人座位)`，电脑的输入也是同一个函数的输出；他人手牌只在一把结束后作为 `remaining_cards` 公开，底牌在地主确定后公开。`server/test/dou-dizhu-online-api.test.js` 断言 API 视图与引擎视图逐字段相等，并重放出牌记录证明每次电脑输入都等于当时的座位视图。
 - 记分：每把结束写入 `dou_dizhu_rounds` / `dou_dizhu_round_bombs`（底分 = 叫分 × 默认底分；癞子玩法软炸记 1 次、硬炸/四癞子/王炸记 2 次；加倍记为额外翻倍 1 次），总结页、战绩图和列表与线下共用。线上局的逐把记录、结算和重开接口返回 409，只能在牌桌里结束。
-- 前端：`client/src/pages/DouDizhuOnlineGame.jsx`、`DouDizhuOnlinePublic.jsx`，组件在 `client/src/components/douDizhu/online/`（`useOnlinePolling` 对局中每 1 秒、大厅每 2 秒轮询，忽略 revision 更旧的快照），牌面工具在 `client/src/utils/douDizhuCards.js`（含记牌器 `outstandingCounts` 和滑动提牌 `smartPick`：按本身点数从滑过的牌里挑牌型，最终仍由服务端 `resolvePlay` 判定）。电脑出牌规则：先算“必胜接管”（用公开信息推算外面没人要得起这手、剩余最多一手可能被压就接管），地主下家农民用 Q 以上顶地主的小单小对，压牌时按“手数减大牌手数”的负担评估是否值得拆连对等组合。邀请令牌存 localStorage `scorehub:dou-dizhu-invite:<gameId>`，游客令牌存 `scorehub:dou-dizhu-guest:<inviteToken>`。
+- 前端：`client/src/pages/DouDizhuOnlineGame.jsx`、`DouDizhuOnlinePublic.jsx`，组件在 `client/src/components/douDizhu/online/`（`useOnlinePolling` 对局中每 1 秒、大厅每 2 秒轮询，忽略 revision 更旧的快照），牌面工具在 `client/src/utils/douDizhuCards.js`（含记牌器 `outstandingCounts` 和滑动提牌 `smartPick`：按本身点数从滑过的牌里挑牌型，最终仍由服务端 `resolvePlay` 判定）。电脑出牌规则：拆牌在所有顺子组合里选总手数最少、其次单牌最少的（`planStraights`）；先算“必胜接管”（用公开信息推算外面没人要得起这手、剩余最多一手可能被压就接管）；首出先调小单（小对更多时打对），顺子、三带后出，大牌留着，对手剩 1 张不出单、剩 2 张不出对；地主上家（门板）用 Q 以上顶地主或队友的小单小对，地主下家用小牌过；压牌时按“手数减大牌手数”的负担评估是否值得拆连对等组合。邀请令牌存 localStorage `scorehub:dou-dizhu-invite:<gameId>`，游客令牌存 `scorehub:dou-dizhu-guest:<inviteToken>`。
 
 ### 中式八球记分
 - `GET/POST /chinese-eight-ball/games` — 当前用户球局列表（支持 `q` 搜索）与创建；双方昵称、三类实际分值和抢分目标均在创建或更新时校验。
