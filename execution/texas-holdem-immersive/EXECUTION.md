@@ -2,7 +2,7 @@
 
 ## 状态
 
-- 状态：已完成，待用户验收（未合并 master、未发布）
+- 状态：已合并 master（2026-12-12，合并提交 `cc6a347`），未推送、未发布
 - 负责：Claude
 - 工作区：`/root/code/Activities/.claude/worktrees/texas-holdem-immersive-experience-3c8b5c`（分支 `claude/texas-holdem-immersive-experience-3c8b5c`）
 - 对应计划：`future/texas-holdem-immersive/plan/PLAN.md`
@@ -39,8 +39,8 @@
 
 ## 待办
 
-- 用户在手机/Simulator 验收（端口以 `dev-sh/dev-ports.sh` 为准，本分支只改前端）。
-- 验收通过后合并 master；不需要 migration。
+- 已按用户确认合并 master（`cc6a347`）；不需要 migration。
+- 待用户确认后 push 与生产发布（纯前端，无 schema 变更）。
 
 ## 恢复提示
 
