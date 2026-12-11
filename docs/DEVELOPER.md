@@ -51,7 +51,8 @@
 - `/games/big-two/online/:gameId`：锄大D线上牌桌（登录用户，大厅/对局/每把结算浮层）。
 - `/?bigtwo=<inviteToken>`：锄大D线上牌桌游客入口（坐下或观战）。
 - `/games/texas-holdem`：德州扑克现金桌列表和创建页。
-- `/games/texas-holdem/:gameId`：德州扑克登录牌桌页。
+- `/games/texas-holdem/:gameId`：德州扑克登录牌桌页（线下记分）；线上对局会跳到下面的全屏路由。
+- `/games/texas-holdem/online/:gameId`：线上德扑全屏牌桌（不在 AppBar 布局内，与线上斗地主/锄大D 相同）；邀请令牌存本机 `scorehub:texas-holdem-invite:<gameId>`，刷新后仍可复制邀请链接。
 - `/?texas=<inviteToken>`：德州扑克游客加入、实时牌桌和结束后只读统计。
 - `/games/dou-dizhu`：斗地主牌局列表与创建页。
 - `/games/dou-dizhu/:gameId`：斗地主逐把记录页。
@@ -173,6 +174,7 @@
 - 线上对局（schema v16）：创建时传 `playMode: 'online'`（默认 `offline`）、`actionTimeoutSeconds`（15/30/60，默认 30）、`guestCanSit`（默认 true）。线上模式拒绝线下专用命令（逐街提交/复核、Take、手末调整、借贷、补码投票等，409），线下模式拒绝线上专用命令 `act`（fold/check/call/bet/raise/all_in，带 `amount` 为加注到的总额）、`add_bot`/`remove_bot`（创建者，`level` 为 easy/normal/hard）、`request_rebuy` / `respond_rebuy`（`seatId`、`approve`）/ `cancel_rebuy`（只有输光的真人能申请，除申请人外所有在座真人同意才入账，任何人拒绝即作废；无其他真人时直接入账）、`pause_game` / `resume_game`（创建者；暂停时 `advanceOnlineGame` 不推进、`act` 返回 409，继续时把当前行动截止时间与下一手时间顺延暂停时长）和 `update_online_settings`（创建者）。电脑输光在手末离座，不自动补码。摊牌结果展示 8 秒、无人跟注 4 秒。
 - 线上模式没有后台进程：每次 GET 或命令先在事务内调用 `texas-holdem-online.js` 的 `advanceOnlineGame`，按服务器时钟处理超时自动过牌/弃牌、电脑行动（1-2 秒延迟）和结果展示 5 秒后的下一手，有变化才递增 revision。完整牌局状态（含牌堆与所有底牌）只存在 `texas_holdem_online_hands.state_json`，每次推进同步到 `street_entries`、`seats.current_stack`、`hand_players` 和 `take_results`，统计与线下共用。
 - 快照的 `online` 字段由 `buildOnlineView` 按观看者（participant_id）生成，底牌裁剪只在 `texas-holdem-engine.js` 的 `buildSeatView` 一处：只返回观看者自己的底牌和摊牌时赢家/先亮者的牌，不含牌堆。电脑 `texas-holdem-bot.js` 只接收 `{view, level, history, randomInt}`（自己座位的裁剪视图 + 公开行动日志），困难档用蒙特卡洛只对未知牌抽样。`server/test/texas-holdem-online-privacy.test.js` 与 `texas-holdem-bot.test.js` 锁定这些边界。
+- 前端线上牌桌在 `client/src/components/texasHoldem/online/`：`TexasOnlineTable` 只消费快照，不新增数据源；座位按 `seatLayout.js` 的等弧长椭圆坐标排布（观看者固定在正下方，ResizeObserver 量牌桌宽高比），下注入池与赢家收筹码用 CSS keyframes（坐标通过 CSS 变量传入），底牌与公共牌用 `texasHoldem/PlayingCard.jsx` 的牌面图（`(点数-3)*4 + 花色` 换算 `client/public/cards/poker/<编号>.webp`）。`utils/texasHoldemHand.js` 只用于底部“当前牌型”提示，比牌以服务端为准。登录端与邀请链接端共用 `useTexasSnapshot`（轮询、页面后台暂停、409 按 `canRetryAfterConflict` 重试一次）。
 - 测试可用 `texas-holdem-online.js` 的 `setTestHooks({ now, random, deck })` 固定时钟、电脑随机数和牌堆（`server/test/helpers/texas-online-harness.js`）。
 - `GET/POST /public/texas-holdem/:inviteToken`、`/join` — 游客读取牌桌、创建观战身份；坐下和站起通过 command 执行。
 - `POST /public/texas-holdem/:inviteToken/commands` — 游客使用观战令牌执行 `sit_down`、`stand_up` 和牌桌记录命令；创建者可通过登录命令 `kick_player` 释放座位。
