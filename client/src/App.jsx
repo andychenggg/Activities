@@ -60,6 +60,7 @@ import StockCostBook from "./pages/StockCostBook";
 import StockCostHome from "./pages/StockCostHome";
 import TexasHoldemGame from "./pages/TexasHoldemGame";
 import TexasHoldemHome from "./pages/TexasHoldemHome";
+import TexasHoldemOnlineGame from "./pages/TexasHoldemOnlineGame";
 import TexasHoldemPublic from "./pages/TexasHoldemPublic";
 import { api } from "./api/api";
 import { siteInfo } from "./config/siteInfo";
@@ -572,6 +573,7 @@ export default function App() {
                     />
                     <Route path="/games/big-two/online/:gameId" element={<BigTwoOnlineGame />} />
                     <Route path="/games/dou-dizhu/online/:gameId" element={<DouDizhuOnlineGame />} />
+                    <Route path="/games/texas-holdem/online/:gameId" element={<TexasHoldemOnlineGame />} />
                     <Route
                         element={(
                             <AuthenticatedLayout

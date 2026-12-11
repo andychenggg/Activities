@@ -27,6 +27,7 @@ const OUT_DIR = path.join(CLIENT_DIR, "public", "guide", "texas-holdem");
 const PORT = Number(process.env.GUIDE_PORT || 5180);
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const VIEWPORT = { width: 390, height: 2400 };
+const PHONE = { width: 390, height: 844 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -217,7 +218,7 @@ function stackOnlineDeck(holes, board) {
 
 // 邀请链接显示成线上真实域名（脚本跑在本机临时端口）。React 轮询重绘会把 value 改回去，
 // 所以换成一个静态副本，只影响截图
-const showRealInviteUrl = (page) => page.locator("input[readonly]").first().evaluate((el) => {
+const showRealInviteUrl = (page) => page.locator("input[readonly]").first().evaluate((el) => { // 线下牌桌用
     const copy = el.cloneNode();
     copy.value = el.value.replace(/^https?:\/\/[^/]+/, "https://www.flowbyte.page");
     el.replaceWith(copy);
@@ -487,23 +488,48 @@ const tableSection = (page) => page.locator("div.MuiPaper-root").filter({ has: p
 
         await driver.createOnlineGame();
         await driver.join("阿杰");
-        // 创建者复制邀请链接；朋友打开后点空座位「坐下」
-        page = await view("小明");
-        await showRealInviteUrl(page);
-        await highlight(page.locator("input[readonly]").first().locator("xpath=ancestor::div[contains(@class,'MuiTextField-root')]"), "复制发到群里");
-        await shotRegion(page, "online-invite", [page.locator("[data-guide=online-header]")], { padTop: 10, padBottom: 12 });
+        // 线上牌桌是全屏页面：按 iPhone 屏幕尺寸截整屏
+        const tableView = async (name) => {
+            // 线上桌一直轮询，networkidle 可能等不到：按 load 打开再稍等
+            const target = pages[name];
+            await target.goto(name === "小明" ? hostUrl() : guestUrl(), { waitUntil: "load" });
+            await target.waitForTimeout(1200);
+            // 多个页面同时打开时，后台页面可能不出帧导致截图卡住：先切到前台
+            await target.bringToFront();
+            await target.setViewportSize(PHONE);
+            await target.waitForTimeout(900);
+            await clearHighlights(target);
+            return target;
+        };
+        const shotScreen = async (target, name) => {
+            await target.bringToFront();
+            await target.screenshot({ path: path.join(OUT_DIR, `${name}.jpg`), type: "jpeg", quality: 82 });
+            console.log("saved", name);
+        };
+        const openTableMenu = async (target, item) => {
+            await target.getByRole("button", { name: "牌桌菜单" }).click();
+            await target.waitForTimeout(300);
+            await target.getByRole("menuitem", { name: item }).click();
+            await target.waitForTimeout(500);
+        };
+        // 创建者：等待开局时桌心「邀请」复制链接
+        page = await tableView("小明");
+        await highlight(page.getByRole("button", { name: "邀请" }), "复制链接发到群里");
+        await shotScreen(page, "online-invite");
+        // 朋友打开链接：点空座位「+」坐下
         pages.阿杰 = await openGuest("阿杰");
-        page = await view("阿杰");
-        await highlight(page.getByRole("button", { name: "坐下" }).first(), "点空座坐下");
-        await shotRegion(page, "online-sit", [page.locator("[data-guide=online-seats]")], { padTop: 30, padBottom: 12 });
+        page = await tableView("阿杰");
+        await highlight(page.locator("[aria-label$='号空座位']:not([disabled])").first(), "点「+」坐下");
+        await shotScreen(page, "online-sit");
         await driver.command("阿杰", "sit_down", { seatIndex: 1 });
-        page = await view("小明");
-        await page.getByRole("button", { name: "加电脑" }).first().click();
+        // 创建者点空座位「+」选电脑难度
+        page = await tableView("小明");
+        await page.locator("[aria-label$='号空座位']:not([disabled])").first().click();
         await page.waitForTimeout(400);
         const botMenu = page.locator(".MuiMenu-paper").first();
         await highlight(botMenu, "三档难度");
-        await shotRegion(page, "online-add-bot", [page.locator("[data-guide=online-seats]"), botMenu], { padTop: 30, padBottom: 12 });
-        await botMenu.getByRole("menuitem", { name: /^困难/ }).click();
+        await shotScreen(page, "online-add-bot");
+        await botMenu.getByRole("menuitem", { name: /困难/ }).click();
         await page.waitForTimeout(800);
         await driver.command("小明", "add_bot", { level: "normal" });
         await driver.command("小明", "start_game");
@@ -524,51 +550,57 @@ const tableSection = (page) => page.locator("div.MuiPaper-root").filter({ has: p
             throw new Error("线上牌局没有推进到预期状态");
         };
         await playUntil((snap) => snap.online.hand?.current_seat_id === hostSeatId);
-        page = await view("小明");
-        await highlight(page.locator("[data-guide=online-actions]"), "轮到你：点一个", "bottom");
-        await shotRegion(page, "online-turn", [page.locator("[data-guide=online-board]"), page.locator("[data-guide=my-hand]")], { padTop: 8, padBottom: 30 });
-        await shotRegion(page, "online-actions", [page.locator("[data-guide=online-actions]")], { padTop: 12, padBottom: 30 });
+        page = await tableView("小明");
+        await highlight(page.locator("[data-guide=online-actions]"), "轮到你：点一个", "top");
+        await shotScreen(page, "online-turn");
+        await shotRegion(page, "online-actions", [page.locator("[data-guide=my-hand]")], { padTop: 40, pad: 0, padBottom: 0 });
         await clearHighlights(page);
-        for (const role of ["BTN", "SB", "BB"]) await highlight(page.locator("[data-guide=online-seats] .MuiChip-root").filter({ hasText: new RegExp(`^${role}$`) }).first(), role);
-        await shotRegion(page, "online-positions", [page.locator("[data-guide=online-seats]")], { padTop: 30, padBottom: 12 });
+        for (const role of ["D", "SB", "BB"]) await highlight(page.locator("[data-guide=online-seats]").getByText(role, { exact: true }).first(), role);
+        await shotScreen(page, "online-positions");
 
-        // 创建者一律跟注/过牌，打到摊牌
-        await playUntil((snap) => {
-            const hand = snap.online.hand;
-            if (hand?.current_seat_id === hostSeatId) {
-                driver.command("小明", "act", { action: hand.legal_actions.can_check ? "check" : "call" }).catch(() => {});
-            }
-            return !hand && snap.online.last_hand;
-        });
-        page = await view("小明");
-        await highlight(page.locator("[data-guide=online-board]").locator("div.MuiBox-root").last(), "自动比牌分池");
-        await shotRegion(page, "online-result", [page.locator("[data-guide=online-board]"), page.locator("[data-guide=online-seats]")], { padTop: 8, padBottom: 12 });
+        // 创建者一律跟注/过牌，打到摊牌；结果只展示几秒，错过就等下一手的结果
+        for (let attempt = 0; ; attempt += 1) {
+            await playUntil((snap) => {
+                const hand = snap.online.hand;
+                if (hand?.current_seat_id === hostSeatId) {
+                    driver.command("小明", "act", { action: hand.legal_actions.can_check ? "check" : "call" }).catch(() => {});
+                }
+                return !hand && snap.online.last_hand;
+            });
+            page = await tableView("小明");
+            const shown = await page.locator("[data-guide=online-result]").waitFor({ timeout: 6000 }).then(() => true).catch(() => false);
+            if (shown) break;
+            if (attempt >= 4) throw new Error("没有截到摊牌结果");
+            await playUntil((snap) => Boolean(snap.online.hand));
+        }
+        await highlight(page.locator("[data-guide=online-result]"), "自动比牌分池");
+        await shotScreen(page, "online-result");
 
-        await page.getByRole("button", { name: "电脑怎么出牌？" }).click();
-        await page.waitForTimeout(500);
+        await openTableMenu(page, "电脑怎么出牌？");
         await shot(page.locator(".MuiDialog-paper").first(), "online-bot-help");
         await page.keyboard.press("Escape");
 
-        // 下一手开始后：上一手回顾
+        // 下一手开始后：右上角菜单「上一手回顾」
         await playUntil((snap) => snap.online.hand && snap.online.last_hand);
-        page = await view("小明");
-        await highlight(page.locator("[data-guide=last-hand]"), "上一手谁赢了");
-        await shotRegion(page, "online-last-hand", [page.locator("[data-guide=last-hand]")], { padTop: 30, padBottom: 12 });
+        page = await tableView("小明");
+        await openTableMenu(page, "上一手回顾");
+        await shot(page.locator(".MuiDialog-paper").first(), "online-last-hand");
+        await page.keyboard.press("Escape");
 
         // 创建者暂停：倒计时冻结
         await driver.command("小明", "pause_game");
-        page = await view("小明");
-        await highlight(page.locator("[data-guide=pause]"), "点继续接着打");
-        await highlight(page.locator("[data-guide=online-status]"), "已暂停");
-        await showRealInviteUrl(page);
-        await shotRegion(page, "online-pause", [page.locator("[data-guide=online-header]"), page.locator("[data-guide=online-board]")], { padTop: 10, padBottom: 12 });
+        page = await tableView("小明");
+        await highlight(page.locator("[data-guide=pause]"), "点继续接着打", "bottom");
+        await shotScreen(page, "online-pause");
         await driver.command("小明", "resume_game");
 
         // 散场：本桌战绩
         await driver.command("小明", "end_game");
-        page = await view("小明");
+        page = await tableView("小明");
+        await page.getByRole("button", { name: "查看战绩" }).click();
+        await page.waitForTimeout(500);
         await highlight(page.locator("[data-guide=online-stats] thead th").nth(3), "谁赢多少");
-        await shotRegion(page, "online-settle", [page.locator("[data-guide=online-stats]")], { padTop: 30, padBottom: 12 });
+        await shot(page.locator(".MuiDialog-paper").first(), "online-settle");
     } finally {
         await browser.close();
         vite.kill();
