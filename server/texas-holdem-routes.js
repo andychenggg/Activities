@@ -12,6 +12,7 @@ const {
     validateTakeTotals,
 } = require('./texas-holdem');
 const online = require('./texas-holdem-online');
+const { VARIANTS: GAME_VARIANTS } = require('./texas-holdem-engine');
 
 const { TexasError } = online;
 
@@ -486,6 +487,7 @@ function getSnapshot(db, game, viewerParticipantId = null) {
         button_seat: game.button_seat,
         revision: game.revision,
         play_mode: game.play_mode || 'offline',
+        game_variant: game.game_variant || 'holdem',
         action_timeout_seconds: game.action_timeout_seconds,
         guest_can_sit: Boolean(game.guest_can_sit),
         created_at: game.created_at,
@@ -994,14 +996,29 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
             const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
             const seatCount = Number(req.body.seatCount ?? req.body.seat_count);
             const initialStack = parseAmount(req.body.initialStack ?? req.body.initial_stack, '初始筹码');
-            const smallBlind = parseAmount(req.body.smallBlind ?? req.body.small_blind, '小盲');
-            const bigBlind = parseAmount(req.body.bigBlind ?? req.body.big_blind, '大盲');
-            if (!name || Array.from(name).length > 50) throw new TexasError(400, '牌局名称不能为空且不能超过 50 个字符');
-            if (!Number.isInteger(seatCount) || seatCount < 2 || seatCount > 10) throw new TexasError(400, '座位数量必须为 2-10 人');
-            if (!initialStack || !smallBlind || !bigBlind || bigBlind <= smallBlind) throw new TexasError(400, '请填写有效的初始筹码和盲注，且大盲必须大于小盲');
-            if (initialStack < bigBlind) throw new TexasError(400, '初始筹码不能少于大盲');
             const playMode = req.body.playMode ?? req.body.play_mode ?? 'offline';
             if (!['offline', 'online'].includes(playMode)) throw new TexasError(400, '牌桌模式无效');
+            const gameVariant = req.body.gameVariant ?? req.body.game_variant ?? 'holdem';
+            if (!GAME_VARIANTS.includes(gameVariant)) throw new TexasError(400, '玩法无效');
+            const shortDeck = gameVariant === 'short_deck';
+            if (shortDeck && playMode !== 'online') throw new TexasError(400, '短牌只支持线上对局');
+            // 短牌：small_blind 存每人前注，big_blind 存庄位按钮盲
+            const smallBlind = shortDeck
+                ? parseAmount(req.body.ante ?? req.body.smallBlind ?? req.body.small_blind, '前注')
+                : parseAmount(req.body.smallBlind ?? req.body.small_blind, '小盲');
+            const bigBlind = shortDeck
+                ? parseAmount(req.body.buttonBlind ?? req.body.button_blind ?? (smallBlind * 2), '按钮盲')
+                : parseAmount(req.body.bigBlind ?? req.body.big_blind, '大盲');
+            if (!name || Array.from(name).length > 50) throw new TexasError(400, '牌局名称不能为空且不能超过 50 个字符');
+            const maxSeats = shortDeck ? 6 : 10;
+            if (!Number.isInteger(seatCount) || seatCount < 2 || seatCount > maxSeats) throw new TexasError(400, `座位数量必须为 2-${maxSeats} 人`);
+            if (shortDeck) {
+                if (!initialStack || !smallBlind || !bigBlind || bigBlind <= smallBlind) throw new TexasError(400, '请填写有效的初始筹码和前注，且按钮盲必须大于前注');
+                if (initialStack < bigBlind + smallBlind) throw new TexasError(400, '初始筹码不能少于前注加按钮盲');
+            } else {
+                if (!initialStack || !smallBlind || !bigBlind || bigBlind <= smallBlind) throw new TexasError(400, '请填写有效的初始筹码和盲注，且大盲必须大于小盲');
+                if (initialStack < bigBlind) throw new TexasError(400, '初始筹码不能少于大盲');
+            }
             const actionTimeout = Number(req.body.actionTimeoutSeconds ?? req.body.action_timeout_seconds ?? 30);
             if (!online.TIMEOUT_OPTIONS.includes(actionTimeout)) throw new TexasError(400, '行动时限只能是 15、30 或 60 秒');
             const guestCanSitInput = req.body.guestCanSit ?? req.body.guest_can_sit;
@@ -1009,9 +1026,9 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
             const token = randomToken();
             const result = db.transaction(() => {
                 const game = db.prepare(`
-                    INSERT INTO texas_holdem_games (owner_id, name, seat_count, initial_stack, small_blind, big_blind, play_mode, action_timeout_seconds, guest_can_sit)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                `).run(req.userId, name, seatCount, initialStack, smallBlind, bigBlind, playMode, actionTimeout, guestCanSit);
+                    INSERT INTO texas_holdem_games (owner_id, name, seat_count, initial_stack, small_blind, big_blind, play_mode, action_timeout_seconds, guest_can_sit, game_variant)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                `).run(req.userId, name, seatCount, initialStack, smallBlind, bigBlind, playMode, actionTimeout, guestCanSit, gameVariant);
                 const gameId = Number(game.lastInsertRowid);
                 const hostName = req.currentUser.nickname || req.currentUser.username;
                 const insertSeat = db.prepare(`INSERT INTO texas_holdem_seats (game_id, seat_index, user_id, name, status, current_stack, total_buy_in, joined_at) VALUES (?, ?, ?, ?, 'seated', ?, ?, CURRENT_TIMESTAMP)`);

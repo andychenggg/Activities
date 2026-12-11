@@ -324,6 +324,6 @@ test('direct evaluator agrees with exhaustive 7-choose-5 evaluation', () => {
     }
     ['Ah 2h 3h 4h 5h 9c Js', 'Ah Kh Qh Jh Th 9c 2s', '2c 2d 2h 9s 9d 9c 7s', 'Ac 2d 3h 4s 5d 9c Js', '2c 2d 9h 9s Kd Kc 7s'].forEach(text => {
         const hand = text.split(' ');
-        assert.deepEqual(evaluateStrength(hand), (({ category, values }) => ({ category, values }))(evaluateHand(hand)), text);
+        assert.deepEqual(evaluateStrength(hand), (({ category, values, power }) => ({ category, values, power }))(evaluateHand(hand)), text);
     });
 });

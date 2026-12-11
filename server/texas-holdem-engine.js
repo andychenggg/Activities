@@ -6,16 +6,35 @@ const { buildPots } = require('./texas-holdem');
 
 const RANKS = '23456789TJQKA';
 const SUITS = 'shdc';
+// 玩法：holdem 标准 52 张；short_deck 短牌 36 张（6-A），Triton 规则
+const VARIANTS = ['holdem', 'short_deck'];
+// 牌型排序（power）：下标为 category，值为比较时的大小。短牌：同花 > 葫芦，三条 > 顺子
+const CATEGORY_POWER = {
+    holdem: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+    short_deck: [0, 1, 2, 4, 3, 6, 5, 7, 8],
+};
+// 最小顺子的最大点数：标准 A-2-3-4-5（5），短牌 A-6-7-8-9（9）
+const LOW_STRAIGHT_HIGH = { holdem: 5, short_deck: 9 };
+
+function normalizeVariant(variant) {
+    return variant === 'short_deck' ? 'short_deck' : 'holdem';
+}
+
+// 牌型 category 在该玩法下的比较大小（电脑按此排序估算牌力）
+function categoryPower(category, variant = 'holdem') {
+    return CATEGORY_POWER[normalizeVariant(variant)][category];
+}
 const BETTING_STREETS = ['preflop', 'flop', 'turn', 'river'];
 const CATEGORY_NAMES = ['高牌', '一对', '两对', '三条', '顺子', '同花', '葫芦', '四条', '同花顺'];
 const ACTION_TYPES = ['fold', 'check', 'call', 'bet', 'raise', 'all_in'];
 
 class EngineError extends Error {}
 
-function createDeck() {
+function createDeck(variant = 'holdem') {
+    const ranks = normalizeVariant(variant) === 'short_deck' ? RANKS.slice(4) : RANKS;
     const deck = [];
     for (const suit of SUITS) {
-        for (const rank of RANKS) deck.push(`${rank}${suit}`);
+        for (const rank of ranks) deck.push(`${rank}${suit}`);
     }
     return deck;
 }
@@ -36,16 +55,27 @@ function cardRank(card) {
     return rank + 2;
 }
 
-// 5 张牌评估为 { category, values }，values 按比较优先级排列
-function evaluateFive(cards) {
+// 5 张牌评估为 { category, values, power }，values 按比较优先级排列，power 为按玩法排序后的牌型大小
+function evaluateFive(cards, variant = 'holdem') {
+    const rules = normalizeVariant(variant);
     const ranks = cards.map(cardRank).sort((a, b) => b - a);
     const flush = cards.every(card => card[1] === cards[0][1]);
     const unique = [...new Set(ranks)];
+    const lowHigh = LOW_STRAIGHT_HIGH[rules];
     let straightHigh = 0;
     if (unique.length === 5) {
         if (ranks[0] - ranks[4] === 4) straightHigh = ranks[0];
-        else if (ranks.join(',') === '14,5,4,3,2') straightHigh = 5; // A-5 顺子
+        // 最小顺子：A 当最小点（标准 A-2-3-4-5，短牌 A-6-7-8-9）
+        else if (ranks[0] === 14 && ranks[1] === lowHigh && ranks[1] - ranks[4] === 3) straightHigh = lowHigh;
     }
+    return withPower(classifyFive(ranks, flush, straightHigh), rules);
+}
+
+function withPower(evaluation, variant) {
+    return { ...evaluation, power: CATEGORY_POWER[normalizeVariant(variant)][evaluation.category] };
+}
+
+function classifyFive(ranks, flush, straightHigh) {
     const counts = new Map();
     ranks.forEach(rank => counts.set(rank, (counts.get(rank) || 0) + 1));
     // 按 张数 desc、点数 desc 排列
@@ -63,8 +93,12 @@ function evaluateFive(cards) {
     return { category: 0, values: ranks };
 }
 
+function powerOf(evaluation) {
+    return evaluation.power ?? evaluation.category;
+}
+
 function compareEvaluations(a, b) {
-    if (a.category !== b.category) return a.category - b.category;
+    if (powerOf(a) !== powerOf(b)) return powerOf(a) - powerOf(b);
     for (let i = 0; i < Math.max(a.values.length, b.values.length); i += 1) {
         const diff = (a.values[i] || 0) - (b.values[i] || 0);
         if (diff !== 0) return diff;
@@ -87,14 +121,14 @@ const FIVE_OF_SEVEN = [];
 })();
 
 // 5-7 张牌中取最佳 5 张
-function evaluateHand(cards) {
+function evaluateHand(cards, variant = 'holdem') {
     if (!Array.isArray(cards) || cards.length < 5 || cards.length > 7) throw new EngineError('评估需要 5-7 张牌');
     let best = null;
     let bestCards = null;
     const combos = cards.length === 7 ? FIVE_OF_SEVEN : combinations(cards.length, 5);
     for (const combo of combos) {
         const hand = combo.map(index => cards[index]);
-        const evaluation = evaluateFive(hand);
+        const evaluation = evaluateFive(hand, variant);
         if (!best || compareEvaluations(evaluation, best) > 0) {
             best = evaluation;
             bestCards = hand;
@@ -103,19 +137,28 @@ function evaluateHand(cards) {
     return { ...best, name: handName(best), cards: bestCards };
 }
 
-// 直接评估 5-7 张牌的牌力（不枚举组合），结果与 evaluateHand 的 category/values 一致；供电脑蒙特卡洛高频调用
-function straightHighFrom(present) {
-    for (let high = 14; high >= 5; high -= 1) {
+// 直接评估 5-7 张牌的牌力（不枚举组合），结果与 evaluateHand 的 category/values/power 一致；供电脑蒙特卡洛高频调用
+function straightHighFrom(present, lowHigh = 5) {
+    // 最小顺子里比最小点还小的那一位由 A 充当（标准 1 → A，短牌 5 → A）
+    const aceSlot = lowHigh - 4;
+    for (let high = 14; high >= lowHigh; high -= 1) {
         let ok = true;
         for (let rank = high; rank > high - 5; rank -= 1) {
-            if (!present[rank === 1 ? 14 : rank]) { ok = false; break; }
+            if (!present[rank === aceSlot ? 14 : rank]) { ok = false; break; }
         }
         if (ok) return high;
     }
     return 0;
 }
 
-function evaluateStrength(cards) {
+function evaluateStrength(cards, variant = 'holdem') {
+    const rules = normalizeVariant(variant);
+    return withPower(strengthCategory(cards, rules), rules);
+}
+
+function strengthCategory(cards, rules) {
+    const lowHigh = LOW_STRAIGHT_HIGH[rules];
+    const shortDeck = rules === 'short_deck';
     const counts = new Array(15).fill(0);
     const suitRanks = { s: [], h: [], d: [], c: [] };
     for (const card of cards) {
@@ -127,7 +170,7 @@ function evaluateStrength(cards) {
     if (flushSuit) {
         const present = new Array(15).fill(false);
         suitRanks[flushSuit].forEach(rank => { present[rank] = true; });
-        const high = straightHighFrom(present);
+        const high = straightHighFrom(present, lowHigh);
         if (high) return { category: 8, values: [high] };
     }
     const quads = [];
@@ -148,15 +191,21 @@ function evaluateStrength(cards) {
         return result;
     };
     if (quads.length) return { category: 7, values: [quads[0], ...kickers([quads[0]], 1)] };
+    const flush = flushSuit ? { category: 5, values: [...suitRanks[flushSuit]].sort((a, b) => b - a).slice(0, 5) } : null;
+    // 短牌同花大于葫芦
+    if (shortDeck && flush) return flush;
     if (trips.length && (trips.length > 1 || pairs.length)) {
         const pair = Math.max(trips[1] || 0, pairs[0] || 0);
         return { category: 6, values: [trips[0], pair] };
     }
-    if (flushSuit) return { category: 5, values: [...suitRanks[flushSuit]].sort((a, b) => b - a).slice(0, 5) };
+    if (flush) return flush;
+    const tripsHand = trips.length ? { category: 3, values: [trips[0], ...kickers([trips[0]], 2)] } : null;
+    // 短牌三条大于顺子
+    if (shortDeck && tripsHand) return tripsHand;
     const present = counts.map(count => count > 0);
-    const straight = straightHighFrom(present);
+    const straight = straightHighFrom(present, lowHigh);
     if (straight) return { category: 4, values: [straight] };
-    if (trips.length) return { category: 3, values: [trips[0], ...kickers([trips[0]], 2)] };
+    if (tripsHand) return tripsHand;
     if (pairs.length >= 2) return { category: 2, values: [pairs[0], pairs[1], ...kickers([pairs[0], pairs[1]], 1)] };
     if (pairs.length) return { category: 1, values: [pairs[0], ...kickers([pairs[0]], 3)] };
     return { category: 0, values: singles.slice(0, 5) };
@@ -218,7 +267,20 @@ function commit(state, player, amount) {
  * 开始一手牌。players: [{ seat_id, seat_index, stack }]（筹码 > 0，至少 2 人），deck 为已洗好的牌堆。
  * 发牌从按钮左手第一位开始逐张发两轮；公共牌每街先烧一张。
  */
-function startHand({ players, buttonSeatIndex, smallBlind, bigBlind, deck }) {
+// 短牌前注：只进总投入（死钱），不算本街下注，不影响跟注额
+function commitAnte(state, player, amount) {
+    const chips = Math.min(amount, player.stack);
+    player.stack -= chips;
+    player.total += chips;
+    player.contrib[state.street] = (player.contrib[state.street] || 0) + chips;
+    if (player.stack === 0) player.all_in = true;
+    return chips;
+}
+
+/**
+ * variant = 'short_deck' 时：smallBlind 为每人前注、bigBlind 为庄位按钮盲；翻牌前从庄位左边开始、庄位最后行动。
+ */
+function startHand({ players, buttonSeatIndex, smallBlind, bigBlind, deck, variant = 'holdem' }) {
     const seated = [...players]
         .map(player => ({ ...player, seat_id: Number(player.seat_id), seat_index: Number(player.seat_index), stack: Number(player.stack) }))
         .sort((a, b) => a.seat_index - b.seat_index);
@@ -232,6 +294,7 @@ function startHand({ players, buttonSeatIndex, smallBlind, bigBlind, deck }) {
     if (buttonIndex < 0) buttonIndex = 0;
     const state = {
         version: 1,
+        variant: normalizeVariant(variant),
         street: 'preflop',
         small_blind: smallBlind,
         big_blind: bigBlind,
@@ -266,16 +329,13 @@ function startHand({ players, buttonSeatIndex, smallBlind, bigBlind, deck }) {
     };
 
     const count = seated.length;
+    if (state.variant === 'short_deck') return startShortDeckHand(state, buttonIndex, smallBlind, bigBlind);
     const sbIndex = count === 2 ? buttonIndex : (buttonIndex + 1) % count;
     const bbIndex = (sbIndex + 1) % count;
     state.small_blind_seat_id = state.players[sbIndex].seat_id;
     state.big_blind_seat_id = state.players[bbIndex].seat_id;
 
-    for (let round = 0; round < 2; round += 1) {
-        for (let step = 1; step <= count; step += 1) {
-            state.players[(buttonIndex + step) % count].hole.push(state.deck.shift());
-        }
-    }
+    dealHoleCards(state, buttonIndex);
 
     const sb = state.players[sbIndex];
     const bb = state.players[bbIndex];
@@ -287,6 +347,40 @@ function startHand({ players, buttonSeatIndex, smallBlind, bigBlind, deck }) {
     state.min_raise = bigBlind;
 
     const first = nextPlayerIndex(state, bbIndex, canAct);
+    state.current_seat_id = first >= 0 ? state.players[first].seat_id : null;
+    settleIfRoundComplete(state);
+    return state;
+}
+
+function dealHoleCards(state, buttonIndex) {
+    const count = state.players.length;
+    for (let round = 0; round < 2; round += 1) {
+        for (let step = 1; step <= count; step += 1) {
+            state.players[(buttonIndex + step) % count].hole.push(state.deck.shift());
+        }
+    }
+}
+
+function startShortDeckHand(state, buttonIndex, ante, buttonBlind) {
+    state.small_blind_seat_id = null;
+    state.big_blind_seat_id = null;
+    state.button_blind_seat_id = state.players[buttonIndex].seat_id;
+    state.ante = ante;
+    dealHoleCards(state, buttonIndex);
+    // 前注从庄位左边起依次交，最后庄位交前注和按钮盲
+    const count = state.players.length;
+    for (let step = 1; step <= count; step += 1) {
+        const player = state.players[(buttonIndex + step) % count];
+        player.forced = commitAnte(state, player, ante);
+        logAction(state, player, 'ante', player.forced);
+    }
+    const button = state.players[buttonIndex];
+    const blind = commit(state, button, buttonBlind);
+    button.forced += blind;
+    logAction(state, button, 'button_blind', blind);
+    state.current_bet = buttonBlind;
+    state.min_raise = buttonBlind;
+    const first = nextPlayerIndex(state, buttonIndex, canAct);
     state.current_seat_id = first >= 0 ? state.players[first].seat_id : null;
     settleIfRoundComplete(state);
     return state;
@@ -514,7 +608,7 @@ function finishUncontested(state) {
 
 function showdown(state) {
     const live = livePlayers(state);
-    const evaluations = new Map(live.map(player => [player.seat_id, evaluateHand([...player.hole, ...state.board])]));
+    const evaluations = new Map(live.map(player => [player.seat_id, evaluateHand([...player.hole, ...state.board], state.variant)]));
     const pots = buildPots(state.players.map(player => ({ player_id: player.seat_id, total_contribution: player.total, folded: player.folded })));
     const buttonIndex = state.players.findIndex(player => player.seat_index === state.button_seat_index);
     // 零头从按钮左手第一位起依次分配
@@ -591,8 +685,11 @@ function potTotal(state) {
 function buildSeatView(state, viewerSeatId = null) {
     const viewer = viewerSeatId == null ? null : Number(viewerSeatId);
     return {
+        variant: normalizeVariant(state.variant),
         street: state.street,
         board: [...state.board],
+        ante: state.ante ?? null,
+        button_blind_seat_id: state.button_blind_seat_id ?? null,
         small_blind: state.small_blind,
         big_blind: state.big_blind,
         button_seat_index: state.button_seat_index,
@@ -629,16 +726,19 @@ function buildSeatView(state, viewerSeatId = null) {
 module.exports = {
     ACTION_TYPES,
     BETTING_STREETS,
+    VARIANTS,
     EngineError,
     applyAction,
     applyAutoAction,
     buildSeatView,
+    categoryPower,
     compareEvaluations,
     createDeck,
     evaluateFive,
     evaluateHand,
     evaluateStrength,
     getLegalActions,
+    normalizeVariant,
     potTotal,
     shuffleDeck,
     startHand,

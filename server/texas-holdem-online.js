@@ -29,7 +29,7 @@ const BOT_LEVEL_LABELS = { easy: '简单', normal: '普通', hard: '困难' };
 // 时钟、随机源和牌堆可在测试中替换
 let clock = () => Date.now();
 let randomInt = crypto.randomInt;
-let deckFactory = () => engine.shuffleDeck(engine.createDeck());
+let deckFactory = variant => engine.shuffleDeck(engine.createDeck(variant));
 
 function nowMs() {
     return clock();
@@ -38,7 +38,7 @@ function nowMs() {
 function setTestHooks({ now, random, deck } = {}) {
     clock = now || (() => Date.now());
     randomInt = random || crypto.randomInt;
-    deckFactory = deck || (() => engine.shuffleDeck(engine.createDeck()));
+    deckFactory = deck || (variant => engine.shuffleDeck(engine.createDeck(variant)));
 }
 
 function isOnline(game) {
@@ -144,8 +144,12 @@ function persistState(db, game, handId, state) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     state.actions.filter(action => action.seq > lastSeq).forEach(action => {
+        // 短牌：行动表的 action 有 CHECK 约束（不含 ante/button_blind）。前注已作为强制投入记在逐街投入里，这里不落行；
+        // 按钮盲记为 big_blind（同为庄家方向的强制下注）。完整行动日志（含 ante/button_blind）在 state_json 里。
+        if (action.type === 'ante') return;
+        const type = action.type === 'button_blind' ? 'big_blind' : action.type;
         const player = state.players.find(item => item.seat_id === action.seat_id);
-        insertAction.run(game.id, handId, action.seq, action.street, action.seat_id, player?.participant_id || null, action.type, action.amount, action.to, action.auto || null);
+        insertAction.run(game.id, handId, action.seq, action.street, action.seat_id, player?.participant_id || null, type, action.amount, action.to, action.auto || null);
     });
 
     const currentSeat = state.current_seat_id ? getSeat(db, state.current_seat_id) : null;
@@ -182,7 +186,7 @@ function releaseSeat(db, seat) {
     db.prepare(`DELETE FROM texas_holdem_rebuy_approvals WHERE seat_id = ?`).run(seat.id);
 }
 
-const NON_VOLUNTARY = new Set(['small_blind', 'big_blind', 'uncalled_return']);
+const NON_VOLUNTARY = new Set(['small_blind', 'big_blind', 'ante', 'button_blind', 'uncalled_return']);
 
 // 手末：写 Take 结果、超时计数、站起留座、电脑补码/移除、等待者上桌、按钮轮转、排定下一手
 function finishHand(db, game, handId, state) {
@@ -247,7 +251,8 @@ function createOnlineHand(db, game) {
         buttonSeatIndex: buttonSeat,
         smallBlind: Number(game.small_blind),
         bigBlind: Number(game.big_blind),
-        deck: deckFactory(),
+        variant: game.game_variant || 'holdem',
+        deck: deckFactory(game.game_variant || 'holdem'),
     });
     db.prepare(`INSERT INTO texas_holdem_online_hands (hand_id, state_json) VALUES (?, '{}')`).run(handId);
     db.prepare(`UPDATE texas_holdem_games SET button_seat = ?, online_next_hand_at = NULL WHERE id = ?`).run(buttonSeat, game.id);

@@ -4,8 +4,9 @@
 //   简单：只看自身牌力。
 //   普通：自身牌力 + 底池赔率 + 位置。
 //   困难：再加对手公开行动倾向 + 蒙特卡洛胜率（只对“自己看不到的牌”抽样）。
+// 短牌（view.variant = 'short_deck'）：36 张牌抽样、Triton 牌型顺序、A-6-7-8-9 顺子，起手牌评分更看重同花与连张。
 const crypto = require('crypto');
-const { createDeck, evaluateHand, evaluateStrength } = require('./texas-holdem-engine');
+const { categoryPower, compareEvaluations, createDeck, evaluateHand, evaluateStrength } = require('./texas-holdem-engine');
 
 const BOT_LEVELS = ['easy', 'normal', 'hard'];
 const RANKS = '23456789TJQKA';
@@ -16,25 +17,34 @@ const MAX_ITERATIONS = 240;
 
 const rankOf = card => RANKS.indexOf(card[0]) + 2;
 
-// Chen 公式起手牌评分，归一化到 0-1
-function preflopStrength(hole) {
+// Chen 公式起手牌评分，归一化到 0-1。
+// 短牌没有 2-5：牌力差距小、同花更难凑也更值钱（同花大于葫芦）、连张成顺更容易，因此同花/连张加分、整体压缩到 0.2 以上
+function preflopStrength(hole, variant = 'holdem') {
+    const shortDeck = variant === 'short_deck';
     const [a, b] = hole.map(rankOf).sort((x, y) => y - x);
     const suited = hole[0][1] === hole[1][1];
     const points = rank => ({ 14: 10, 13: 8, 12: 7, 11: 6 }[rank] ?? rank / 2);
     let score = points(a);
     if (a === b) {
-        score = Math.max(5, score * 2);
+        score = Math.max(shortDeck ? 6 : 5, score * 2);
     } else {
-        if (suited) score += 2;
-        const gap = a - b - 1;
+        if (suited) score += shortDeck ? 3 : 2;
+        // 短牌 A 与 9 以下的牌可经 A-6-7-8-9 连成顺子，按与 5 的间隔算
+        const gap = shortDeck && a === 14 && b <= 9 ? b - 6 : a - b - 1;
         score -= [0, 1, 2, 4][gap] ?? 5;
-        if (gap <= 1 && a < 12) score += 1;
+        if (gap <= 1 && a < 12) score += shortDeck ? 2 : 1;
     }
-    return Math.max(0, Math.min(1, (score + 1) / 21));
+    const normalized = Math.max(0, Math.min(1, (score + 1) / 21));
+    return shortDeck ? 0.2 + normalized * 0.8 : normalized;
+}
+
+// 公共牌本身的牌型大小（按玩法排序后的 power）
+function boardPower(board, variant = 'holdem') {
+    if (board.length >= 5) return evaluateHand(board, variant).power;
+    return categoryPower(boardCategory(board), variant);
 }
 
 function boardCategory(board) {
-    if (board.length >= 5) return evaluateHand(board).category;
     const counts = {};
     board.forEach(card => { counts[card[0]] = (counts[card[0]] || 0) + 1; });
     const groups = Object.values(counts).sort((x, y) => y - x);
@@ -45,7 +55,7 @@ function boardCategory(board) {
     return 0;
 }
 
-function drawBonus(hole, board) {
+function drawBonus(hole, board, variant = 'holdem') {
     if (board.length >= 5) return 0;
     const cards = [...hole, ...board];
     let bonus = 0;
@@ -54,22 +64,24 @@ function drawBonus(hole, board) {
     const flushSuit = Object.keys(suits).find(suit => suits[suit] === 4);
     if (flushSuit && hole.some(card => card[1] === flushSuit)) bonus += 0.12;
     const ranks = new Set(cards.map(rankOf));
-    if (ranks.has(14)) ranks.add(1);
-    for (let low = 1; low <= 10; low += 1) {
+    // A 当最小点：标准接 2（记为 1），短牌接 6（记为 5）
+    const aceLow = variant === 'short_deck' ? 5 : 1;
+    if (ranks.has(14)) ranks.add(aceLow);
+    for (let low = aceLow; low <= 10; low += 1) {
         const run = [0, 1, 2, 3].every(step => ranks.has(low + step));
-        if (run && !ranks.has(low - 1) && !ranks.has(low + 4) && low + 4 <= 14 && low > 1) { bonus += 0.08; break; }
+        if (run && !ranks.has(low - 1) && !ranks.has(low + 4) && low + 4 <= 14 && low > aceLow) { bonus += 0.08; break; }
     }
     return bonus;
 }
 
-// 只依据自己的底牌与公共牌估算的成牌强度（0-1）
-function madeHandStrength(hole, board) {
-    if (board.length === 0) return preflopStrength(hole);
-    const evaluation = evaluateHand([...hole, ...board]);
-    const base = [0.15, 0.4, 0.62, 0.75, 0.82, 0.86, 0.92, 0.97, 0.99][evaluation.category];
+// 只依据自己的底牌与公共牌估算的成牌强度（0-1）；按玩法的牌型顺序（power）给分
+function madeHandStrength(hole, board, variant = 'holdem') {
+    if (board.length === 0) return preflopStrength(hole, variant);
+    const evaluation = evaluateHand([...hole, ...board], variant);
+    const base = [0.15, 0.4, 0.62, 0.75, 0.82, 0.86, 0.92, 0.97, 0.99][evaluation.power];
     const holeHigh = Math.max(...hole.map(rankOf));
     let strength;
-    if (evaluation.category <= boardCategory(board)) {
+    if (evaluation.power <= boardPower(board, variant)) {
         // 牌力全在公共牌上：按自己的高牌给一点分
         strength = 0.08 + (holeHigh / 14) * 0.14;
     } else if (evaluation.category === 1) {
@@ -81,7 +93,7 @@ function madeHandStrength(hole, board) {
     } else {
         strength = base;
     }
-    return Math.min(1, strength + drawBonus(hole, board));
+    return Math.min(1, strength + drawBonus(hole, board, variant));
 }
 
 function randomUnit(randomInt) {
@@ -92,10 +104,10 @@ function randomUnit(randomInt) {
  * 蒙特卡洛胜率：未知牌 = 整副牌 − 自己底牌 − 公共牌 − 视图中已亮出的牌。
  * 每次抽样只为对手随机发未知牌并补完公共牌，不读取任何真实的他人底牌。
  */
-function estimateEquity({ hole, board, opponents, knownCards = [], randomInt = crypto.randomInt, iterations }) {
+function estimateEquity({ hole, board, opponents, knownCards = [], randomInt = crypto.randomInt, iterations, variant = 'holdem' }) {
     if (opponents <= 0) return 1;
     const known = new Set([...hole, ...board, ...knownCards]);
-    const unknown = createDeck().filter(card => !known.has(card));
+    const unknown = createDeck(variant).filter(card => !known.has(card));
     const need = opponents * 2 + (5 - board.length);
     const rounds = iterations ?? Math.max(MIN_ITERATIONS, Math.min(MAX_ITERATIONS, Math.floor(MAX_EVALUATIONS / (opponents + 1))));
     let score = 0;
@@ -106,26 +118,18 @@ function estimateEquity({ hole, board, opponents, knownCards = [], randomInt = c
             [pool[i], pool[j]] = [pool[j], pool[i]];
         }
         const fullBoard = [...board, ...pool.slice(opponents * 2, need)];
-        const mine = evaluateStrength([...hole, ...fullBoard]);
+        const mine = evaluateStrength([...hole, ...fullBoard], variant);
         let beaten = false;
         let ties = 0;
         for (let k = 0; k < opponents && !beaten; k += 1) {
-            const theirs = evaluateStrength([pool[k * 2], pool[k * 2 + 1], ...fullBoard]);
-            const diff = mine.category - theirs.category || compareValues(mine.values, theirs.values);
+            const theirs = evaluateStrength([pool[k * 2], pool[k * 2 + 1], ...fullBoard], variant);
+            const diff = compareEvaluations(mine, theirs);
             if (diff < 0) beaten = true;
             else if (diff === 0) ties += 1;
         }
         if (!beaten) score += 1 / (ties + 1);
     }
     return score / rounds;
-}
-
-function compareValues(a, b) {
-    for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
-        const diff = (a[i] || 0) - (b[i] || 0);
-        if (diff) return diff;
-    }
-    return 0;
 }
 
 // 位置：0 = 最先行动，1 = 按钮（最后行动）
@@ -189,6 +193,7 @@ function decideBotAction({ view, level = 'normal', history = {}, randomInt = cry
     const me = view.players.find(player => player.seat_id === view.viewer_seat_id);
     if (!me || !Array.isArray(me.hole) || me.hole.length !== 2) return legal.can_check ? { type: 'check' } : { type: 'fold' };
     const style = STYLES[level] || STYLES.normal;
+    const variant = view.variant || 'holdem';
     const r = () => randomUnit(randomInt);
     const preflop = view.board.length === 0;
     const bigBlind = Number(view.big_blind) || 1;
@@ -202,7 +207,7 @@ function decideBotAction({ view, level = 'normal', history = {}, randomInt = cry
     const streetActions = view.actions.filter(action => action.street === (preflop ? 'preflop' : view.street));
     const raisesThisStreet = streetActions.filter(action => AGGRESSIVE.has(action.type)).length;
     const preflopAggressor = [...view.actions].reverse().find(action => action.street === 'preflop' && AGGRESSIVE.has(action.type))?.seat_id;
-    const draw = preflop ? 0 : drawBonus(me.hole, view.board);
+    const draw = preflop ? 0 : drawBonus(me.hole, view.board, variant);
 
     // strength：0-1 的出牌强度；callOk：跟注是否划算
     let strength;
@@ -212,7 +217,7 @@ function decideBotAction({ view, level = 'normal', history = {}, randomInt = cry
         const knownCards = view.players.filter(player => player.seat_id !== me.seat_id && Array.isArray(player.hole)).flatMap(player => player.hole);
         // 翻牌前多数人会弃牌，按最多两名实际对手估胜率
         const effective = preflop ? Math.min(opponents, 2) : opponents;
-        const equity = estimateEquity({ hole: me.hole, board: view.board, opponents: effective, knownCards, randomInt });
+        const equity = estimateEquity({ hole: me.hole, board: view.board, opponents: effective, knownCards, randomInt, variant });
         const fair = 1 / (effective + 1);
         // 胜率相对“平均份额”的优势折算成强度：平均水平约 0.35，AA 约 0.95。
         // 翻牌后还留在牌局里的对手牌通常比随机牌好，按随机牌算的胜率偏高，打七五折
@@ -223,7 +228,7 @@ function decideBotAction({ view, level = 'normal', history = {}, randomInt = cry
         bluffScale = 1 + (profile.sample >= 3 ? Math.max(-0.5, (profile.foldRate - 0.4) * 1.5) : 0);
         callBar = equity >= potOdds * (preflop ? 0.6 : 0.85) + risk * 0.3 + (preflop ? 0.12 : 0.02) - looseness ? -1 : 2;
     } else {
-        const raw = madeHandStrength(me.hole, view.board);
+        const raw = madeHandStrength(me.hole, view.board, variant);
         strength = raw + position * 0.06 - Math.max(0, opponents - 2) * 0.015 + (r() - 0.5) * style.noise;
         callBar = level === 'easy'
             ? (preflop ? 0.23 : 0.25) + risk * 0.45

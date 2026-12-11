@@ -7,10 +7,10 @@ const Database = require('better-sqlite3');
 const { initializeFreshDatabase } = require('../../migrations');
 const { createDeck } = require('../../texas-holdem-engine');
 
-// 按引擎发牌顺序构造牌堆：holes 按“按钮左手第一位起”的顺序给出
-function stackDeck(holes, board = []) {
+// 按引擎发牌顺序构造牌堆：holes 按“按钮左手第一位起”的顺序给出；variant 为 short_deck 时用 36 张短牌补位
+function stackDeck(holes, board = [], variant = 'holdem') {
     const used = new Set([...holes.flat(), ...board]);
-    const filler = createDeck().filter(card => !used.has(card));
+    const filler = createDeck(variant).filter(card => !used.has(card));
     const deck = [];
     holes.forEach(hole => deck.push(hole[0]));
     holes.forEach(hole => deck.push(hole[1]));
@@ -44,7 +44,7 @@ async function startHarness(users = [['alice', 'Alice'], ['bob', 'Bob']]) {
     online.setTestHooks({
         now: () => { const value = clock.now; clock.now += clock.step; return value; },
         random: (a, b) => (b === undefined ? 0 : a),
-        deck: () => (deck ? [...deck] : undefined) || require('../../texas-holdem-engine').createDeck(),
+        deck: variant => (deck ? [...deck] : undefined) || require('../../texas-holdem-engine').createDeck(variant),
     });
     const server = app.listen(0);
     await new Promise(resolve => server.once('listening', resolve));
