@@ -40,7 +40,7 @@
 - 路由：使用 `react-router-dom` 的 BrowserRouter；Nginx 通过 `try_files $uri $uri/ /index.html` 支持直接访问模块 URL。
 
 ### 前端路由
-- `/login`：登录页。
+- `/login`、`/register`：账号登录与邀请码注册页（支持 `?invite=<code>` 自动切至注册并预填邀请码；已登录状态访问时显示当前账号提示与“退出当前账号并去注册”按钮）。
 - `/`：普通用户功能中心。入口数据在 `Dashboard.jsx` 的 `SECTIONS` 中按“牌桌游戏 / 球类运动 / 账本工具”分组；新增功能挂到对应分组，并用 `modes` 标出支持的模式（`线下记分`、`线上对战` 等），开发中的功能设 `status: "development"`。顶部“进行中”栏调用 `GET /dashboard/in-progress`（`server/dashboard-routes.js`，需要登录），只读汇总当前用户拥有的未结束牌局，按 `updated_at` 倒序，最多 12 条；新增有状态的游戏模块时，需要在该 SQL 和 `Dashboard.jsx` 的 `IN_PROGRESS_MODULES` 中各加一项。
 - `/accounting`：活动算账工作区。
 - `/accounting/activities/:activityId`：活动详情，支持刷新和直接访问。
@@ -59,7 +59,7 @@
 - `/games/billiards/chase-score`：追分球局列表、搜索与创建页。
 - `/games/billiards/chase-score/:gameId`：追分球局详情、设置和全屏记分板。
 - `/admin`：管理员控制台。
-- `/settings/profile`、`/settings/friends`、`/settings/security`：用户设置。
+- `/settings/profile`、`/settings/friends`、`/settings/invites`、`/settings/security`：用户设置。
 - `/notifications`：站内通知中心。
 - `/?share=<token>`：公共只读分享，优先于登录路由处理。
 
@@ -169,11 +169,14 @@
 - `POST /admin/users/reset-password` — 重置用户密码
 - `GET /admin/stats`、`GET /admin/users`、`GET /admin/users/:id` — 元数据与聚合统计
 - `PATCH /admin/users/:id/membership` — 限时续期、指定到期、永久会员和取消会员；仅允许目标角色为 user
+- `GET/POST /admin/invites`、`POST /admin/invites/:id/revoke` — 全站邀请码查询、创建（支持单次/多次/不限次数、有效期与备注）与撤销
+- `PATCH /admin/users/:id/invite-quota` — 调整单个普通用户的自定义邀请总额度（`0-1000`）或设为 `null` 恢复默认规则
 - `GET /admin/audit-logs` — 最近安全操作
 - 管理员登录后只显示管理界面，不能使用普通记账功能
 
 ### 用户与好友
 - 资料：`GET /me`、`PATCH /me/profile`、`PATCH /me/privacy`。
+- 邀请码注册与个人发码（`server/invite-codes.js`）：公开 `POST /register`（凭有效邀请码自助注册 `role = 'user'` 并自动建 session，若携带旧会话 cookie 则一并注销；事务内原子递增 `used_count`，使用普通用户邀请码注册时自动写入 `friendships` 成为双向好友并通知双方）；登录态 `GET/POST /me/invites`、`POST /me/invites/:id/revoke`（按累计可邀请人数限额：普通默认 3、有效会员默认 10、管理员覆盖优先；不可设不限次数，撤销或过期自动释放未用名额）。
 - 安全：`POST /me/password`、`GET /me/sessions`、会话注销接口。
 - 好友：精确用户名查找、好友列表、申请接受/拒绝/撤回、删除好友。
 - 拉黑：`GET/POST /blocks`、`DELETE /blocks/:userId`。
@@ -201,6 +204,7 @@
 - `chase_score_games / chase_score_players / chase_score_events / chase_score_event_results` 保存 2/3 人追分配置、生命周期、持久计时、逐人初始分、事件快照和实际增减分；`is_manual` 标记直接改分账本项，汇总时不增加五类类型次数，schema v9、v11、v12 通过显式 migration 升级。
 - `texas_holdem_games / texas_holdem_participants / texas_holdem_seats / texas_holdem_invites / texas_holdem_hands / texas_holdem_hand_players / texas_holdem_street_entries / texas_holdem_take_results / texas_holdem_stack_adjustments / texas_holdem_loans / texas_holdem_loan_confirmations / texas_holdem_bankroll_votes / texas_holdem_events` 保存现金桌配置、参与者观战身份、座位、四街投入、Take、手末筹码复核、借贷确认和协作事件；schema v6 通过显式 migration 升级。
 - schema v16 为德扑增加线上对局：`texas_holdem_games.play_mode / action_timeout_seconds / guest_can_sit / online_next_hand_at`、`texas_holdem_participants.is_bot / bot_level`、`texas_holdem_games.online_paused_at`、`texas_holdem_seats.timeout_streak / rebuy_requested_at`，新表 `texas_holdem_rebuy_approvals`（补码同意记录，`UNIQUE(seat_id, voter_participant_id)`）、`texas_holdem_online_hands`（每手完整引擎状态，仅服务端读取）与 `texas_holdem_actions`（行动日志，`UNIQUE(hand_id, seq)`，超时/暂离自动行动记 `auto_reason`）。旧牌局默认 `offline`，行为不变。
+- schema v17（本分支）为邀请码注册新增 `users.invite_quota_override` 列及 `invite_codes`、`invite_code_uses` 表（`used_by_user_id UNIQUE`），记录邀请码次数上限、已用次数、有效期、撤销状态与核销归属。
 
 ## 前端要点
 - 普通用户登录后进入 Dashboard，再进入具体子功能；受保护路由会在登录后恢复原目标 URL。
@@ -216,7 +220,7 @@
 - 来源白名单（`server/security.js`）：CORS 只对白名单来源返回跨域头；非 GET/HEAD/OPTIONS 请求若带 `Origin` 且既不在白名单也不同源（与 `Host` 一致；`Host` 不带端口时只比主机名），直接 403 `请求来源不受信任`。无 `Origin` 的请求放行。
 - 白名单默认值：生产 `https://www.flowbyte.page`；其他环境为 `http://127.0.0.1` 与 `http://localhost` 的 5173-5179。可用环境变量 `SCOREHUB_ALLOWED_ORIGINS`（逗号分隔）覆盖。新增前端端口或域名时同步修改。
 - 登录对不存在的用户名也做一次 bcrypt 比较，响应耗时与密码错误一致。
-- 生产 Nginx（`release-sh/nginx/flowbyte.page.conf`）：`/api/login` 与 `/api/me/password` 按 IP 每分钟 10 次、突发 10 次限流，超限返回 JSON 429，登录页显示“尝试过于频繁，请稍后再试”；主站统一加 HSTS、`X-Content-Type-Options`、`X-Frame-Options: DENY`、`Referrer-Policy` 和最小 CSP（`frame-ancestors`/`object-src`/`base-uri`）。带 `add_header` 的 location 不继承 server 级头，新增此类 location 时要重复这些安全头。
+- 生产 Nginx（`release-sh/nginx/flowbyte.page.conf`）：`/api/login`、`/api/register` 与 `/api/me/password` 按 IP 每分钟 10 次、突发 10 次限流，超限返回 JSON 429，登录/注册页显示“尝试过于频繁，请稍后再试”；主站统一加 HSTS、`X-Content-Type-Options`、`X-Frame-Options: DENY`、`Referrer-Policy` 和最小 CSP（`frame-ancestors`/`object-src`/`base-uri`）。带 `add_header` 的 location 不继承 server 级头，新增此类 location 时要重复这些安全头。
 - 尚未启用完整 `script-src`/`style-src` CSP（MUI 内联样式需逐项验证）。
 
 ## 开发提示
