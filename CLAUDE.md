@@ -20,7 +20,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 当前状态（2026-12-11 核对）：
 
 - 开发代码数据库最新 schema 为 v17（`dou_dizhu_online_play`，线上斗地主；v16 为 `texas_holdem_online_play`，线上德扑），以 `server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
-- 生产已完成 release `20261211013853-67ddae073eb3`（commit `67ddae0`），生产数据库为 v16；之后合入的线上斗地主（v17 migration）尚未发布。禁止用开发数据库覆盖生产。
+- 生产已完成 release `20261211023158-bf75fac5aa48`（commit `bf75fac`），生产数据库为 v17；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
 - 生产状态以 `bash release-sh/deploy-prod.sh status` 的实时输出为准，不要凭本文件或记忆假设。
 
 ## 技术栈
@@ -195,7 +195,7 @@ bash release-sh/deploy-prod.sh rollback
 - 生产备份：`/var/backups/scorehub/`
 - 生产数据库：`server/db-data/accounting.db`
 
-已完成的最近生产发布：release `20261211013853-67ddae073eb3`，commit `67ddae073eb3`，生产 schema v15 → v16（migration `texas_holdem_online_play`，用户在交互终端输入 `MIGRATE PROD 16` 确认）。上线德扑线上对局（服务端发牌、限时行动、三档电脑补位、暂停与补码审批）、线上/线下模式标识与筛选、线上图文指南和规则简介，以及线上/线下按钮位顺时针轮转修复。备份位于 `/var/backups/scorehub/20261211013853-67ddae073eb3/`；维护已解除，完整性 ok、外键问题 0，首页与 `/api/auth/status` 为 HTTP 200，匿名访问德扑列表、`/api/dashboard/in-progress` 与斗地主列表为 HTTP 401。
+已完成的最近生产发布：release `20261211023158-bf75fac5aa48`，commit `bf75fac5aa48`，生产 schema v16 → v17（migration `dou_dizhu_online_play`，用户在交互终端输入 `MIGRATE PROD 17` 确认）。上线斗地主线上对局（真实发牌、叫分出牌、经典/癞子/不洗牌三种玩法、三档电脑补位、超时托管、暂停、记牌器、滑动选牌、游客邀请链接，结果自动写入逐把记录）。备份位于 `/var/backups/scorehub/20261211023158-bf75fac5aa48/`；维护已解除，完整性 ok、外键问题 0，首页、`/api/auth/status` 与邀请页为 HTTP 200，匿名访问斗地主列表、线上牌桌读写接口与 `/api/dashboard/in-progress` 为 HTTP 401，无效邀请令牌为 404。
 
 ## 单人本地开发到生产工作流
 

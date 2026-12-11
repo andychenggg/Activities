@@ -1,6 +1,6 @@
 # 线上斗地主执行记录
 
-状态：用户验收通过，2026-12-11 已合并到本地 master（合并提交 `f0a57cc`，合并前已并入含德扑发布记录的最新 master，后端 112/112、lint/build 通过）；未 push、未发布生产。发布时生产库需执行 v17 migration（`MIGRATE PROD 17`）
+状态：已上线。2026-12-11 合并到 master（`f0a57cc`）并 push；生产 release `20261211023158-bf75fac5aa48`（commit `bf75fac`），生产库 v16 → v17（用户输入 `MIGRATE PROD 17`），发布前隔离测试 10/10、check 通过，发布后 status 完整性 ok、外键 0，首页/auth 200，匿名访问线上接口 401，无效邀请 404
 负责：Claude，worktree `/root/code/Activities/.claude/worktrees/online-dou-dizhu-51af96`（分支 `claude/online-dou-dizhu-51af96`）
 计划：`future/online-dou-dizhu/plan/PLAN.md`（7 项规则 2026-12-10 已确认）
 schema：占用 v17；线上德扑 v16 已进入 master（67ddae0），并已合并到本分支，顺序为 v16 → v17
