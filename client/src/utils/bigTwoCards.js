@@ -18,6 +18,7 @@ export const BOT_EXPLANATION = [
     { title: "简单", text: "能压就用最小的牌压；自己首出时出最小的单张或对子。" },
     { title: "普通", text: "先把手牌拆成五张牌型、三条、对子和单张，小牌先走、尽量不拆好牌，留 2 和大牌收尾；有人快出完时顶大牌。" },
     { title: "困难", text: "在普通的基础上记牌：只用已经出过的牌推算外面还剩什么，优先打外面没人要得起的牌收回出牌权，并尽早把手里的 2 打出去，减少被抓 2。" },
+    { title: "残局会算账", text: "普通和困难都会算账：有人快出完、自己跑不了时，先估一下“这把现在结束”谁罚得多。自己剩 7 张以内、罚得比另外两家少，就放小单让报单的人走，让另外两家被抓；自己罚得多，就不再留大牌，能压就压、出快走完那家接不住的牌型，拖住他、自己多出牌。" },
     { title: "托管", text: "超时或手动托管时由普通电脑代打。每一步的理由都写在出牌记录里，每把结束后会亮出四家剩下的牌，方便核对。" },
 ];
 
@@ -53,4 +54,18 @@ export function describeAction(entry) {
     if (entry.action === "timeout") return "超时，进入托管";
     if (entry.action === "play") return entry.combo?.label || "出牌";
     return entry.action;
+}
+
+// 记牌器：3 到 2 的点数顺序
+export const COUNTER_RANKS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+
+// 外面还没出现的牌 = 一副牌 − 自己的手牌 − 已经出过的牌，按点数分组（每组从 ♠ 到 ♦）。
+// 只用到自己能看到的信息，观战时手牌为空，算的是还没出过的牌。
+export function unseenByRank(myCards = [], history = []) {
+    const seen = new Set(myCards);
+    history.forEach(entry => { if (entry.action === "play") (entry.cards || []).forEach(card => seen.add(card)); });
+    return Object.fromEntries(COUNTER_RANKS.map(rank => [
+        rank,
+        [3, 2, 1, 0].map(suit => (rank - 3) * 4 + suit).filter(card => !seen.has(card)),
+    ]));
 }

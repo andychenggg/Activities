@@ -12,14 +12,19 @@ import StopCircleOutlinedIcon from "@mui/icons-material/StopCircleOutlined";
 import BarChartIcon from "@mui/icons-material/BarChart";
 import MenuBookOutlinedIcon from "@mui/icons-material/MenuBookOutlined";
 import EmojiEventsIcon from "@mui/icons-material/EmojiEvents";
+import PauseIcon from "@mui/icons-material/Pause";
+import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import GridViewIcon from "@mui/icons-material/GridView";
 import { fullViewportHeight } from "../../../utils/viewport";
 import { describeBigTwoRules } from "../../../utils/bigTwoScoring";
 import { BOT_LEVEL_LABELS, CARD_WIDTH, cardLabel, seatRelation, sortCards } from "../../../utils/bigTwoCards";
 import PlayingCard, { CardRow } from "./PlayingCard";
 import OnlineLobby from "./OnlineLobby";
 import { BotExplainDialog, HistoryDrawer, RulesDialog } from "./OnlineDialogs";
+import CardCounter from "./CardCounter";
 
 const SEATS = [0, 1, 2, 3];
+const COUNTER_STORAGE_KEY = "scorehub:big-two-counter";
 
 // 当前这一轮（从上次有人重新首出开始）每个座位最近的动作
 function currentTrick(history) {
@@ -87,22 +92,25 @@ function SeatAction({ entry, leadSeat }) {
     return null;
 }
 
-function OpponentPanel({ player, seat, relation, score, active, deadline, now, turnSeconds, compact }) {
+function OpponentPanel({ player, seat, relation, score, active, deadline, now, turnSeconds, compact, wide = false }) {
     const count = seat?.card_count ?? 0;
     const last = count === 1;
-    return <Stack alignItems="center" spacing={0.3} sx={{ minWidth: 0, width: compact ? 92 : 98 }}>
+    const chips = <>
+        {player?.is_bot && <Chip size="small" label={`电脑·${BOT_LEVEL_LABELS[player.bot_level]}`} sx={{ height: 18, fontSize: 10.5, bgcolor: "rgba(255,228,220,.92)", color: "#9a3412", fontWeight: 800 }} />}
+        {player?.auto_play && <Chip size="small" label="托管" sx={{ height: 18, fontSize: 10.5, bgcolor: "#fde68a", color: "#713f12", fontWeight: 800 }} />}
+        {player && !player.is_bot && !player.online && <Chip size="small" label="离线" sx={{ height: 18, fontSize: 10.5, bgcolor: "rgba(0,0,0,.35)", color: "#e2e8f0" }} />}
+        {score !== null && <Chip size="small" label={`罚 ${score}`} sx={{ height: 18, fontSize: 10.5, bgcolor: "rgba(255,255,255,.18)", color: "#fff", fontWeight: 800 }} />}
+    </>;
+    // wide：横屏顶部那家，张数和标签排成一行，省出高度
+    return <Stack alignItems="center" spacing={compact ? 0.2 : 0.3} sx={{ minWidth: 0, width: wide ? 260 : compact ? 92 : 98 }}>
         {active ? <Countdown deadline={deadline} now={now} total={turnSeconds} size={compact ? 40 : 46}><Avatar player={player} size={compact ? 32 : 38} /></Countdown> : <Avatar player={player} size={compact ? 34 : 40} />}
         <Typography noWrap sx={{ maxWidth: "100%", color: "#fff", fontWeight: 900, fontSize: 13 }}>{player?.name || "空位"}</Typography>
         <Stack direction="row" spacing={0.5} alignItems="center">
-            <Box sx={{ px: 0.7, borderRadius: "5px", bgcolor: count <= 3 ? "#f97316" : "rgba(0,0,0,.3)", color: "#fff", fontSize: 12, fontWeight: 900, lineHeight: "20px", animation: last ? "bigTwoPulse 1.2s ease-in-out infinite" : "none", "@keyframes bigTwoPulse": { "0%, 100%": { transform: "scale(1)" }, "50%": { transform: "scale(1.12)" } } }}>{last ? "只剩 1 张" : `${count} 张`}</Box>
+            <Box sx={{ px: 0.7, borderRadius: "5px", bgcolor: count <= 3 ? "#f97316" : "rgba(0,0,0,.3)", color: "#fff", fontSize: 12, fontWeight: 900, lineHeight: "20px", whiteSpace: "nowrap", animation: last ? "bigTwoPulse 1.2s ease-in-out infinite" : "none", "@keyframes bigTwoPulse": { "0%, 100%": { transform: "scale(1)" }, "50%": { transform: "scale(1.12)" } } }}>{last ? "只剩 1 张" : `${count} 张`}</Box>
             {!compact && <Typography sx={{ color: "rgba(255,255,255,.75)", fontSize: 11 }}>{relation}</Typography>}
+            {wide && chips}
         </Stack>
-        <Stack direction="row" spacing={0.4} useFlexGap flexWrap="wrap" justifyContent="center">
-            {player?.is_bot && <Chip size="small" label={`电脑·${BOT_LEVEL_LABELS[player.bot_level]}`} sx={{ height: 18, fontSize: 10.5, bgcolor: "rgba(255,228,220,.92)", color: "#9a3412", fontWeight: 800 }} />}
-            {player?.auto_play && <Chip size="small" label="托管" sx={{ height: 18, fontSize: 10.5, bgcolor: "#fde68a", color: "#713f12", fontWeight: 800 }} />}
-            {player && !player.is_bot && !player.online && <Chip size="small" label="离线" sx={{ height: 18, fontSize: 10.5, bgcolor: "rgba(0,0,0,.35)", color: "#e2e8f0" }} />}
-            {score !== null && <Chip size="small" label={`罚 ${score}`} sx={{ height: 18, fontSize: 10.5, bgcolor: "rgba(255,255,255,.18)", color: "#fff", fontWeight: 800 }} />}
-        </Stack>
+        {!wide && <Stack direction="row" spacing={0.4} useFlexGap flexWrap="wrap" justifyContent="center">{chips}</Stack>}
     </Stack>;
 }
 
@@ -185,8 +193,17 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
     const [menuAnchor, setMenuAnchor] = useState(null);
     const [confirmEnd, setConfirmEnd] = useState(false);
     const [sortMode, setSortMode] = useState("rank");
+    const [showCounter, setShowCounter] = useState(() => {
+        try { return window.localStorage.getItem(COUNTER_STORAGE_KEY) !== "off"; } catch { return true; }
+    });
+    const toggleCounter = () => setShowCounter(current => {
+        try { window.localStorage.setItem(COUNTER_STORAGE_KEY, current ? "off" : "on"); } catch { /* 隐私模式下不保存 */ }
+        return !current;
+    });
 
     const { game, players, viewer, table, hints, summary, hand } = snapshot;
+    // 暂停时倒计时停在暂停那一刻
+    const clockNow = game.paused && game.paused_at_ms ? game.paused_at_ms : now;
     const mySeat = viewer.seat_index;
     const me = players.find(player => player.seat_index === mySeat) || null;
     const myCards = useMemo(() => sortCards(table?.me?.cards || [], sortMode), [table, sortMode]);
@@ -226,11 +243,14 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
         }
     };
 
+    const canPause = game.status === "active" && game.online_status === "playing" && Boolean(me);
+    const pause = canPause && !game.paused ? () => run("pause") : null;
     const menu = <TableMenu
         anchor={menuAnchor} onClose={() => setMenuAnchor(null)} snapshot={snapshot} inviteUrl={inviteUrl}
         onLog={() => setLogOpen(true)} onExplain={() => setExplainOpen(true)} onRules={() => setRulesOpen(true)} onEnd={() => setConfirmEnd(true)}
         summaryPath={summaryPath} onNavigate={onNavigate}
-        onAuto={me && game.status === "active" && game.online_status === "playing" ? () => run("set_auto", { on: !me.auto_play }) : null} autoOn={me?.auto_play}
+        onAuto={me && game.status === "active" && game.online_status === "playing" && !game.paused ? () => run("set_auto", { on: !me.auto_play }) : null} autoOn={me?.auto_play}
+        counterOn={showCounter} onToggleCounter={table ? toggleCounter : null} onPause={pause}
     />;
     const dialogs = <>
         <BotExplainDialog open={explainOpen} onClose={() => setExplainOpen(false)} />
@@ -283,17 +303,18 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
         return `等 ${nameOf(table.hand.current_seat)} 出牌`;
     })();
 
-    const opponent = (seat) => <OpponentPanel
+    const opponent = (seat, wide = false) => <OpponentPanel wide={wide}
         player={playerAt(seat)} seat={table?.seats[seat]} relation={seatRelation(mySeat, seat) || `${seat + 1} 号`} score={scoreOf(seat)}
-        active={activeSeat === seat} deadline={deadline} now={now} turnSeconds={game.turn_seconds} compact={compact}
+        active={activeSeat === seat} deadline={deadline} now={clockNow} turnSeconds={game.turn_seconds} compact={compact}
     />;
     const leadSeat = table?.hand.lead?.seat_index ?? null;
-    const actionSlot = (seat) => <Box sx={{ minHeight: compact ? 26 : 36, display: "grid", placeItems: "center" }}><SeatAction entry={trick.get(seat)} leadSeat={leadSeat} /></Box>;
+    const actionSlot = (seat) => <Box sx={{ minHeight: compact ? 20 : 36, display: "grid", placeItems: "center" }}><SeatAction entry={trick.get(seat)} leadSeat={leadSeat} /></Box>;
 
-    return <TableShell snapshot={snapshot} onBack={onBack} compact={compact} onMenu={event => setMenuAnchor(event.currentTarget)}>
+    return <TableShell snapshot={snapshot} onBack={onBack} compact={compact} onMenu={event => setMenuAnchor(event.currentTarget)} onPause={pause}>
+        {showCounter && table && ["playing", "finished"].includes(status) && <CardCounter myCards={table.me?.cards || []} history={table.hand.history} compact={compact} />}
         {message && <Alert severity="warning" onClose={() => setMessage("")} sx={{ position: "absolute", top: compact ? 44 : 56, left: 8, right: 8, zIndex: 30 }}>{message}</Alert>}
         {status === "finished" && <Box sx={{ position: "absolute", left: 0, right: 0, top: `calc(env(safe-area-inset-top) + ${compact ? 40 : 50}px)`, bottom: "env(safe-area-inset-bottom)", zIndex: 20, display: "flex", alignItems: "center", justifyContent: "center", p: 1, bgcolor: "rgba(0,0,0,.35)" }}>
-            <ResultPanel snapshot={snapshot} now={now} mySeat={mySeat} compact={compact} onReady={() => run("ready")} />
+            <ResultPanel snapshot={snapshot} now={clockNow} mySeat={mySeat} compact={compact} onReady={() => run("ready")} />
         </Box>}
 
         <Box sx={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: compact ? "auto 1fr auto" : "1fr", gridTemplateRows: compact ? "1fr" : "auto 1fr", px: 1, pt: compact ? 0.4 : 1 }}>
@@ -301,8 +322,8 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
             {compact && <Stack justifyContent="center" alignItems="center" spacing={0.3}>{opponent(leftSeat)}{actionSlot(leftSeat)}</Stack>}
             <Box sx={{ minHeight: 0, display: "grid", gridTemplateColumns: compact ? "1fr" : "auto 1fr auto", alignItems: "center", columnGap: 0.5 }}>
                 {!compact && <Stack alignItems="center" spacing={0.3}>{opponent(leftSeat)}{actionSlot(leftSeat)}</Stack>}
-                <Stack alignItems="center" justifyContent="center" spacing={0.7} sx={{ minWidth: 0, minHeight: 0, height: "100%", position: "relative" }}>
-                    {compact && <Stack alignItems="center" spacing={0.2}>{opponent(topSeat)}{actionSlot(topSeat)}</Stack>}
+                <Stack alignItems="center" justifyContent="center" spacing={compact ? 0.25 : 0.7} sx={{ minWidth: 0, minHeight: 0, height: "100%", position: "relative" }}>
+                    {compact && <Stack alignItems="center" spacing={0}>{opponent(topSeat, true)}{actionSlot(topSeat)}</Stack>}
                     {status === "finished" ? null : <>
                         {table?.hand.lead ? <Stack alignItems="center" spacing={0.4}>
                             <CardRow cards={table.hand.lead.cards} size={compact ? "sm" : "md"} overlap={0.35} />
@@ -322,14 +343,14 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
         <Box sx={{ px: 1, pb: compact ? 0.5 : 1, bgcolor: "rgba(0,0,0,.18)" }}>
             {mySeat !== null ? <>
                 <Stack direction="row" alignItems="center" spacing={1} sx={{ pt: 0.8 }}>
-                    {myTurn ? <Countdown deadline={deadline} now={now} total={game.turn_seconds} size={36}><Avatar player={me} size={30} /></Countdown> : <Avatar player={me} size={32} />}
+                    {myTurn ? <Countdown deadline={deadline} now={clockNow} total={game.turn_seconds} size={36}><Avatar player={me} size={30} /></Countdown> : <Avatar player={me} size={32} />}
                     <Box sx={{ minWidth: 0, flex: "0 1 auto", display: { xs: myTurn ? "none" : "block", sm: "block" } }}>
                         <Typography noWrap sx={{ color: "#fff", fontWeight: 900, fontSize: 13.5 }}>{me?.name}（我）</Typography>
                         <Typography sx={{ color: "rgba(255,255,255,.75)", fontSize: 11.5 }}>{scoreOf(mySeat) !== null ? `罚 ${scoreOf(mySeat)} · ` : ""}{myCards.length} 张</Typography>
                     </Box>
                     <Box sx={{ flex: 1, minWidth: 0, display: "flex", justifyContent: "center" }}>{!myTurn && <SeatAction entry={trick.get(mySeat)} leadSeat={leadSeat} />}</Box>
                     {game.status === "active" && status === "playing" && <ActionBar
-                        myTurn={myTurn} mustLead={mustLead} busy={busy} me={me} compact={compact}
+                        myTurn={myTurn} mustLead={mustLead} busy={busy || Boolean(game.paused)} me={me} compact={compact}
                         selectedCount={selected.size} hasHints={(hints || []).length > 0}
                         onPass={() => run("pass")} onHint={applyHint} onPlay={playSelected} onClear={() => setSelected(new Set())}
                         onAuto={on => run("set_auto", { on })}
@@ -345,6 +366,15 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
         <HistoryDrawer open={logOpen} onClose={() => setLogOpen(false)} history={table?.hand.history} nameOf={nameOf} />
         {menu}
         {dialogs}
+        {game.status === "active" && game.paused && <Box sx={{ position: "absolute", left: 0, right: 0, bottom: 0, top: `calc(env(safe-area-inset-top) + ${compact ? 40 : 50}px)`, zIndex: 24, bgcolor: "rgba(40,12,6,.7)", display: "grid", placeItems: "center", p: 2 }}>
+            <Box sx={{ p: 2.5, borderRadius: "12px", bgcolor: "#fff", textAlign: "center", maxWidth: 340 }}>
+                <PauseIcon sx={{ fontSize: 36, color: "#b33d2a" }} />
+                <Typography sx={{ fontWeight: 900, fontSize: 18 }}>牌局已暂停</Typography>
+                <Typography sx={{ mt: 0.6, color: "#66758a", fontSize: 13 }}>{game.paused_by ? `${game.paused_by} 暂停了牌局。` : ""}暂停期间不计时，电脑也不会出牌。</Typography>
+                {canPause ? <Button variant="contained" color="secondary" startIcon={<PlayArrowIcon />} onClick={() => run("resume")} disabled={busy} sx={{ mt: 2, fontWeight: 900 }}>继续</Button>
+                    : <Typography sx={{ mt: 1.5, color: "#66758a", fontSize: 12.5 }}>等桌上的玩家点“继续”。</Typography>}
+            </Box>
+        </Box>}
         {game.status !== "active" && <Box sx={{ position: "absolute", inset: 0, zIndex: 25, bgcolor: "rgba(40,12,6,.72)", display: "grid", placeItems: "center", p: 2 }}>
             <Box sx={{ p: 2.5, borderRadius: "12px", bgcolor: "#fff", textAlign: "center", maxWidth: 360 }}>
                 <Typography sx={{ fontWeight: 900, fontSize: 18 }}>牌局已结束</Typography>
@@ -375,7 +405,7 @@ function ActionBar({ myTurn, mustLead, busy, me, compact, selectedCount, hasHint
     </Stack>;
 }
 
-function TableShell({ snapshot, onBack, onMenu, compact, children }) {
+function TableShell({ snapshot, onBack, onMenu, onPause, compact, children }) {
     const { game, hand } = snapshot;
     const subtitle = ["锄大D · 4 人", hand ? `第 ${hand.number} 把` : null, `每步 ${game.turn_seconds} 秒`].filter(Boolean).join(" · ");
     return <Box sx={{
@@ -397,18 +427,21 @@ function TableShell({ snapshot, onBack, onMenu, compact, children }) {
                 {!compact && <Typography noWrap sx={{ color: "rgba(255,255,255,.7)", fontSize: 11.5 }}>{subtitle}</Typography>}
             </Box>
             {compact && <Typography noWrap sx={{ color: "rgba(255,255,255,.75)", fontSize: 12, mr: 0.5 }}>{subtitle}</Typography>}
+            {onPause && <IconButton aria-label="暂停" onClick={onPause} sx={{ color: "#fff" }}><PauseIcon /></IconButton>}
             <IconButton aria-label="牌桌菜单" onClick={onMenu} sx={{ color: "#fff" }}><MoreVertIcon /></IconButton>
         </Stack>
         {children}
     </Box>;
 }
 
-function TableMenu({ anchor, onClose, snapshot, inviteUrl, onLog, onExplain, onRules, onEnd, summaryPath, onNavigate, onAuto, autoOn }) {
+function TableMenu({ anchor, onClose, snapshot, inviteUrl, onLog, onExplain, onRules, onEnd, summaryPath, onNavigate, onAuto, autoOn, counterOn, onToggleCounter, onPause }) {
     const close = (action) => () => { onClose(); action?.(); };
     const copy = async () => {
         try { await navigator.clipboard.writeText(inviteUrl); } catch { window.prompt("复制邀请链接", inviteUrl); }
     };
     return <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={onClose}>
+        {onPause && <MenuItem onClick={close(onPause)}><ListItemIcon><PauseIcon fontSize="small" /></ListItemIcon>暂停牌局</MenuItem>}
+        {onToggleCounter && <MenuItem onClick={close(onToggleCounter)}><ListItemIcon><GridViewIcon fontSize="small" /></ListItemIcon>{counterOn ? "隐藏记牌器" : "显示记牌器"}</MenuItem>}
         {snapshot.table && <MenuItem onClick={close(onLog)}><ListItemIcon><HistoryIcon fontSize="small" /></ListItemIcon>出牌记录（含电脑理由）</MenuItem>}
         <MenuItem onClick={close(onRules)}><ListItemIcon><MenuBookOutlinedIcon fontSize="small" /></ListItemIcon>规则</MenuItem>
         <MenuItem onClick={close(onExplain)}><ListItemIcon><SmartToyOutlinedIcon fontSize="small" /></ListItemIcon>电脑怎么出牌？</MenuItem>

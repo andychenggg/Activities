@@ -343,6 +343,8 @@ test('v16 database adds offline-default big two online columns and tables withou
         ALTER TABLE big_two_games DROP COLUMN online_turn_seconds;
         ALTER TABLE big_two_games DROP COLUMN online_allow_guests;
         ALTER TABLE big_two_games DROP COLUMN online_status;
+        ALTER TABLE big_two_games DROP COLUMN online_paused_at_ms;
+        ALTER TABLE big_two_games DROP COLUMN online_paused_by;
         ALTER TABLE big_two_players DROP COLUMN user_id;
         ALTER TABLE big_two_players DROP COLUMN participant_token_hash;
         ALTER TABLE big_two_players DROP COLUMN is_bot;
@@ -364,8 +366,8 @@ test('v16 database adds offline-default big two online columns and tables withou
     assert.equal(getCurrentVersion(db), 18);
     const after = getTableCounts(db);
     Object.keys(before).forEach(table => assert.equal(after[table], before[table], table));
-    assert.deepEqual(db.prepare(`SELECT play_mode, revision, online_turn_seconds, online_allow_guests, online_status FROM big_two_games WHERE id = 1`).get(), {
-        play_mode: 'offline', revision: 0, online_turn_seconds: null, online_allow_guests: 1, online_status: null,
+    assert.deepEqual(db.prepare(`SELECT play_mode, revision, online_turn_seconds, online_allow_guests, online_status, online_paused_at_ms, online_paused_by FROM big_two_games WHERE id = 1`).get(), {
+        play_mode: 'offline', revision: 0, online_turn_seconds: null, online_allow_guests: 1, online_status: null, online_paused_at_ms: null, online_paused_by: null,
     });
     assert.deepEqual(db.prepare(`SELECT user_id, is_bot, bot_level, auto_play, ready FROM big_two_players WHERE id = 1`).get(), {
         user_id: null, is_bot: 0, bot_level: null, auto_play: 0, ready: 0,

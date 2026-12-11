@@ -377,3 +377,113 @@ test('one human and three bots can play several full hands through the service',
         fs.rmSync(tempDir, { recursive: true, force: true });
     }
 });
+
+test('pause freezes timers and bots, resume shifts deadlines, only seated humans can pause', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scorehub-big-two-pause-'));
+    const db = new Database(path.join(tempDir, 'pause.db'));
+    db.pragma('foreign_keys = ON');
+    db.transaction(() => initializeFreshDatabase(db))();
+    const insertUser = db.prepare(`INSERT INTO users (username, password, role, nickname) VALUES (?, 'x', 'user', ?)`);
+    insertUser.run('host', '房主');
+    insertUser.run('friend', '朋友');
+    insertUser.run('outsider', '路人');
+    process.env.BIG_TWO_BOT_DELAY_MS = '1000';
+    process.env.BIG_TWO_RESULT_DELAY_MS = '5000';
+    const { createOnlineService } = require('../big-two-online-routes');
+    const service = createOnlineService(db);
+    const handRow = gameId => db.prepare(`SELECT * FROM big_two_online_hands WHERE game_id = ? ORDER BY id DESC LIMIT 1`).get(gameId);
+    try {
+        const host = { userId: 1 };
+        const friend = { userId: 2 };
+        const outsider = { userId: 3 };
+        const { id } = service.createGame({ userId: 1, nickname: '房主' }, {});
+        let now = 2_000_000;
+        // 朋友坐 1 号，电脑坐 2、3 号
+        service.join(service.getGame(id), { user: { userId: 2, nickname: '朋友' }, seatIndex: 1 });
+        let snap = service.buildResponse(id, host, now);
+        [2, 3].forEach(seatIndex => {
+            service.executeCommand(id, host, { command: 'add_bot', seatIndex, level: 'normal', expectedRevision: snap.game.revision }, now);
+            snap = service.buildResponse(id, host, now);
+        });
+        // 大厅阶段不能暂停
+        assert.throws(() => service.executeCommand(id, host, { command: 'pause', expectedRevision: snap.game.revision }, now), /还没开始/);
+        service.executeCommand(id, host, { command: 'start', expectedRevision: snap.game.revision }, now);
+        snap = service.buildResponse(id, host, now);
+        assert.equal(snap.game.paused, false);
+
+        // 推进到轮到电脑：电脑一出完就会轮到真人或下一个电脑；找一个轮到电脑的时刻
+        for (let step = 0; step < 50 && [0, 1].includes(snap.table.hand.current_seat); step += 1) {
+            const seat = snap.table.hand.current_seat;
+            const actor = seat === 0 ? host : friend;
+            const view = service.buildResponse(id, actor, now);
+            const { reason, action, ...rest } = bot.decide(view.table, 'normal');
+            void reason;
+            service.executeCommand(id, actor, { command: action, ...rest, expectedRevision: view.game.revision }, now);
+            snap = service.buildResponse(id, host, now);
+        }
+        assert.ok([2, 3].includes(snap.table.hand.current_seat), '应轮到电脑');
+
+        // 路人（没坐下）不能暂停
+        assert.throws(() => service.executeCommand(id, outsider, { command: 'pause', expectedRevision: snap.game.revision }, now), /没有坐下/);
+        // 朋友（非创建者）可以暂停
+        service.executeCommand(id, friend, { command: 'pause', expectedRevision: snap.game.revision }, now);
+        snap = service.buildResponse(id, host, now);
+        assert.equal(snap.game.paused, true);
+        assert.equal(snap.game.paused_by, '朋友');
+        assert.equal(snap.game.paused_at_ms, now);
+        assert.throws(() => service.executeCommand(id, host, { command: 'pause', expectedRevision: snap.game.revision }, now), /已经暂停/);
+
+        // 暂停期间电脑不出牌，过很久也不变
+        const frozenSeat = snap.table.hand.current_seat;
+        const frozenHistory = snap.table.hand.history.length;
+        const startedBefore = Number(handRow(id).turn_started_ms);
+        now += 60_000;
+        snap = service.buildResponse(id, host, now);
+        assert.equal(snap.table.hand.current_seat, frozenSeat);
+        assert.equal(snap.table.hand.history.length, frozenHistory);
+        assert.throws(() => service.executeCommand(id, host, { command: 'set_auto', on: true, expectedRevision: snap.game.revision }, now), /已暂停/);
+
+        // 继续：计时整体顺延 60 秒，电脑到点后才行动
+        service.executeCommand(id, host, { command: 'resume', expectedRevision: snap.game.revision }, now);
+        assert.equal(Number(handRow(id).turn_started_ms), startedBefore + 60_000);
+        snap = service.buildResponse(id, host, now);
+        assert.equal(snap.game.paused, false);
+        assert.equal(snap.game.paused_by, null);
+        assert.throws(() => service.executeCommand(id, host, { command: 'resume', expectedRevision: snap.game.revision }, now), /没有暂停/);
+        now += 1500;
+        snap = service.buildResponse(id, host, now);
+        assert.ok(snap.table.hand.history.length > frozenHistory, '继续后电脑应接着出牌');
+
+        // 轮到真人时暂停：截止时间顺延，出牌被拒绝
+        for (let step = 0; step < 20 && ![0, 1].includes(snap.table.hand.current_seat); step += 1) {
+            now += 1100;
+            snap = service.buildResponse(id, host, now);
+        }
+        if (snap.table.hand.status === 'playing') {
+            const humanSeat = snap.table.hand.current_seat;
+            const actor = humanSeat === 0 ? host : friend;
+            const deadlineBefore = Number(handRow(id).turn_deadline_ms);
+            service.executeCommand(id, host, { command: 'pause', expectedRevision: snap.game.revision }, now);
+            let view = service.buildResponse(id, actor, now);
+            assert.throws(() => service.executeCommand(id, actor, { command: 'pass', expectedRevision: view.game.revision }, now), /已暂停/);
+            now += 120_000; // 远超 30 秒时限也不会转托管
+            view = service.buildResponse(id, actor, now);
+            assert.equal(view.players.find(player => player.seat_index === humanSeat).auto_play, false);
+            service.executeCommand(id, host, { command: 'resume', expectedRevision: view.game.revision }, now);
+            assert.equal(Number(handRow(id).turn_deadline_ms), deadlineBefore + 120_000);
+        }
+
+        // 结束牌局会清掉暂停
+        snap = service.buildResponse(id, host, now);
+        service.executeCommand(id, friend, { command: 'pause', expectedRevision: snap.game.revision }, now);
+        snap = service.buildResponse(id, host, now);
+        service.executeCommand(id, host, { command: 'end_game', expectedRevision: snap.game.revision }, now);
+        const game = db.prepare(`SELECT status, online_paused_at_ms, online_paused_by FROM big_two_games WHERE id = ?`).get(id);
+        assert.deepEqual(game, { status: 'settled', online_paused_at_ms: null, online_paused_by: null });
+    } finally {
+        delete process.env.BIG_TWO_BOT_DELAY_MS;
+        delete process.env.BIG_TWO_RESULT_DELAY_MS;
+        db.close();
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+});
