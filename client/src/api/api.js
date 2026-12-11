@@ -8,7 +8,7 @@ axios.interceptors.response.use(
     response => response,
     error => {
         const requestUrl = error?.config?.url || "";
-        if (error?.response?.status === 401 && !requestUrl.endsWith("/login")) {
+        if (error?.response?.status === 401 && !requestUrl.endsWith("/login") && !requestUrl.endsWith("/register")) {
             window.dispatchEvent(new Event("scorehub:unauthorized"));
         }
         return Promise.reject(error);
@@ -18,6 +18,13 @@ axios.interceptors.response.use(
 export const api = {
     // --- 原有活动接口 ---
     login: (username, password) => axios.post(`${API_BASE}/login`, { username, password }, { withCredentials: true }),
+    register: (inviteCode, username, password, passwordConfirm, nickname) => axios.post(`${API_BASE}/register`, {
+        inviteCode,
+        username,
+        password,
+        passwordConfirm,
+        nickname,
+    }, { withCredentials: true }),
     logout: () => axios.post(`${API_BASE}/logout`, {}, { withCredentials: true }),
     checkAuth: () => axios.get(`${API_BASE}/checkAuth`),
     getActivities: () => axios.get(`${API_BASE}/activities`),
@@ -65,6 +72,9 @@ export const api = {
     getSessions: () => axios.get(`${API_BASE}/me/sessions`),
     revokeSession: (id) => axios.delete(`${API_BASE}/me/sessions/${id}`),
     revokeOtherSessions: () => axios.delete(`${API_BASE}/me/sessions/others`),
+    getMyInvites: () => axios.get(`${API_BASE}/me/invites`),
+    createMyInvite: (data) => axios.post(`${API_BASE}/me/invites`, data),
+    revokeMyInvite: (id) => axios.post(`${API_BASE}/me/invites/${id}/revoke`),
 
     // --- 好友与拉黑 ---
     lookupUser: (username) => axios.get(`${API_BASE}/users/lookup`, { params: { username } }),
@@ -101,6 +111,10 @@ export const api = {
     adminGetUsers: (params = {}) => axios.get(`${API_BASE}/admin/users`, { params }),
     adminGetUser: (id) => axios.get(`${API_BASE}/admin/users/${id}`),
     adminUpdateMembership: (id, data) => axios.patch(`${API_BASE}/admin/users/${id}/membership`, data),
+    adminUpdateUserInviteQuota: (id, quotaOverride) => axios.patch(`${API_BASE}/admin/users/${id}/invite-quota`, { quotaOverride }),
+    adminGetInvites: (params = {}) => axios.get(`${API_BASE}/admin/invites`, { params }),
+    adminCreateInvite: (data) => axios.post(`${API_BASE}/admin/invites`, data),
+    adminRevokeInvite: (id) => axios.post(`${API_BASE}/admin/invites/${id}/revoke`),
     adminGetAuditLogs: (limit = 30) => axios.get(`${API_BASE}/admin/audit-logs`, { params: { limit } }),
 
     // --- 股票仓位成本分析 ---

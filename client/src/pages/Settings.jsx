@@ -13,13 +13,17 @@ import {
     DialogContentText,
     DialogTitle,
     Divider,
+    FormControl,
     IconButton,
     InputAdornment,
+    InputLabel,
     List,
     ListItem,
     ListItemAvatar,
     ListItemText,
+    MenuItem,
     Paper,
+    Select,
     Stack,
     Switch,
     Tab,
@@ -31,9 +35,12 @@ import {
 import BlockOutlinedIcon from "@mui/icons-material/BlockOutlined";
 import CheckIcon from "@mui/icons-material/Check";
 import CloseIcon from "@mui/icons-material/Close";
+import ConfirmationNumberOutlinedIcon from "@mui/icons-material/ConfirmationNumberOutlined";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import DevicesOutlinedIcon from "@mui/icons-material/DevicesOutlined";
 import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
+import LinkIcon from "@mui/icons-material/Link";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
 import PersonSearchOutlinedIcon from "@mui/icons-material/PersonSearchOutlined";
@@ -42,12 +49,22 @@ import ShieldOutlinedIcon from "@mui/icons-material/ShieldOutlined";
 import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOutlined";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/api";
+import {
+    INVITE_STATUS_META,
+    buildExpiryIso,
+    copyToClipboard,
+    formatInviteDateTime,
+    inviteShareUrl,
+    localDateInputMin,
+    quotaSourceLabel,
+} from "../utils/invites";
 import { isActiveMember, membershipDescription, membershipTitle } from "../utils/membership";
 import SiteFooter from "../components/SiteFooter";
 
 const SETTINGS_TABS = [
     { value: "profile", label: "个人资料", icon: <PersonOutlineIcon /> },
     { value: "friends", label: "好友与隐私", icon: <GroupOutlinedIcon /> },
+    { value: "invites", label: "邀请好友", icon: <ConfirmationNumberOutlinedIcon /> },
     { value: "security", label: "账号安全", icon: <ShieldOutlinedIcon /> },
 ];
 
@@ -500,6 +517,324 @@ function SecuritySettings({ onPasswordChanged }) {
     );
 }
 
+function InviteStatusChip({ status }) {
+    const meta = INVITE_STATUS_META[status] || INVITE_STATUS_META.revoked;
+    return (
+        <Chip
+            size="small"
+            label={meta.label}
+            sx={{
+                color: meta.color,
+                bgcolor: meta.bgcolor,
+                border: `1px solid ${meta.border}`,
+                fontWeight: 800,
+            }}
+        />
+    );
+}
+
+function InviteSettings() {
+    const [loading, setLoading] = useState(true);
+    const [quota, setQuota] = useState(null);
+    const [items, setItems] = useState([]);
+    const [maxUses, setMaxUses] = useState("1");
+    const [expiryOption, setExpiryOption] = useState("never");
+    const [customDate, setCustomDate] = useState("");
+    const [note, setNote] = useState("");
+    const [creating, setCreating] = useState(false);
+    const [revokingId, setRevokingId] = useState(null);
+    const [confirmTarget, setConfirmTarget] = useState(null);
+    const [latestInvite, setLatestInvite] = useState(null);
+    const [message, setMessage] = useState(null);
+
+    const loadInvites = async () => {
+        try {
+            const { data } = await api.getMyInvites();
+            setQuota(data.quota);
+            setItems(data.items || []);
+        } catch (error) {
+            setMessage({ type: "error", text: errorText(error, "邀请码加载失败") });
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        loadInvites();
+    }, []);
+
+    const handleCopy = async (text, label) => {
+        const ok = await copyToClipboard(text);
+        setMessage(ok
+            ? { type: "success", text: `${label}已复制到剪贴板` }
+            : { type: "error", text: "复制失败，请手动选中复制" });
+    };
+
+    const createInvite = async () => {
+        setMessage(null);
+        const parsedUses = Number(maxUses);
+        if (!Number.isInteger(parsedUses) || parsedUses < 1) {
+            setMessage({ type: "error", text: "可用次数需为大于 0 的整数" });
+            return;
+        }
+        const { expiresAt, error: expiryError } = buildExpiryIso(expiryOption, customDate);
+        if (expiryError) {
+            setMessage({ type: "error", text: expiryError });
+            return;
+        }
+        setCreating(true);
+        try {
+            const { data } = await api.createMyInvite({
+                maxUses: parsedUses,
+                expiresAt,
+                note: note.trim() || undefined,
+            });
+            setQuota(data.quota);
+            setItems(current => [data.invite, ...current]);
+            setLatestInvite(data.invite);
+            setMaxUses("1");
+            setExpiryOption("never");
+            setCustomDate("");
+            setNote("");
+            setMessage({ type: "success", text: `邀请码 ${data.invite.formatted_code} 已生成` });
+        } catch (error) {
+            setMessage({ type: "error", text: errorText(error, "生成邀请码失败") });
+        } finally {
+            setCreating(false);
+        }
+    };
+
+    const revokeInvite = async (target) => {
+        if (!target) return;
+        setRevokingId(target.id);
+        setMessage(null);
+        try {
+            const { data } = await api.revokeMyInvite(target.id);
+            setQuota(data.quota);
+            setItems(current => current.map(item => item.id === target.id ? data.invite : item));
+            if (latestInvite?.id === target.id) setLatestInvite(null);
+            setMessage({ type: "success", text: `邀请码 ${target.formatted_code} 已撤销，未使用的名额已退回` });
+        } catch (error) {
+            setMessage({ type: "error", text: errorText(error, "撤销邀请码失败") });
+        } finally {
+            setRevokingId(null);
+            setConfirmTarget(null);
+        }
+    };
+
+    if (loading) return <Box sx={{ py: 8, textAlign: "center" }}><CircularProgress /></Box>;
+
+    const remainingSlots = quota?.unlimited ? null : Number(quota?.remaining_slots ?? 0);
+
+    return (
+        <Stack spacing={2.5}>
+            {message && <Alert severity={message.type}>{message.text}</Alert>}
+
+            {quota && (
+                <SectionPaper
+                    title="我的邀请额度"
+                    description="普通账号默认可邀请 3 人，有效会员默认可邀请 10 人；撤销未用完或已过期的邀请码后，剩余名额会自动退回。"
+                >
+                    <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
+                        <Chip
+                            size="small"
+                            label={quotaSourceLabel(quota)}
+                            sx={{
+                                fontWeight: 800,
+                                bgcolor: quota.quota_source === "member" ? "#fff3c4" : "#eef6ff",
+                                color: quota.quota_source === "member" ? "#6b4700" : "#177dff",
+                            }}
+                        />
+                        {quota.quota_override !== null && (
+                            <Typography variant="caption" color="text.secondary">
+                                当前使用管理员设置的自定义额度（默认额度：{quota.default_quota} 人）
+                            </Typography>
+                        )}
+                    </Stack>
+                    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", sm: "repeat(4, minmax(0, 1fr))" }, gap: 1.5 }}>
+                        {[
+                            { label: "总额度", value: quota.unlimited ? "不限" : quota.effective_quota, color: "#177dff" },
+                            { label: "已成功邀请", value: quota.used_slots, color: "#0f766e" },
+                            { label: "待用预留", value: quota.unlimited ? "—" : quota.reserved_slots, color: "#b45309" },
+                            { label: "剩余可分配", value: quota.unlimited ? "不限" : quota.remaining_slots, color: "#102033" },
+                        ].map(tile => (
+                            <Paper key={tile.label} elevation={0} sx={{ p: 2, border: "1px solid #e5edf5", borderRadius: "8px", bgcolor: "#fafcff" }}>
+                                <Typography sx={{ fontSize: 12, fontWeight: 700, color: "#66758a" }}>{tile.label}</Typography>
+                                <Typography sx={{ mt: 0.5, fontSize: 24, fontWeight: 950, color: tile.color }}>{tile.value}</Typography>
+                            </Paper>
+                        ))}
+                    </Box>
+                </SectionPaper>
+            )}
+
+            <SectionPaper
+                title="生成邀请码"
+                description="新用户凭你的邀请码或专属注册链接完成注册后，将自动登录进入 ScoreHub 并与你自动成为好友。"
+            >
+                <Stack spacing={2} sx={{ maxWidth: 620 }}>
+                    <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
+                        <TextField
+                            label="可用次数"
+                            type="number"
+                            value={maxUses}
+                            onChange={(event) => setMaxUses(event.target.value)}
+                            inputProps={{ min: 1, max: remainingSlots !== null ? Math.max(remainingSlots, 1) : 1000 }}
+                            helperText={remainingSlots !== null ? `最多可设 ${remainingSlots} 次` : "默认单次有效"}
+                            sx={{ flex: 1 }}
+                        />
+                        <FormControl sx={{ flex: 1 }}>
+                            <InputLabel id="my-invite-expiry-label">有效期</InputLabel>
+                            <Select labelId="my-invite-expiry-label" id="my-invite-expiry" label="有效期" value={expiryOption} onChange={(event) => setExpiryOption(event.target.value)}>
+                                <MenuItem value="never">永不过期</MenuItem>
+                                <MenuItem value="7d">7 天后过期</MenuItem>
+                                <MenuItem value="30d">30 天后过期</MenuItem>
+                                <MenuItem value="custom">自定义日期</MenuItem>
+                            </Select>
+                        </FormControl>
+                    </Stack>
+                    {expiryOption === "custom" && (
+                        <TextField
+                            label="过期日期"
+                            type="date"
+                            value={customDate}
+                            onChange={(event) => setCustomDate(event.target.value)}
+                            InputLabelProps={{ shrink: true }}
+                            inputProps={{ min: localDateInputMin() }}
+                            sx={{ maxWidth: 260 }}
+                        />
+                    )}
+                    <TextField
+                        label="备注（可选）"
+                        placeholder="例如：给周五牌局群的朋友"
+                        value={note}
+                        onChange={(event) => setNote(event.target.value)}
+                        inputProps={{ maxLength: 100 }}
+                    />
+                    <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                        <Button
+                            variant="contained"
+                            startIcon={<ConfirmationNumberOutlinedIcon />}
+                            onClick={createInvite}
+                            disabled={creating || (remainingSlots !== null && remainingSlots <= 0)}
+                        >
+                            {creating ? "生成中..." : "生成邀请码"}
+                        </Button>
+                        {remainingSlots !== null && remainingSlots <= 0 && (
+                            <Typography variant="body2" color="text.secondary">
+                                当前剩余可分配名额为 0，可撤销下方未用完的邀请码以释放名额。
+                            </Typography>
+                        )}
+                    </Stack>
+
+                    {latestInvite && (
+                        <Paper elevation={0} sx={{ p: 2, borderRadius: "8px", border: "1px solid #bfe0ff", bgcolor: "#f1f8ff" }}>
+                            <Typography sx={{ fontSize: 13, fontWeight: 800, color: "#0f3d8a" }}>新邀请码已生成，可直接分享给好友</Typography>
+                            <Typography sx={{ mt: 0.75, fontFamily: "monospace", fontSize: 22, fontWeight: 900, letterSpacing: "0.08em", color: "#102033" }}>
+                                {latestInvite.formatted_code}
+                            </Typography>
+                            <Typography variant="caption" sx={{ display: "block", mt: 0.5, color: "#52657c", wordBreak: "break-all" }}>
+                                {inviteShareUrl(latestInvite.formatted_code)}
+                            </Typography>
+                            <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
+                                <Button size="small" variant="contained" startIcon={<LinkIcon />} onClick={() => handleCopy(inviteShareUrl(latestInvite.formatted_code), "注册链接")}>
+                                    复制注册链接
+                                </Button>
+                                <Button size="small" variant="outlined" startIcon={<ContentCopyIcon />} onClick={() => handleCopy(latestInvite.formatted_code, "邀请码")}>
+                                    复制邀请码
+                                </Button>
+                            </Stack>
+                        </Paper>
+                    )}
+                </Stack>
+            </SectionPaper>
+
+            <SectionPaper title={`我创建的邀请码（${items.length}）`}>
+                {items.length === 0 ? (
+                    <Typography color="text.secondary">还没有生成过邀请码，点击上方按钮即可创建。</Typography>
+                ) : (
+                    <Stack spacing={1.5}>
+                        {items.map(item => (
+                            <Paper key={item.id} elevation={0} sx={{ p: 2, border: "1px solid #e5edf5", borderRadius: "8px" }}>
+                                <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ xs: "flex-start", sm: "center" }} spacing={1.25}>
+                                    <Stack direction="row" alignItems="center" spacing={1.25} flexWrap="wrap" useFlexGap>
+                                        <Typography sx={{ fontFamily: "monospace", fontSize: 18, fontWeight: 900, letterSpacing: "0.06em", color: "#102033" }}>
+                                            {item.formatted_code}
+                                        </Typography>
+                                        <InviteStatusChip status={item.status} />
+                                        <Chip
+                                            size="small"
+                                            variant="outlined"
+                                            label={`已用 ${item.used_count} / ${item.max_uses === null ? "不限" : item.max_uses}`}
+                                            sx={{ fontWeight: 700 }}
+                                        />
+                                    </Stack>
+                                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                                        {item.status === "active" && (
+                                            <>
+                                                <Button size="small" variant="outlined" startIcon={<LinkIcon />} onClick={() => handleCopy(inviteShareUrl(item.formatted_code), "注册链接")}>
+                                                    复制链接
+                                                </Button>
+                                                <Button size="small" variant="outlined" startIcon={<ContentCopyIcon />} onClick={() => handleCopy(item.formatted_code, "邀请码")}>
+                                                    复制码
+                                                </Button>
+                                                <Button
+                                                    size="small"
+                                                    color="error"
+                                                    disabled={revokingId === item.id}
+                                                    onClick={() => setConfirmTarget(item)}
+                                                >
+                                                    撤销
+                                                </Button>
+                                            </>
+                                        )}
+                                    </Stack>
+                                </Stack>
+
+                                <Stack direction={{ xs: "column", sm: "row" }} spacing={{ xs: 0.5, sm: 2 }} sx={{ mt: 1, color: "#66758a" }}>
+                                    <Typography variant="caption">创建时间：{formatInviteDateTime(item.created_at)}</Typography>
+                                    <Typography variant="caption">有效期：{formatInviteDateTime(item.expires_at)}</Typography>
+                                    {item.note && <Typography variant="caption">备注：{item.note}</Typography>}
+                                </Stack>
+
+                                {item.uses?.length > 0 && (
+                                    <Box sx={{ mt: 1.25, pt: 1.25, borderTop: "1px dashed #e5edf5" }}>
+                                        <Typography variant="caption" sx={{ display: "block", mb: 0.75, fontWeight: 800, color: "#52657c" }}>
+                                            已邀请注册用户：
+                                        </Typography>
+                                        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                                            {item.uses.map(use => (
+                                                <Chip
+                                                    key={use.id}
+                                                    size="small"
+                                                    label={`${use.nickname} (@${use.username})`}
+                                                    sx={{ bgcolor: "#f3f7fc", fontWeight: 700 }}
+                                                />
+                                            ))}
+                                        </Stack>
+                                    </Box>
+                                )}
+                            </Paper>
+                        ))}
+                    </Stack>
+                )}
+            </SectionPaper>
+
+            <Dialog open={Boolean(confirmTarget)} onClose={() => setConfirmTarget(null)}>
+                <DialogTitle sx={{ fontWeight: 900 }}>撤销邀请码</DialogTitle>
+                <DialogContent>
+                    <DialogContentText>
+                        确认撤销邀请码 {confirmTarget?.formatted_code} 吗？撤销后该码无法再用于注册，尚未使用的名额将退回你的剩余可分配额度。
+                    </DialogContentText>
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setConfirmTarget(null)}>返回</Button>
+                    <Button color="error" variant="contained" onClick={() => revokeInvite(confirmTarget)}>确认撤销</Button>
+                </DialogActions>
+            </Dialog>
+        </Stack>
+    );
+}
+
 export default function Settings({ section, onProfileUpdated, onMembershipLoaded, onPasswordChanged, onNotificationsChanged }) {
     const navigate = useNavigate();
 
@@ -508,7 +843,7 @@ export default function Settings({ section, onProfileUpdated, onMembershipLoaded
             <Container maxWidth="lg">
                 <Typography sx={{ color: "#177dff", fontSize: 13, fontWeight: 800 }}>ACCOUNT SETTINGS</Typography>
                 <Typography component="h1" variant="h4" sx={{ mt: 0.75, color: "#102033", fontWeight: 900 }}>用户设置</Typography>
-                <Typography sx={{ mt: 1, mb: 3, color: "#66758a" }}>管理个人资料、好友关系和账号安全。</Typography>
+                <Typography sx={{ mt: 1, mb: 3, color: "#66758a" }}>管理个人资料、好友关系、邀请码和账号安全。</Typography>
 
                 <Paper elevation={0} sx={{ mb: 3, border: "1px solid #dfe7f0", borderRadius: "8px" }}>
                     <Tabs value={section} onChange={(_, value) => navigate(`/settings/${value}`)} variant="scrollable" allowScrollButtonsMobile>
@@ -518,6 +853,7 @@ export default function Settings({ section, onProfileUpdated, onMembershipLoaded
 
                 {section === "profile" && <ProfileSettings onProfileUpdated={onProfileUpdated} onMembershipLoaded={onMembershipLoaded} />}
                 {section === "friends" && <FriendsSettings onNotificationsChanged={onNotificationsChanged} />}
+                {section === "invites" && <InviteSettings />}
                 {section === "security" && <SecuritySettings onPasswordChanged={onPasswordChanged} />}
                 <SiteFooter sx={{ mt: 4 }} />
             </Container>

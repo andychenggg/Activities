@@ -27,6 +27,13 @@ const notificationCopy = {
     membership_activated: (_, item) => `会员已开通：${membershipTitle(item.data?.membership)}，${membershipDescription(item.data?.membership)}`,
     membership_updated: (_, item) => `会员状态已更新：${membershipTitle(item.data?.membership)}，${membershipDescription(item.data?.membership)}`,
     membership_revoked: () => "你的会员身份已取消，账号已恢复为普通用户",
+    invite_code_used: (actor, item) => item.data?.auto_friended
+        ? `${actor} 使用你的邀请码（${item.data?.formatted_code || item.data?.code || ""}）完成了注册，已自动成为好友`
+        : `${actor} 使用你的邀请码（${item.data?.formatted_code || item.data?.code || ""}）完成了注册`,
+    invite_auto_friended: (actor, item) => `你通过 ${actor} 的邀请码（${item.data?.formatted_code || item.data?.code || ""}）完成了注册，已自动成为好友`,
+    invite_quota_updated: (_, item) => item.data?.quota
+        ? `管理员已将你的邀请总额度调整为 ${item.data.quota.effective_quota} 人（当前剩余可分配 ${item.data.quota.remaining_slots} 人）`
+        : "管理员已调整你的邀请额度",
 };
 
 const actorName = item => item.actor_nickname || item.actor_username || "系统";

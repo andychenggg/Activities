@@ -4,12 +4,14 @@ import {
     Avatar,
     Badge,
     Box,
+    Button,
     CircularProgress,
     Chip,
     CssBaseline,
     IconButton,
     Menu,
     MenuItem,
+    Paper,
     Stack,
     ThemeProvider,
     Toolbar,
@@ -305,6 +307,60 @@ function LoadingScreen() {
     );
 }
 
+function LoggedInInviteNotice({ userInfo, onLogoutToRegister }) {
+    const location = useLocation();
+    const navigate = useNavigate();
+    const inviteCode = new URLSearchParams(location.search || "").get("invite")?.trim() || "";
+    const homePath = userInfo?.role === "admin" ? "/admin" : "/";
+    const homeLabel = userInfo?.role === "admin" ? "返回管理员控制台" : "返回功能中心";
+
+    return (
+        <Box sx={{ flex: 1, overflowY: "auto", display: "grid", placeItems: "center", bgcolor: "#f6f8fb", p: 2.5 }}>
+            <Paper elevation={0} sx={{ width: "100%", maxWidth: 460, p: { xs: 3, sm: 4 }, borderRadius: 3, border: "1px solid #dfe7f0" }}>
+                <Typography sx={{ color: "#177dff", fontSize: 12, fontWeight: 900, letterSpacing: "0.06em" }}>
+                    ALREADY SIGNED IN
+                </Typography>
+                <Typography component="h1" variant="h5" sx={{ mt: 0.75, color: "#102033", fontWeight: 900 }}>
+                    你当前已登录账号
+                </Typography>
+                <Typography sx={{ mt: 1, color: "#52657c", fontSize: 14, lineHeight: 1.7 }}>
+                    当前登录为 <strong>{userInfo?.nickname || userInfo?.username}</strong>（@{userInfo?.username}）。
+                    如需使用邀请码注册新账号，请先退出当前账号；退出后会自动保留邀请码并跳转到注册页。
+                </Typography>
+
+                {inviteCode && (
+                    <Box sx={{ mt: 2, p: 1.5, borderRadius: 2, bgcolor: "#f1f8ff", border: "1px solid #bfe0ff" }}>
+                        <Typography variant="caption" sx={{ display: "block", color: "#0f3d8a", fontWeight: 800 }}>
+                            已检测到邀请码
+                        </Typography>
+                        <Typography sx={{ mt: 0.25, fontFamily: "monospace", fontSize: 18, fontWeight: 900, letterSpacing: "0.06em", color: "#102033" }}>
+                            {inviteCode.toUpperCase()}
+                        </Typography>
+                    </Box>
+                )}
+
+                <Stack spacing={1.25} sx={{ mt: 3 }}>
+                    <Button
+                        fullWidth
+                        variant="contained"
+                        size="large"
+                        onClick={() => onLogoutToRegister(inviteCode)}
+                    >
+                        退出当前账号并去注册
+                    </Button>
+                    <Button
+                        fullWidth
+                        variant="outlined"
+                        onClick={() => navigate(homePath, { replace: true })}
+                    >
+                        {homeLabel}
+                    </Button>
+                </Stack>
+            </Paper>
+        </Box>
+    );
+}
+
 export default function App() {
     const location = useLocation();
     const navigate = useNavigate();
@@ -379,8 +435,12 @@ export default function App() {
         setUserInfo(nextUser);
 
         const requestedLocation = location.state?.from;
-        const requestedPath = requestedLocation
-            ? `${requestedLocation.pathname}${requestedLocation.search || ""}${requestedLocation.hash || ""}`
+        const requestedParams = new URLSearchParams(requestedLocation?.search || "");
+        requestedParams.delete("invite");
+        const cleanSearch = requestedParams.toString();
+        const isAuthEntryPath = requestedLocation?.pathname === "/login" || requestedLocation?.pathname === "/register";
+        const requestedPath = requestedLocation && !isAuthEntryPath
+            ? `${requestedLocation.pathname}${cleanSearch ? `?${cleanSearch}` : ""}${requestedLocation.hash || ""}`
             : "/";
         const target = nextUser.role === "admin"
             ? "/admin"
@@ -397,6 +457,20 @@ export default function App() {
             setUserInfo(null);
             setUnreadCount(0);
             navigate("/login", { replace: true });
+        }
+    };
+
+    const handleLogoutToRegister = async (inviteCode = "") => {
+        try {
+            await api.logout();
+        } finally {
+            setLoggedIn(false);
+            setUserInfo(null);
+            setUnreadCount(0);
+            const target = inviteCode
+                ? `/register?invite=${encodeURIComponent(inviteCode)}`
+                : "/register";
+            navigate(target, { replace: true });
         }
     };
 
@@ -438,11 +512,18 @@ export default function App() {
                 <LoadingScreen />
             ) : !loggedIn ? (
                 <Routes>
-                    <Route path="/login" element={<Login onLogin={handleLogin} />} />
+                    <Route path="/login" element={<Login initialMode="login" onLogin={handleLogin} />} />
+                    <Route path="/register" element={<Login initialMode="register" onLogin={handleLogin} />} />
                     <Route path="*" element={<Navigate to="/login" replace state={{ from: location }} />} />
                 </Routes>
             ) : userInfo?.role === "admin" ? (
                 <Routes>
+                    <Route
+                        path="/login"
+                        element={new URLSearchParams(location.search || "").get("invite")
+                            ? <Navigate to={`/register${location.search}`} replace />
+                            : <Navigate to="/admin" replace />}
+                    />
                     <Route
                         element={(
                             <AuthenticatedLayout
@@ -453,12 +534,18 @@ export default function App() {
                         )}
                     >
                         <Route path="/admin" element={<Admin userInfo={userInfo} />} />
+                        <Route path="/register" element={<LoggedInInviteNotice userInfo={userInfo} onLogoutToRegister={handleLogoutToRegister} />} />
                         <Route path="*" element={<Navigate to="/admin" replace />} />
                     </Route>
                 </Routes>
             ) : (
                 <Routes>
-                    <Route path="/login" element={<Navigate to="/" replace />} />
+                    <Route
+                        path="/login"
+                        element={new URLSearchParams(location.search || "").get("invite")
+                            ? <Navigate to={`/register${location.search}`} replace />
+                            : <Navigate to="/" replace />}
+                    />
                     <Route
                         element={(
                             <AuthenticatedLayout
@@ -469,6 +556,7 @@ export default function App() {
                         )}
                     >
                         <Route path="/" element={<Dashboard userInfo={userInfo} />} />
+                        <Route path="/register" element={<LoggedInInviteNotice userInfo={userInfo} onLogoutToRegister={handleLogoutToRegister} />} />
                         <Route path="/accounting" element={<AccountingHome />} />
                         <Route path="/accounting/activities/:activityId" element={<AccountingActivityPage />} />
                         <Route path="/settings" element={<Navigate to="/settings/profile" replace />} />
@@ -489,6 +577,17 @@ export default function App() {
                             element={(
                                 <Settings
                                     section="friends"
+                                    onProfileUpdated={(nickname) => setUserInfo(current => ({ ...current, nickname }))}
+                                    onPasswordChanged={handleLogout}
+                                    onNotificationsChanged={refreshUnreadCount}
+                                />
+                            )}
+                        />
+                        <Route
+                            path="/settings/invites"
+                            element={(
+                                <Settings
+                                    section="invites"
                                     onProfileUpdated={(nickname) => setUserInfo(current => ({ ...current, nickname }))}
                                     onPasswordChanged={handleLogout}
                                     onNotificationsChanged={refreshUnreadCount}

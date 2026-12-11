@@ -28,13 +28,24 @@ import {
     Typography,
 } from "@mui/material";
 import AdminPanelSettingsOutlinedIcon from "@mui/icons-material/AdminPanelSettingsOutlined";
-import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
+import ConfirmationNumberOutlinedIcon from "@mui/icons-material/ConfirmationNumberOutlined";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import HistoryOutlinedIcon from "@mui/icons-material/HistoryOutlined";
+import LinkIcon from "@mui/icons-material/Link";
 import PersonAddAlt1Icon from "@mui/icons-material/PersonAddAlt1";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
 import SearchIcon from "@mui/icons-material/Search";
 import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOutlined";
 import { api } from "../api/api";
+import {
+    INVITE_STATUS_META,
+    buildExpiryIso,
+    copyToClipboard,
+    formatInviteDateTime,
+    inviteShareUrl,
+    localDateInputMin,
+    quotaSourceLabel,
+} from "../utils/invites";
 import { formatMembershipTime, isActiveMember, membershipDescription, membershipTitle } from "../utils/membership";
 
 const errorText = (error, fallback) => error?.response?.data?.error || fallback;
@@ -42,7 +53,32 @@ const auditLabels = {
     "admin.membership_activated": "开通会员",
     "admin.membership_updated": "调整会员",
     "admin.membership_revoked": "取消会员",
+    "admin.user_created": "管理员创建用户",
+    "admin.password_reset": "管理员重置密码",
+    "admin.invite_created": "管理员创建邀请码",
+    "admin.invite_revoked": "管理员撤销邀请码",
+    "admin.invite_quota_updated": "调整用户邀请额度",
+    "invite.created": "用户创建邀请码",
+    "invite.revoked": "用户撤销邀请码",
+    "user.registered_with_invite": "邀请码注册新用户",
+    "user.password_changed": "用户修改密码",
 };
+
+function InviteStatusChip({ status }) {
+    const meta = INVITE_STATUS_META[status] || INVITE_STATUS_META.revoked;
+    return (
+        <Chip
+            size="small"
+            label={meta.label}
+            sx={{
+                color: meta.color,
+                bgcolor: meta.bgcolor,
+                border: `1px solid ${meta.border}`,
+                fontWeight: 800,
+            }}
+        />
+    );
+}
 
 function MembershipChip({ membership, role }) {
     if (role === "admin") return <Chip size="small" label="不适用" sx={{ fontWeight: 800 }} />;
@@ -102,6 +138,20 @@ export default function Admin({ userInfo }) {
 
     const [createForm, setCreateForm] = useState({ username: "", nickname: "", password: "", confirm: "" });
     const [resetForm, setResetForm] = useState({ username: "", password: "", confirm: "" });
+    const [invites, setInvites] = useState({ items: [], page: 1, total: 0, totalPages: 1 });
+    const [inviteQuery, setInviteQuery] = useState("");
+    const [inviteStatus, setInviteStatus] = useState("");
+    const [inviteUsageMode, setInviteUsageMode] = useState("single");
+    const [inviteMaxUses, setInviteMaxUses] = useState("5");
+    const [inviteExpiryOption, setInviteExpiryOption] = useState("never");
+    const [inviteCustomDate, setInviteCustomDate] = useState("");
+    const [inviteNote, setInviteNote] = useState("");
+    const [inviteCreating, setInviteCreating] = useState(false);
+    const [latestAdminInvite, setLatestAdminInvite] = useState(null);
+    const [confirmRevokeInvite, setConfirmRevokeInvite] = useState(null);
+    const [quotaInput, setQuotaInput] = useState("");
+    const [quotaSaving, setQuotaSaving] = useState(false);
+    const [quotaMessage, setQuotaMessage] = useState(null);
 
     const loadOverview = async () => {
         const [statsRes, logsRes] = await Promise.all([api.adminGetStats(), api.adminGetAuditLogs(20)]);
@@ -120,14 +170,30 @@ export default function Admin({ userInfo }) {
         setUsers(data);
     };
 
+    const loadInvites = async (page = 1) => {
+        const { data } = await api.adminGetInvites({
+            page,
+            limit: 20,
+            query: inviteQuery.trim() || undefined,
+            status: inviteStatus || undefined,
+        });
+        setInvites(data);
+    };
+
     useEffect(() => {
         let active = true;
-        Promise.all([api.adminGetStats(), api.adminGetAuditLogs(20), api.adminGetUsers({ page: 1, limit: 20 })])
-            .then(([statsRes, logsRes, usersRes]) => {
+        Promise.all([
+            api.adminGetStats(),
+            api.adminGetAuditLogs(20),
+            api.adminGetUsers({ page: 1, limit: 20 }),
+            api.adminGetInvites({ page: 1, limit: 20 }),
+        ])
+            .then(([statsRes, logsRes, usersRes, invitesRes]) => {
                 if (!active) return;
                 setStats(statsRes.data);
                 setAuditLogs(logsRes.data);
                 setUsers(usersRes.data);
+                setInvites(invitesRes.data);
             })
             .catch(error => active && setMessage({ type: "error", text: errorText(error, "管理员数据加载失败") }))
             .finally(() => active && setLoading(false));
@@ -163,6 +229,85 @@ export default function Admin({ userInfo }) {
         setSelectedUser(data);
         setCustomExpiry("");
         setMembershipMessage(null);
+        setQuotaInput(data.invite_quota?.quota_override !== null && data.invite_quota?.quota_override !== undefined
+            ? String(data.invite_quota.quota_override)
+            : "");
+        setQuotaMessage(null);
+    };
+
+    const handleCopy = async (text, label) => {
+        const ok = await copyToClipboard(text);
+        setMessage(ok
+            ? { type: "success", text: `${label}已复制到剪贴板` }
+            : { type: "error", text: "复制失败，请手动选中复制" });
+    };
+
+    const createAdminInvite = async () => {
+        setMessage(null);
+        let maxUses = 1;
+        if (inviteUsageMode === "unlimited") {
+            maxUses = null;
+        } else if (inviteUsageMode === "multi") {
+            const parsed = Number(inviteMaxUses);
+            if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1000) {
+                setMessage({ type: "error", text: "可用次数需为 1-1000 的整数" });
+                return;
+            }
+            maxUses = parsed;
+        }
+        const { expiresAt, error: expiryError } = buildExpiryIso(inviteExpiryOption, inviteCustomDate);
+        if (expiryError) {
+            setMessage({ type: "error", text: expiryError });
+            return;
+        }
+        setInviteCreating(true);
+        try {
+            const { data } = await api.adminCreateInvite({
+                maxUses,
+                expiresAt,
+                note: inviteNote.trim() || undefined,
+            });
+            setLatestAdminInvite(data.invite);
+            setInviteNote("");
+            setInviteExpiryOption("never");
+            setInviteCustomDate("");
+            setMessage({ type: "success", text: `邀请码 ${data.invite.formatted_code} 已生成` });
+            await Promise.all([loadOverview(), loadInvites(1)]);
+        } catch (error) {
+            setMessage({ type: "error", text: errorText(error, "生成邀请码失败") });
+        } finally {
+            setInviteCreating(false);
+        }
+    };
+
+    const revokeAdminInvite = async (target) => {
+        if (!target) return;
+        setMessage(null);
+        try {
+            await api.adminRevokeInvite(target.id);
+            if (latestAdminInvite?.id === target.id) setLatestAdminInvite(null);
+            setMessage({ type: "success", text: `邀请码 ${target.formatted_code} 已撤销` });
+            await Promise.all([loadOverview(), loadInvites(invites.page)]);
+        } catch (error) {
+            setMessage({ type: "error", text: errorText(error, "撤销邀请码失败") });
+        } finally {
+            setConfirmRevokeInvite(null);
+        }
+    };
+
+    const saveUserInviteQuota = async (nextOverride, successText) => {
+        if (!selectedUser) return;
+        setQuotaSaving(true);
+        setQuotaMessage(null);
+        try {
+            await api.adminUpdateUserInviteQuota(selectedUser.id, nextOverride);
+            await Promise.all([openUser(selectedUser.id), loadOverview()]);
+            setQuotaMessage({ type: "success", text: successText });
+        } catch (error) {
+            setQuotaMessage({ type: "error", text: errorText(error, "邀请额度更新失败") });
+        } finally {
+            setQuotaSaving(false);
+        }
     };
 
     const updateMembership = async (payload, successText) => {
@@ -210,6 +355,7 @@ export default function Admin({ userInfo }) {
                     <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable" allowScrollButtonsMobile>
                         <Tab value="overview" label="概览" />
                         <Tab value="users" label="用户查询" />
+                        <Tab value="invites" label="邀请码" />
                         <Tab value="create" label="创建用户" />
                         <Tab value="reset" label="重置密码" />
                     </Tabs>
@@ -230,6 +376,8 @@ export default function Admin({ userInfo }) {
                             <StatTile label="7 天新增" value={stats?.newUsers7d} />
                             <StatTile label="有效会员" value={stats?.activeMembers} accent="#c58a13" />
                             <StatTile label="30 天内到期" value={stats?.expiringMembers30d} accent="#c58a13" />
+                            <StatTile label="有效邀请码" value={stats?.activeInviteCodes} accent="#0ea5e9" />
+                            <StatTile label="邀请注册用户" value={stats?.invitedUsers} accent="#10b981" />
                         </Box>
 
                         <Paper elevation={0} sx={{ border: "1px solid #dfe7f0", borderRadius: "8px", overflow: "hidden" }}>
@@ -292,6 +440,184 @@ export default function Admin({ userInfo }) {
                     </Paper>
                 )}
 
+                {tab === "invites" && (
+                    <Stack spacing={3}>
+                        <Paper elevation={0} sx={{ p: { xs: 2, md: 3 }, border: "1px solid #dfe7f0", borderRadius: "8px" }}>
+                            <Stack direction="row" spacing={1} alignItems="center">
+                                <Box sx={{ color: "#177dff" }}><ConfirmationNumberOutlinedIcon /></Box>
+                                <Typography variant="h6" fontWeight={900}>生成邀请码</Typography>
+                            </Stack>
+                            <Typography sx={{ mt: 0.75, mb: 2.5, color: "#66758a" }}>
+                                管理员可生成单次、指定次数或不限次数的邀请码；未登录访客可凭邀请码或注册链接自助注册普通账号。
+                            </Typography>
+                            <Stack spacing={2} sx={{ maxWidth: 680 }}>
+                                <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
+                                    <FormControl sx={{ flex: 1 }}>
+                                        <InputLabel id="admin-invite-usage-label">使用次数</InputLabel>
+                                        <Select labelId="admin-invite-usage-label" id="admin-invite-usage" label="使用次数" value={inviteUsageMode} onChange={event => setInviteUsageMode(event.target.value)}>
+                                            <MenuItem value="single">单次有效（1 次）</MenuItem>
+                                            <MenuItem value="multi">指定次数</MenuItem>
+                                            <MenuItem value="unlimited">不限次数</MenuItem>
+                                        </Select>
+                                    </FormControl>
+                                    {inviteUsageMode === "multi" && (
+                                        <TextField
+                                            label="可用次数"
+                                            type="number"
+                                            value={inviteMaxUses}
+                                            onChange={event => setInviteMaxUses(event.target.value)}
+                                            inputProps={{ min: 1, max: 1000 }}
+                                            sx={{ width: { xs: "100%", sm: 160 } }}
+                                        />
+                                    )}
+                                    <FormControl sx={{ flex: 1 }}>
+                                        <InputLabel id="admin-invite-expiry-label">有效期</InputLabel>
+                                        <Select labelId="admin-invite-expiry-label" id="admin-invite-expiry" label="有效期" value={inviteExpiryOption} onChange={event => setInviteExpiryOption(event.target.value)}>
+                                            <MenuItem value="never">永不过期</MenuItem>
+                                            <MenuItem value="7d">7 天后过期</MenuItem>
+                                            <MenuItem value="30d">30 天后过期</MenuItem>
+                                            <MenuItem value="custom">自定义日期</MenuItem>
+                                        </Select>
+                                    </FormControl>
+                                </Stack>
+                                {inviteExpiryOption === "custom" && (
+                                    <TextField
+                                        label="过期日期"
+                                        type="date"
+                                        value={inviteCustomDate}
+                                        onChange={event => setInviteCustomDate(event.target.value)}
+                                        InputLabelProps={{ shrink: true }}
+                                        inputProps={{ min: localDateInputMin() }}
+                                        sx={{ maxWidth: 260 }}
+                                    />
+                                )}
+                                <TextField
+                                    label="备注（可选）"
+                                    placeholder="例如：内测群发放 / 新朋友注册"
+                                    value={inviteNote}
+                                    onChange={event => setInviteNote(event.target.value)}
+                                    inputProps={{ maxLength: 100 }}
+                                />
+                                <Box>
+                                    <Button variant="contained" startIcon={<ConfirmationNumberOutlinedIcon />} disabled={inviteCreating} onClick={createAdminInvite}>
+                                        {inviteCreating ? "生成中..." : "生成邀请码"}
+                                    </Button>
+                                </Box>
+
+                                {latestAdminInvite && (
+                                    <Paper elevation={0} sx={{ p: 2, borderRadius: "8px", border: "1px solid #bfe0ff", bgcolor: "#f1f8ff" }}>
+                                        <Typography sx={{ fontSize: 13, fontWeight: 800, color: "#0f3d8a" }}>最新生成的邀请码</Typography>
+                                        <Typography sx={{ mt: 0.75, fontFamily: "monospace", fontSize: 22, fontWeight: 900, letterSpacing: "0.08em", color: "#102033" }}>
+                                            {latestAdminInvite.formatted_code}
+                                        </Typography>
+                                        <Typography variant="caption" sx={{ display: "block", mt: 0.5, color: "#52657c", wordBreak: "break-all" }}>
+                                            {inviteShareUrl(latestAdminInvite.formatted_code)}
+                                        </Typography>
+                                        <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
+                                            <Button size="small" variant="contained" startIcon={<LinkIcon />} onClick={() => handleCopy(inviteShareUrl(latestAdminInvite.formatted_code), "注册链接")}>
+                                                复制注册链接
+                                            </Button>
+                                            <Button size="small" variant="outlined" startIcon={<ContentCopyIcon />} onClick={() => handleCopy(latestAdminInvite.formatted_code, "邀请码")}>
+                                                复制邀请码
+                                            </Button>
+                                        </Stack>
+                                    </Paper>
+                                )}
+                            </Stack>
+                        </Paper>
+
+                        <Paper elevation={0} sx={{ border: "1px solid #dfe7f0", borderRadius: "8px", overflow: "hidden" }}>
+                            <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} sx={{ p: 2 }}>
+                                <TextField
+                                    label="邀请码、备注或创建者"
+                                    value={inviteQuery}
+                                    onChange={event => setInviteQuery(event.target.value)}
+                                    fullWidth
+                                />
+                                <FormControl sx={{ minWidth: 150 }}>
+                                    <InputLabel id="admin-invite-status-label">状态</InputLabel>
+                                    <Select labelId="admin-invite-status-label" id="admin-invite-status" label="状态" value={inviteStatus} onChange={event => setInviteStatus(event.target.value)}>
+                                        <MenuItem value="">全部</MenuItem>
+                                        <MenuItem value="active">有效</MenuItem>
+                                        <MenuItem value="exhausted">已用完</MenuItem>
+                                        <MenuItem value="expired">已过期</MenuItem>
+                                        <MenuItem value="revoked">已撤销</MenuItem>
+                                    </Select>
+                                </FormControl>
+                                <Button variant="contained" startIcon={<SearchIcon />} onClick={() => loadInvites(1)} sx={{ whiteSpace: "nowrap", flexShrink: 0 }}>查询</Button>
+                            </Stack>
+                            <Box sx={{ overflowX: "auto" }}>
+                                <Table>
+                                    <TableHead>
+                                        <TableRow>
+                                            <TableCell>邀请码 / 备注</TableCell>
+                                            <TableCell>状态</TableCell>
+                                            <TableCell>创建者</TableCell>
+                                            <TableCell>使用进度 / 已注册用户</TableCell>
+                                            <TableCell>有效期</TableCell>
+                                            <TableCell>操作</TableCell>
+                                        </TableRow>
+                                    </TableHead>
+                                    <TableBody>
+                                        {invites.items.length === 0 ? (
+                                            <TableRow>
+                                                <TableCell colSpan={6} align="center" sx={{ py: 4, color: "#8491a3" }}>
+                                                    暂无符合条件的邀请码
+                                                </TableCell>
+                                            </TableRow>
+                                        ) : invites.items.map(item => (
+                                            <TableRow key={item.id} hover>
+                                                <TableCell sx={{ whiteSpace: "nowrap" }}>
+                                                    <Typography sx={{ fontFamily: "monospace", fontWeight: 900, letterSpacing: "0.05em" }}>{item.formatted_code}</Typography>
+                                                    {item.note && <Typography variant="caption" color="text.secondary">{item.note}</Typography>}
+                                                </TableCell>
+                                                <TableCell><InviteStatusChip status={item.status} /></TableCell>
+                                                <TableCell sx={{ whiteSpace: "nowrap" }}>
+                                                    <Typography sx={{ fontWeight: 700 }}>{item.creator?.nickname || "未知"}</Typography>
+                                                    <Typography variant="caption" color="text.secondary">
+                                                        @{item.creator?.username}{item.creator?.role === "admin" ? " · 管理员" : ""}
+                                                    </Typography>
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Typography sx={{ fontWeight: 800, fontSize: 13 }}>
+                                                        {item.used_count} / {item.max_uses === null ? "不限" : item.max_uses}
+                                                    </Typography>
+                                                    {item.uses?.length > 0 && (
+                                                        <Stack direction="row" spacing={0.5} sx={{ mt: 0.5 }} flexWrap="wrap" useFlexGap>
+                                                            {item.uses.map(use => (
+                                                                <Chip key={use.id} size="small" label={`@${use.username}`} sx={{ height: 22, fontSize: 11 }} />
+                                                            ))}
+                                                        </Stack>
+                                                    )}
+                                                </TableCell>
+                                                <TableCell sx={{ whiteSpace: "nowrap" }}>{formatInviteDateTime(item.expires_at)}</TableCell>
+                                                <TableCell sx={{ whiteSpace: "nowrap" }}>
+                                                    {item.status === "active" ? (
+                                                        <Stack direction="row" spacing={0.5}>
+                                                            <Button size="small" onClick={() => handleCopy(inviteShareUrl(item.formatted_code), "注册链接")}>链接</Button>
+                                                            <Button size="small" onClick={() => handleCopy(item.formatted_code, "邀请码")}>复制</Button>
+                                                            <Button size="small" color="error" onClick={() => setConfirmRevokeInvite(item)}>撤销</Button>
+                                                        </Stack>
+                                                    ) : (
+                                                        <Typography variant="caption" color="text.secondary">—</Typography>
+                                                    )}
+                                                </TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            </Box>
+                            <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ p: 2, borderTop: "1px solid #edf2f7" }}>
+                                <Typography color="text.secondary">共 {invites.total} 个邀请码</Typography>
+                                <Stack direction="row" spacing={1}>
+                                    <Button disabled={invites.page <= 1} onClick={() => loadInvites(invites.page - 1)}>上一页</Button>
+                                    <Button disabled={invites.page >= invites.totalPages} onClick={() => loadInvites(invites.page + 1)}>下一页</Button>
+                                </Stack>
+                            </Stack>
+                        </Paper>
+                    </Stack>
+                )}
+
                 {tab === "create" && (
                     <FormPanel title="创建普通用户" description="用户名创建后不可修改，新密码至少 8 个字符。" icon={<PersonAddAlt1Icon />}>
                         <TextField label="用户名" value={createForm.username} onChange={event => setCreateForm({ ...createForm, username: event.target.value })} />
@@ -325,6 +651,11 @@ export default function Admin({ userInfo }) {
                                 </Box>
                                 <Typography color="text.secondary">创建时间：{selectedUser.created_at || "未知"}</Typography>
                                 <Typography color="text.secondary">最后登录：{selectedUser.last_login_at || "从未"}</Typography>
+                                {selectedUser.invited_by && (
+                                    <Typography color="text.secondary">
+                                        注册来源：由 {selectedUser.invited_by.inviter ? `${selectedUser.invited_by.inviter.nickname} (@${selectedUser.invited_by.inviter.username})` : "未知用户"} 邀请（邀请码 {selectedUser.invited_by.formatted_code}）
+                                    </Typography>
+                                )}
                                 {selectedUser.role === "user" && (
                                     <Paper
                                         elevation={0}
@@ -388,6 +719,58 @@ export default function Admin({ userInfo }) {
                                         </Stack>
                                     </Paper>
                                 )}
+                                {selectedUser.role === "user" && selectedUser.invite_quota && (
+                                    <Paper elevation={0} sx={{ p: { xs: 2, sm: 2.5 }, border: "1px solid #dfe7f0", borderRadius: "8px", bgcolor: "#f8fafc" }}>
+                                        <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "flex-start", sm: "center" }} justifyContent="space-between" spacing={1}>
+                                            <Box>
+                                                <Stack direction="row" alignItems="center" spacing={1}>
+                                                    <ConfirmationNumberOutlinedIcon sx={{ color: "#177dff" }} />
+                                                    <Typography sx={{ color: "#102033", fontWeight: 950, fontSize: 18 }}>邀请额度管理</Typography>
+                                                </Stack>
+                                                <Typography sx={{ mt: 0.5, color: "#66758a", fontSize: 14 }}>
+                                                    当前总额度 {selectedUser.invite_quota.effective_quota} 人（已邀请 {selectedUser.invite_quota.used_slots} · 预留 {selectedUser.invite_quota.reserved_slots} · 剩余 {selectedUser.invite_quota.remaining_slots}）
+                                                </Typography>
+                                            </Box>
+                                            <Chip size="small" label={quotaSourceLabel(selectedUser.invite_quota)} sx={{ fontWeight: 800 }} />
+                                        </Stack>
+                                        {quotaMessage && <Alert severity={quotaMessage.type} sx={{ mt: 1.5 }}>{quotaMessage.text}</Alert>}
+                                        <Divider sx={{ my: 2 }} />
+                                        <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
+                                            <TextField
+                                                label="自定义总额度（0-1000）"
+                                                type="number"
+                                                size="small"
+                                                value={quotaInput}
+                                                onChange={event => setQuotaInput(event.target.value)}
+                                                inputProps={{ min: 0, max: 1000 }}
+                                                sx={{ minWidth: 220 }}
+                                            />
+                                            <Button
+                                                variant="contained"
+                                                disabled={quotaSaving || quotaInput.trim() === ""}
+                                                onClick={() => {
+                                                    const parsed = Number(quotaInput);
+                                                    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 1000) {
+                                                        setQuotaMessage({ type: "error", text: "请输入 0-1000 的整数" });
+                                                        return;
+                                                    }
+                                                    saveUserInviteQuota(parsed, `已将邀请总额度调整为 ${parsed} 人`);
+                                                }}
+                                            >
+                                                保存自定义额度
+                                            </Button>
+                                            {selectedUser.invite_quota.quota_override !== null && (
+                                                <Button
+                                                    variant="outlined"
+                                                    disabled={quotaSaving}
+                                                    onClick={() => saveUserInviteQuota(null, "已恢复默认邀请额度")}
+                                                >
+                                                    恢复默认（{selectedUser.invite_quota.default_quota}）
+                                                </Button>
+                                            )}
+                                        </Stack>
+                                    </Paper>
+                                )}
                             </Stack>
                         )}
                     </DialogContent>
@@ -412,6 +795,19 @@ export default function Admin({ userInfo }) {
                         >
                             确认取消
                         </Button>
+                    </DialogActions>
+                </Dialog>
+
+                <Dialog open={Boolean(confirmRevokeInvite)} onClose={() => setConfirmRevokeInvite(null)}>
+                    <DialogTitle sx={{ fontWeight: 900 }}>撤销邀请码</DialogTitle>
+                    <DialogContent>
+                        <Typography color="text.secondary">
+                            确认撤销邀请码 {confirmRevokeInvite?.formatted_code} 吗？撤销后无法继续用于注册；若创建者为普通用户，未消耗的名额将退回其剩余额度。
+                        </Typography>
+                    </DialogContent>
+                    <DialogActions>
+                        <Button onClick={() => setConfirmRevokeInvite(null)}>返回</Button>
+                        <Button color="error" variant="contained" onClick={() => revokeAdminInvite(confirmRevokeInvite)}>确认撤销</Button>
                     </DialogActions>
                 </Dialog>
             </Container>
