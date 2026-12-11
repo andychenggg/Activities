@@ -8,6 +8,7 @@
   - `schema.sql`: 数据表定义（含 share_links）
   - `users.seed.json`: 默认用户种子（可用 `USERS_SEED_PATH` 覆盖）
   - `texas-holdem.js`（底池/边池纯计算）、`texas-holdem-engine.js`（线上发牌、下注、比牌纯引擎）、`texas-holdem-online.js`（线上状态推进与座位视图）、`texas-holdem-bot.js`（三档电脑）、`texas-holdem-routes.js`
+  - `big-two.js`（锄大D罚分规则与汇总，线上线下共用）、`big-two-cards.js`（牌编码、牌型识别与比较、合法出牌枚举）、`big-two-online.js`（线上一把牌的纯状态机与 `buildSeatView` 座位视图）、`big-two-bot.js`（三档电脑）、`big-two-online-routes.js`（线上牌桌 API）
   - `server.Dockerfile`（逐个 COPY 源文件：新增后端模块必须同步加一行，否则容器启动报 MODULE_NOT_FOUND）, `docker-compose.yml`
 - `client/`: Vite + React + MUI 前端
   - `src/App.jsx`: 认证状态、角色保护、模块路由、公共顶栏与分享入口
@@ -47,6 +48,8 @@
 - `/games/big-two`：锄大D牌局列表。
 - `/games/big-two/:gameId`：锄大D逐把记录与结算。
 - `/games/big-two/summary/:token`：无需登录的玩家公开战绩页。
+- `/games/big-two/online/:gameId`：锄大D线上牌桌（登录用户，大厅/对局/每把结算浮层）。
+- `/?bigtwo=<inviteToken>`：锄大D线上牌桌游客入口（坐下或观战）。
 - `/games/texas-holdem`：德州扑克现金桌列表和创建页。
 - `/games/texas-holdem/:gameId`：德州扑克登录牌桌页。
 - `/?texas=<inviteToken>`：德州扑克游客加入、实时牌桌和结束后只读统计。
@@ -116,6 +119,7 @@
 - `POST /big-two/games/:gameId/settle`、`POST /big-two/games/:gameId/reopen` — 结算与重新开启。
 - `POST /big-two/games/:gameId/players/:playerId/share` — 生成玩家 30 天公开战绩链接并使旧链接失效。
 - `GET /public/big-two/summary/:token` — 无需登录读取单个玩家的公开战绩。
+- 线上对局（schema v18，`play_mode = 'online'`）：`POST /big-two/online/games`（`turnSeconds` 15/30/60，默认 30；`allowGuests` 默认 true；`scoreMode`/`rules` 同线下）创建固定 4 人牌桌，创建者坐 0 号座位。`GET /big-two/online/games/:id` 返回快照（每次请求先在事务内推进超时与电脑行动），`POST /big-two/online/games/:id/commands` 带 `revision` 乐观锁（旧 revision 返回 409），命令：`rotate_invite`、`end_game`、`add_bot`/`set_bot_level`/`remove_seat`（创建者，大厅阶段）、`leave_seat`、`start`（需坐满 4 人且至少 1 名真人）、`set_auto`、`ready`、`play`（`cards` 为 0–51 牌编号）、`pass`。游客走 `GET /public/big-two/online/:inviteToken`、`POST .../join`（`seatIndex`、`name`，返回只出现一次的 participant token）和 `POST .../commands`（游客令牌放在 GET 的 `participantToken` 查询参数或 POST body 的 `participantToken` 字段；已登录用户凭 session 识别）；邀请令牌与游客令牌都只存哈希。牌编码 `id = (点数-3)*4 + 花色`，花色 0–3 为 ♦♣♥♠，单张大小即编号大小。完整状态只在 `big_two_online_hands.state_json`，任何返回给玩家、观众和电脑的数据都经过 `big-two-online.js` 的 `buildSeatView` 裁剪（只含自己的手牌、公开出牌记录和各家张数，本把结束后才亮出剩牌）；电脑 `big-two-bot.js` 的 `decide(view, level)` 只接收这份视图。没有后台进程：电脑延迟 `BIG_TWO_BOT_DELAY_MS`（默认 1200）、结算展示 `BIG_TWO_RESULT_DELAY_MS`（默认 8000）和超时托管都在请求内推进。每把结束写入 `big_two_rounds`/`big_two_round_results`，罚分复用 `big-two.js`；线上牌局的逐把记录、结算和重开接口返回 409，座位上的登录用户可读该牌局详情（`is_owner` 区分创建者）。`server/test/big-two-online-api.test.js` 锁定隐私边界（快照等于 `buildSeatView`、电脑输入与回放一致），`big-two-cards.test.js`、`big-two-online.test.js`、`big-two-bot.test.js` 覆盖牌型、状态机和电脑。
 - 前端引导：`client/src/components/bigTwo/`（`BigTwoGuide` 指南、`BigTwoVisuals` 示意图、`BigTwoRulesDialog` 本局规则说明）；`client/src/utils/bigTwoScoring.js` 复刻 `server/big-two.js` 的罚分公式，仅用于预览和示意图，改服务端公式时必须同步。指南折叠状态存于 localStorage `scorehub.bigTwo.guideCollapsed`。
 
 ### 斗地主记分
@@ -200,6 +204,7 @@
 - `chinese_eight_ball_games / chinese_eight_ball_score_events` 保存中式八球球局配置、状态、持久计时和逐次得分；事件固化实际加分，服务端聚合双方积分与普胜/炸清/接清次数。schema v10 为可回退的手动减分调整增加快照，schema v12 增加比赛计时。
 - `chase_score_games / chase_score_players / chase_score_events / chase_score_event_results` 保存 2/3 人追分配置、生命周期、持久计时、逐人初始分、事件快照和实际增减分；`is_manual` 标记直接改分账本项，汇总时不增加五类类型次数，schema v9、v11、v12 通过显式 migration 升级。
 - `texas_holdem_games / texas_holdem_participants / texas_holdem_seats / texas_holdem_invites / texas_holdem_hands / texas_holdem_hand_players / texas_holdem_street_entries / texas_holdem_take_results / texas_holdem_stack_adjustments / texas_holdem_loans / texas_holdem_loan_confirmations / texas_holdem_bankroll_votes / texas_holdem_events` 保存现金桌配置、参与者观战身份、座位、四街投入、Take、手末筹码复核、借贷确认和协作事件；schema v6 通过显式 migration 升级。
+- schema v18 为锄大D增加线上对局：`big_two_games.play_mode / revision / online_turn_seconds / online_allow_guests / online_status`、`big_two_players.user_id / participant_token_hash / is_bot / bot_level / auto_play / ready / last_seen_ms`，新表 `big_two_online_invites`（邀请令牌哈希）与 `big_two_online_hands`（每把完整状态，仅服务端读取）。v17 由线上斗地主占用，两者需按版本顺序合并；旧牌局默认 `offline`，行为不变。
 - schema v16 为德扑增加线上对局：`texas_holdem_games.play_mode / action_timeout_seconds / guest_can_sit / online_next_hand_at`、`texas_holdem_participants.is_bot / bot_level`、`texas_holdem_games.online_paused_at`、`texas_holdem_seats.timeout_streak / rebuy_requested_at`，新表 `texas_holdem_rebuy_approvals`（补码同意记录，`UNIQUE(seat_id, voter_participant_id)`）、`texas_holdem_online_hands`（每手完整引擎状态，仅服务端读取）与 `texas_holdem_actions`（行动日志，`UNIQUE(hand_id, seq)`，超时/暂离自动行动记 `auto_reason`）。旧牌局默认 `offline`，行为不变。
 
 ## 前端要点

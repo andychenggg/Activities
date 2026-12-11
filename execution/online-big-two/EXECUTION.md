@@ -6,30 +6,36 @@ schema：v18（依赖 v16 线上德扑、v17 线上斗地主先合并）
 
 ## 状态
 
-实施中（2026-12-11）
+实现完成，等待合并（2026-12-11）。未 push、未合并 master、未发布生产。
 
 ## 已完成
 
 - 2026-12-11 读完 CLAUDE.md、线上德扑计划、线上斗地主分支（计划、纯规则、状态机、路由、电脑、前端牌桌）和现有锄大D代码。
-- 2026-12-11 写计划并与用户逐项确认 10 条规则（见 PLAN.md“已确认规则”）。
+- 2026-12-11 写计划并与用户逐项确认 10 条规则（见 PLAN.md“已确认规则”）。提交 `d1f289e`。
+- 2026-12-11 后端：牌型规则、单把状态机与 `buildSeatView`、三档电脑、schema v18、牌桌 API、app.js 线上牌局读取/锁定。提交 `71ad6f8`。
+- 2026-12-11 前端：建局“线下记分 / 线上对局”切换、大厅、牌桌（竖屏/横屏两套布局）、每把结算浮层、游客入口 `/?bigtwo=`、记录页只读与“回到牌桌”。提交 `27d8355`。
+- 2026-12-11 文档：README、docs/USER.md、docs/DEVELOPER.md、CLAUDE.md 概览/schema/路径。
 
 ## 待办
 
-1. `server/big-two-cards.js` + 测试
-2. `server/big-two-bot.js` + 测试
-3. schema v18 migration + `schema.sql` + migration 测试
-4. `server/big-two-online.js`、`server/big-two-online-routes.js` + API/隐私测试
-5. 前端线上牌桌、建局切换、邀请页、Dashboard 标签
-6. Playwright iPhone 竖/横屏自检，四人（含电脑）打完一局
-7. 文档同步、提交
+- 合并顺序：先合并线上斗地主（v17），再合并本分支（v18）；合并后把 `server/test/migrations.test.js` 中 `[..., 16, 18]` 版本数组改为含 17，并重跑全部测试。若斗地主放弃，把本分支 migration 改号为 v17。
+- 两个分支都合并后，把共用的线上牌桌代码（`useOnlinePolling`、邀请/游客令牌、懒推进 tick、PlayingCard）抽成公共模块（见 PLAN.md“可复用部分”）。
 
 ## 涉及文件
 
-（随实施补充）
+- 后端新增：`server/big-two-cards.js`、`server/big-two-online.js`、`server/big-two-bot.js`、`server/big-two-online-routes.js`；测试 `server/test/big-two-cards.test.js`、`big-two-online.test.js`、`big-two-bot.test.js`、`big-two-online-api.test.js`。
+- 后端修改：`server/app.js`、`server/schema.sql`、`server/migrations/index.js`、`server/server.Dockerfile`、`server/test/migrations.test.js`。
+- 前端新增：`client/src/pages/BigTwoOnlineGame.jsx`、`BigTwoOnlinePublic.jsx`、`client/src/components/bigTwo/online/*`、`client/src/utils/bigTwoCards.js`。
+- 前端修改：`App.jsx`、`api/api.js`、`pages/BigTwoHome.jsx`、`pages/BigTwoGame.jsx`、`pages/Dashboard.jsx`。
 
 ## 验证结果
 
-（随实施补充）
+- `cd server && npm test`：96/96 通过（宿主 Node 20.19.6）。
+- `cd client && npm run lint`：0 error（1 个既有 warning 在 PersonTable.jsx）；`npm run build` 通过（单 chunk 超 500 kB 为已知警告）。
+- `bash dev-sh/start-dev.sh --own-backend`：本 worktree 前端 5177、后端 3004，开发库副本迁移到 v18；共享开发库未动。
+- Playwright（Chromium，iPhone 13 视口）：simtest 登录 → 建线上牌桌 → 电脑补满 → 竖屏打完第 1 把 → 切横屏 844×390 打完第 2 把，无控制台错误、无横向溢出；记录页罚分与规则一致（含 8 张以上 ×2、剩 2 翻倍）。首轮发现竖/横屏结算面板被挤压截断，已改为整桌浮层并复测通过。
+- Playwright 游客流程：未登录上下文打开 `/?bigtwo=` 邀请链接 → 坐下 → 开局后游客拿 ♦3 首出，无控制台错误。
+- 未做：真实 iOS Safari / Simulator 验收（安全区、主屏 Web App）。
 
 ## 阻塞点
 

@@ -7,7 +7,7 @@
 ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功能中心（Dashboard），包含：
 
 - 活动算账：活动、人员、支出、权重分摊、统计、最佳平账和公开只读分享。
-- 锄大D记分：逐把剩牌记录、倍率规则、结算和公开战绩链接。
+- 锄大D记分：逐把剩牌记录、倍率规则、结算和公开战绩链接；建局可选“线上对局”（固定 4 人、服务端发牌、限时出牌超时托管、三档电脑补位、游客凭链接入座，每把按线下同一规则自动记罚分）。
 - 斗地主记分：三人线下实体牌局、逐把地主/农民胜负、炸弹与春天倍率、可选的玩家单独额外翻倍（每把每人 0-9 次）、结算和登录内 PNG 战绩图。新建牌局默认“三人互补记分”（`zero_sum`），“胜方只加分”属于高级设置；引导文案和默认规则卡按互补模式解释。
 - 德州扑克简易现金桌：2-10 人、游客观战/坐下、盲注、主池/边池、Take、补码、借贷、手末筹码复核和整局只读统计；建局可选“线上对局”（服务端发牌、限时行动、自动比牌、三档电脑补位，按座位裁剪底牌）。
 - 中式八球记分：双人球局、普胜/炸清/接清实际分值、抢分结束和移动端全屏记分板。
@@ -19,7 +19,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 
 当前状态（2026-12-10 核对）：
 
-- 开发代码数据库最新 schema 为 v16（`texas_holdem_online_play`，线上德扑），以 `server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
+- 开发代码数据库最新 schema 为 v18（`big_two_online_play`，线上锄大D；v17 为线上斗地主，须先合并），以 `server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
 - 生产已完成 release `20261210094645-900a3939faab`（commit `900a393`），生产数据库为 v15；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
 - 生产状态以 `bash release-sh/deploy-prod.sh status` 的实时输出为准，不要凭本文件或记忆假设。
 
@@ -45,6 +45,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 - `server/texas-holdem.js`：德扑纯计算，包括位置、底池、边池和分配。
 - `server/texas-holdem-routes.js`：德扑登录/公开 API 和事务命令状态机。
 - `server/texas-holdem-engine.js`、`server/texas-holdem-online.js`、`server/texas-holdem-bot.js`：线上德扑纯引擎（发牌、下注、比牌、`buildSeatView` 唯一底牌裁剪点）、按请求推进的线上状态机和三档电脑（只读本座位视图）。
+- `server/big-two-cards.js`、`server/big-two-online.js`、`server/big-two-bot.js`、`server/big-two-online-routes.js`：线上锄大D牌型规则、一把牌的纯状态机（`buildSeatView` 唯一手牌裁剪点）、三档电脑（只读本座位视图）和牌桌 API；改动后跑 `big-two-online-api.test.js` 与 `big-two-bot.test.js`。
 - `server/server.Dockerfile`：逐个 COPY 后端源文件，新增后端模块必须同步加一行。
 - `server/dou-dizhu.js`、`server/dou-dizhu-routes.js`：斗地主纯计算和受登录保护的牌局 API。
 - `server/chinese-eight-ball.js`、`server/chinese-eight-ball-routes.js`：中式八球得分汇总和受登录保护的球局 API。

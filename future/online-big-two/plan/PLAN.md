@@ -5,7 +5,7 @@
 计划改动的主要文件：新增 `server/big-two-cards.js`（牌型/比较/合法出牌）、`server/big-two-bot.js`（电脑决策）、`server/big-two-online.js`（单把状态机与视图裁剪）、`server/big-two-online-routes.js`；小改 `server/app.js`（锄大D列表/详情允许线上玩家读取、线上牌局禁止手动改记录）、`server/schema.sql`、`server/migrations/index.js`、`server/server.Dockerfile`；前端新增 `client/src/pages/BigTwoOnline*.jsx`、`client/src/components/bigTwo/online/*`、`client/src/utils/bigTwoCards.js`，小改 `BigTwoHome.jsx`、`BigTwoGame.jsx`、`App.jsx`、`api.js`、`Dashboard.jsx`
 schema：占用 v18（v16 线上德扑已在 master；v17 线上斗地主在分支 `claude/online-dou-dizhu-51af96`，未合并）
 
-状态：规则已确认，实施中（2026-12-11）
+状态：实现完成，等待按 v17 → v18 顺序合并（2026-12-11）；执行记录见 `execution/online-big-two/EXECUTION.md`
 
 ## 背景
 
@@ -107,4 +107,4 @@ schema：占用 v18（v16 线上德扑已在 master；v17 线上斗地主在分�
 - 本分支基于 master（无 v17），开发时 migration 数组里 v17 缺位：v18 migration 写成不依赖 v17 的内容，测试按 master 现状验证；合并斗地主后重跑。
 - 隐私：手牌泄露是最严重缺陷，视图裁剪集中在一处并用测试锁定。
 
-最后更新：2026-12-11（规则已全部确认，开始实施）
+最后更新：2026-12-11（实现完成，待合并）
