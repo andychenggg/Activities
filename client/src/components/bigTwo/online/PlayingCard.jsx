@@ -9,7 +9,8 @@ const DIMS = {
 };
 
 // ScoreHub 自有牌面：白底圆角、左上角点数 + 花色，右下角大花色。
-export default function PlayingCard({ card, size = "md", selected = false, dimmed = false, onClick, sx }) {
+// preview：划牌时正在划过的牌，浅色高亮
+export default function PlayingCard({ card, size = "md", selected = false, preview = false, dimmed = false, onClick, sx, ...rest }) {
     const rank = cardRank(card);
     const color = isRedCard(card) ? "#d6342c" : "#16202b";
     const dims = DIMS[size];
@@ -19,6 +20,7 @@ export default function PlayingCard({ card, size = "md", selected = false, dimme
         onClick={onClick}
         aria-label={cardLabel(card)}
         aria-pressed={onClick ? selected : undefined}
+        {...rest}
         sx={{
             position: "relative",
             flex: "0 0 auto",
@@ -28,7 +30,7 @@ export default function PlayingCard({ card, size = "md", selected = false, dimme
             m: 0,
             border: "1px solid #c9d3de",
             borderRadius: size === "xs" ? "4px" : "6px",
-            bgcolor: "#fff",
+            bgcolor: preview ? "#fde68a" : "#fff",
             color,
             boxShadow: selected ? "0 6px 14px rgba(224,79,54,.45)" : "0 1px 3px rgba(16,32,51,.25)",
             transform: selected ? "translateY(-14px)" : "none",

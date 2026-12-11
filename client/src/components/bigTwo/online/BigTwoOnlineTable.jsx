@@ -22,6 +22,7 @@ import PlayingCard, { CardRow } from "./PlayingCard";
 import OnlineLobby from "./OnlineLobby";
 import { BotExplainDialog, HistoryDrawer, RulesDialog } from "./OnlineDialogs";
 import CardCounter from "./CardCounter";
+import { smartPick } from "../../../utils/bigTwoCombos";
 
 const SEATS = [0, 1, 2, 3];
 const COUNTER_STORAGE_KEY = "scorehub:big-two-counter";
@@ -154,8 +155,11 @@ function ResultPanel({ snapshot, now, onReady, mySeat, compact }) {
     </Box>;
 }
 
-function HandFan({ cards, selected, onToggle, compact, disabled }) {
+// 手牌：点一张选/取消；按住横向划过一串牌，松手后自动提出其中的牌型（顺子、同花、葫芦、对子等）。
+function HandFan({ cards, selected, onToggle, onSwipe, compact, disabled }) {
     const ref = useRef(null);
+    const drag = useRef(null);
+    const [preview, setPreview] = useState(() => new Set());
     const [width, setWidth] = useState(360);
     useLayoutEffect(() => {
         const element = ref.current;
@@ -168,13 +172,61 @@ function HandFan({ cards, selected, onToggle, compact, disabled }) {
     const size = compact ? "sm" : (width >= 560 || tall ? "lg" : "md");
     const cardWidth = CARD_WIDTH[size];
     const step = cards.length > 1 ? Math.min(cardWidth * 0.72, (width - cardWidth - 4) / (cards.length - 1)) : 0;
-    return <Box ref={ref} sx={{ width: "100%", display: "flex", justifyContent: "center", pt: "16px", touchAction: "manipulation" }}>
+    const cardAt = (x, y) => {
+        const element = document.elementFromPoint(x, y)?.closest?.("[data-card]");
+        if (!element || !ref.current?.contains(element)) return null;
+        return Number(element.getAttribute("data-card"));
+    };
+    const rangeOf = (from, to) => {
+        const a = cards.indexOf(from);
+        const b = cards.indexOf(to);
+        if (a < 0 || b < 0) return [from];
+        return cards.slice(Math.min(a, b), Math.max(a, b) + 1);
+    };
+    const onPointerDown = (event) => {
+        if (disabled || (event.pointerType === "mouse" && event.button !== 0)) return;
+        const card = cardAt(event.clientX, event.clientY);
+        if (card === null) return;
+        drag.current = { start: card, last: card, moved: false, startX: event.clientX };
+        ref.current?.setPointerCapture?.(event.pointerId);
+        setPreview(new Set([card]));
+    };
+    const onPointerMove = (event) => {
+        const state = drag.current;
+        if (!state) return;
+        // 手指轻微抖动不算划牌：横向移动超过 12px 才进入划选，否则松手按点一张处理
+        if (!state.moved && Math.abs(event.clientX - state.startX) < 12) return;
+        const card = cardAt(event.clientX, event.clientY);
+        if (card === null || card === state.last) return;
+        state.last = card;
+        state.moved = state.moved || card !== state.start;
+        setPreview(new Set(rangeOf(state.start, card)));
+    };
+    const finish = (cancelled) => {
+        const state = drag.current;
+        drag.current = null;
+        setPreview(new Set());
+        if (!state || cancelled) return;
+        if (!state.moved) onToggle(state.start);
+        else onSwipe(rangeOf(state.start, state.last));
+    };
+    return <Box
+        ref={ref}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={() => finish(false)}
+        onPointerCancel={() => finish(true)}
+        sx={{ width: "100%", display: "flex", justifyContent: "center", pt: "16px", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
+    >
         {cards.map((card, index) => <PlayingCard
             key={card}
             card={card}
+            data-card={card}
             size={size}
             selected={selected.has(card)}
-            onClick={disabled ? undefined : () => onToggle(card)}
+            preview={preview.has(card)}
+            // 指针事件已经处理了点选；这里只响应键盘（detail === 0）
+            onClick={disabled ? undefined : (event) => { if (event.detail === 0) onToggle(card); }}
             sx={{ ml: index === 0 ? 0 : `${step - cardWidth}px`, zIndex: index }}
         />)}
     </Box>;
@@ -278,6 +330,25 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
         if (next.has(card)) next.delete(card); else next.add(card);
         return next;
     });
+    // 划牌：划过的牌全都已选中就取消；已经选了别的牌时把划过的牌加进去；什么都没选时自动提出牌型
+    const swipe = (cards) => {
+        if (cards.every(card => selected.has(card))) {
+            setSelected(current => new Set([...current].filter(card => !cards.includes(card))));
+            return;
+        }
+        if (selected.size) {
+            setSelected(current => new Set([...current, ...cards]));
+            return;
+        }
+        const followLead = myTurn && lead ? lead.combo : null;
+        const picked = smartPick(cards, { lead: followLead, requiredCard: myTurn ? requiredCard : null });
+        if (!picked.length) {
+            setMessage(followLead ? `划过的牌里没有能压过${followLead.label}的` : "划过的牌凑不出对子、三条或五张牌型，可以点单张选");
+            return;
+        }
+        setMessage("");
+        setSelected(new Set(picked));
+    };
     const applyHint = () => {
         if (!hints?.length) { setMessage("没有能压过的牌，只能不要"); return; }
         const hint = hints[hintIndex % hints.length];
@@ -356,7 +427,7 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
                         onAuto={on => run("set_auto", { on })}
                     />}
                 </Stack>
-                <HandFan cards={myCards} selected={selected} onToggle={toggle} compact={compact} disabled={game.status !== "active" || status !== "playing"} />
+                <HandFan cards={myCards} selected={selected} onToggle={toggle} onSwipe={swipe} compact={compact} disabled={game.status !== "active" || status !== "playing"} />
                 {myCards.length > 1 && <Stack direction="row" justifyContent="center" sx={{ mt: 0.3 }}>
                     <Button size="small" onClick={() => setSortMode(mode => (mode === "rank" ? "suit" : "rank"))} sx={{ color: "rgba(255,255,255,.75)", fontSize: 11.5, py: 0, minHeight: 24 }}>{sortMode === "rank" ? "按花色排列" : "按点数排列"}</Button>
                 </Stack>}
