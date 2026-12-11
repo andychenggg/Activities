@@ -2,13 +2,13 @@
 
 ## 状态
 
-- 状态：开发完成，待用户验收（未 push、未合并 master、未发布生产）
+- 状态：已上线生产（release `20261211013853-67ddae073eb3`，schema v16）
 - 负责：Claude
 - 工作区：`/root/code/Activities/.claude/worktrees/quirky-mcnulty-4ab33e`（分支 `claude/quirky-mcnulty-4ab33e`）
 - 对应计划：`future/texas-holdem-online/plan/PLAN.md`
 - 开始时间：2026-12-10
 - schema：占用 v16
-- 当前阶段：7 步全部完成，等待用户在 5175 端口验收后决定合并与发布
+- 当前阶段：已合并 master、push 并发布生产（2026-12-11）
 
 ## 计划（7 步，每步一个可独立验证的提交）
 
@@ -49,9 +49,14 @@
 - **未执行 `deploy-prod.sh all`**：有待执行 migration，脚本要求在交互终端输入 `MIGRATE PROD 16`，CLAUDE.md 规定不得绕过该门禁，AI 不伪造终端代为输入。生产仍为 `900a393`、schema v15，完整性 ok、外键 0。
 - 用户回来后在服务器交互终端执行 `cd /root/code/Activities && bash release-sh/deploy-prod.sh all`，按提示输入 `MIGRATE PROD 16`；之后由 AI 核对 status、首页、`/api/auth/status` 和匿名拒绝路径，并在 CLAUDE.md 记录发布。
 
+## 生产发布完成（2026-12-11）
+
+- 用户在交互终端执行 `deploy-prod.sh all` 并输入 `MIGRATE PROD 16`：release `20261211013853-67ddae073eb3`（commit `67ddae0`），生产 schema v15 → v16，备份 `/var/backups/scorehub/20261211013853-67ddae073eb3/`（含 sha256 与 migration 前后快照）。
+- 发布后核对：`deploy-prod.sh status` 前端/后端均为新 release，currentVersion = latestVersion = 16，integrityCheck ok，外键问题 0，原有数据计数不变；后端容器重启 0 次。
+- 公网：首页、`/api/auth/status` 200；匿名访问 `/api/texas-holdem/games`、`/api/dashboard/in-progress`、`/api/dou-dizhu/games` 401；`flowbyte.page` 301 跳主域名。
+
 ## 待办
 
-- 用户验收（5175 端口，开发测试账号）后决定是否合并 master；合并后发布需要生产 migration v16（`MIGRATE PROD 16`），由用户确认。
 - 可选：真机/Simulator 验收线上牌桌底部固定操作条与安全区。
 
 ## 设计要点

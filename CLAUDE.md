@@ -17,10 +17,10 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 
 - 会员与股票仓位成本分析：会员专属，固定仓位买卖、摊薄成本、分仓合仓血缘和平仓结算。
 
-当前状态（2026-12-10 核对）：
+当前状态（2026-12-11 核对）：
 
 - 开发代码数据库最新 schema 为 v16（`texas_holdem_online_play`，线上德扑），以 `server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
-- 生产已完成 release `20261210094645-900a3939faab`（commit `900a393`），生产数据库为 v15；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
+- 生产已完成 release `20261211013853-67ddae073eb3`（commit `67ddae0`），生产数据库为 v16；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
 - 生产状态以 `bash release-sh/deploy-prod.sh status` 的实时输出为准，不要凭本文件或记忆假设。
 
 ## 技术栈
@@ -194,7 +194,7 @@ bash release-sh/deploy-prod.sh rollback
 - 生产备份：`/var/backups/scorehub/`
 - 生产数据库：`server/db-data/accounting.db`
 
-已完成的最近生产发布：release `20261210094645-900a3939faab`，commit `900a3939faab`，生产 schema v15（无 migration）。上线功能中心分组与紧凑卡片、自绘游戏图标，以及“进行中”栏（新增只读接口 `GET /api/dashboard/in-progress`）。备份位于 `/var/backups/scorehub/20261210094645-900a3939faab/`；维护已解除，首页与 `/api/auth/status` 为 HTTP 200，匿名访问 `/api/dashboard/in-progress` 与斗地主列表为 HTTP 401。
+已完成的最近生产发布：release `20261211013853-67ddae073eb3`，commit `67ddae073eb3`，生产 schema v15 → v16（migration `texas_holdem_online_play`，用户在交互终端输入 `MIGRATE PROD 16` 确认）。上线德扑线上对局（服务端发牌、限时行动、三档电脑补位、暂停与补码审批）、线上/线下模式标识与筛选、线上图文指南和规则简介，以及线上/线下按钮位顺时针轮转修复。备份位于 `/var/backups/scorehub/20261211013853-67ddae073eb3/`；维护已解除，完整性 ok、外键问题 0，首页与 `/api/auth/status` 为 HTTP 200，匿名访问德扑列表、`/api/dashboard/in-progress` 与斗地主列表为 HTTP 401。
 
 ## 单人本地开发到生产工作流
 
