@@ -39,6 +39,7 @@ function createHandState({ variant = 'classic', doublingEnabled = false, firstBi
         landlordSeat: null,
         wildRank: null,
         doubles: [null, null, null],
+        canDouble: [false, false, false],
         lead: null,
         passCount: 0,
         history: [],
@@ -58,7 +59,11 @@ function becomeLandlord(state, seat, randomInt) {
     state.landlordSeat = seat;
     state.hands[seat] = sortCards(state.hands[seat].concat(state.bottom));
     if (state.variant === 'laizi') state.wildRank = pickWildRank(randomInt);
-    if (state.doublingEnabled) {
+    // 加倍只给没轮到叫分的农民（有人直接叫 3 分，后面的人就没有叫分机会）；地主和叫过分（含不叫）的人不能加倍
+    const bidders = new Set(state.bids.map(item => item.seat_index));
+    state.canDouble = [0, 1, 2].map(item => state.doublingEnabled && item !== seat && !bidders.has(item));
+    state.doubles = state.canDouble.map(can => (can ? null : 0));
+    if (state.canDouble.some(Boolean)) {
         state.status = 'doubling';
         state.currentSeat = null;
     } else {
@@ -122,6 +127,7 @@ function applyAction(state, seat, action, { randomInt, actor = 'human', reason =
 
     if (type === 'double') {
         if (state.status !== 'doubling') throw new GameRuleError('现在不是加倍阶段', 409);
+        if (state.canDouble && !state.canDouble[seat]) throw new GameRuleError('只有没轮到叫分的农民可以加倍', 409);
         if (state.doubles[seat] !== null) throw new GameRuleError('你已经选过了', 409);
         const value = action.value ? 1 : 0;
         state.doubles[seat] = value;
@@ -198,6 +204,7 @@ function buildSeatView(state, viewerSeat = null) {
             role: roleOf(state, seat),
             bid: bid ? bid.value : null,
             doubled: state.doubles[seat],
+            can_double: state.canDouble ? Boolean(state.canDouble[seat]) : state.doubles[seat] === null,
             play_count: state.playCounts[seat],
             ...(finished ? { remaining_cards: sortCards(state.hands[seat]) } : {}),
         };

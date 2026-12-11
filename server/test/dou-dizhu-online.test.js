@@ -50,16 +50,38 @@ test('laizi reveals a wild rank only after the landlord is decided', () => {
     assert.equal(engine.buildSeatView(state, 1).hand.bottom_cards.length, 3);
 });
 
-test('doubling stage collects one choice per seat before play starts', () => {
+test('only farmers who never got a bidding turn may double', () => {
+    // 座位 0 直接叫 3 分：座位 1、2 都没轮到叫分，两人都能加倍，地主不能
     const state = engine.createHandState({ doublingEnabled: true, firstBidder: 0 });
     engine.applyAction(state, 0, { action: 'bid', value: 3 });
     assert.equal(state.status, 'doubling');
+    assert.deepEqual(engine.buildSeatView(state, 1).seats.map(seat => seat.can_double), [false, true, true]);
+    assert.throws(() => engine.applyAction(state, 0, { action: 'double', value: 1 }), /没轮到叫分/);
     engine.applyAction(state, 2, { action: 'double', value: 1 });
     assert.throws(() => engine.applyAction(state, 2, { action: 'double', value: 0 }), /已经选过/);
-    engine.applyAction(state, 0, { action: 'double', value: 0 });
+    assert.equal(state.status, 'doubling');
     engine.applyAction(state, 1, { action: 'double', value: 1 });
     assert.equal(state.status, 'playing');
+    assert.equal(state.currentSeat, 0);
     assert.deepEqual(engine.settlementInput(Object.assign(state, { status: 'finished', winnerCamp: 'landlord', springType: 'none' })).extraDoubles, [0, 1, 1]);
+
+    // 座位 0 不叫、座位 1 叫 3 分：座位 0 叫过分，只有座位 2 能加倍
+    const second = engine.createHandState({ doublingEnabled: true, firstBidder: 0 });
+    engine.applyAction(second, 0, { action: 'bid', value: 0 });
+    engine.applyAction(second, 1, { action: 'bid', value: 3 });
+    assert.deepEqual(engine.buildSeatView(second, null).seats.map(seat => seat.can_double), [false, false, true]);
+    assert.throws(() => engine.applyAction(second, 0, { action: 'double', value: 1 }), /没轮到叫分/);
+    engine.applyAction(second, 2, { action: 'double', value: 0 });
+    assert.equal(second.status, 'playing');
+
+    // 三个人都叫过分：没人能加倍，直接出牌
+    const third = engine.createHandState({ doublingEnabled: true, firstBidder: 0 });
+    engine.applyAction(third, 0, { action: 'bid', value: 1 });
+    engine.applyAction(third, 1, { action: 'bid', value: 0 });
+    engine.applyAction(third, 2, { action: 'bid', value: 2 });
+    assert.equal(third.status, 'playing');
+    assert.equal(third.landlordSeat, 2);
+    assert.deepEqual(third.doubles, [0, 0, 0]);
 });
 
 test('playing: must lead, must beat, two passes return the lead', () => {
