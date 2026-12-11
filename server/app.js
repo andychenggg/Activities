@@ -765,7 +765,7 @@ app.get('/big-two/games/:gameId', requireLogin, (req, res) => {
     if (!gameId) return res.status(400).json({ error: '牌局编号无效' });
     const game = getReadableBigTwoGame(gameId, req.userId);
     if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
-    res.json(getBigTwoDetail(game));
+    res.json({ ...getBigTwoDetail(game), is_owner: Number(game.owner_id) === Number(req.userId) });
 });
 
 app.post('/big-two/games/:gameId/rounds', requireLogin, (req, res) => {

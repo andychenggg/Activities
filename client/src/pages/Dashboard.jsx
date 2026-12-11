@@ -33,9 +33,9 @@ const SECTIONS = [
             {
                 id: "big-two",
                 name: "锄大D",
-                description: "2–4 人，每把记剩几张，自动算罚分、排名和个人战绩。",
+                description: "2–4 人线下记剩几张；也能 4 人在线上和朋友或电脑真打，自动算罚分和排名。",
                 path: "/games/big-two",
-                modes: ["线下记分"],
+                modes: ["线下记分", "线上对战"],
                 accent: "#e04f36",
                 tint: "#fff0ec",
                 icon: BigTwoIcon,

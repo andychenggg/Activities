@@ -1,0 +1,56 @@
+// 线上锄大D前端牌面工具：与 server/big-two-cards.js 的编号一致。
+// 牌号 0-51：id = (点数 - 3) * 4 + 花色；点数 14 为 A、15 为 2；花色 0..3 为 ♦ ♣ ♥ ♠（从小到大）。
+// 只负责显示；牌型识别与合法性一律以服务端为准。
+
+export const RANK_LABELS = {
+    3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9", 10: "10",
+    11: "J", 12: "Q", 13: "K", 14: "A", 15: "2",
+};
+const SUITS = ["♦", "♣", "♥", "♠"];
+
+// 牌面宽度（px），与 PlayingCard 的尺寸一致，用于计算手牌叠放
+export const CARD_WIDTH = { xs: 24, sm: 32, md: 44, lg: 52 };
+
+export const BOT_LEVEL_LABELS = { easy: "简单", normal: "普通", hard: "困难" };
+
+export const BOT_EXPLANATION = [
+    { title: "电脑看不到你的牌", text: "电脑和你看到的是同一份牌桌信息：自己的手牌、每个人出过的牌、各家剩余张数。服务端从不把别人的手牌交给电脑，这一点有自动化测试锁定。" },
+    { title: "简单", text: "能压就用最小的牌压；自己首出时出最小的单张或对子。" },
+    { title: "普通", text: "先把手牌拆成五张牌型、三条、对子和单张，小牌先走、尽量不拆好牌，留 2 和大牌收尾；有人快出完时顶大牌。" },
+    { title: "困难", text: "在普通的基础上记牌：只用已经出过的牌推算外面还剩什么，优先打外面没人要得起的牌收回出牌权，并尽早把手里的 2 打出去，减少被抓 2。" },
+    { title: "托管", text: "超时或手动托管时由普通电脑代打。每一步的理由都写在出牌记录里，每把结束后会亮出四家剩下的牌，方便核对。" },
+];
+
+export const RULE_SUMMARY = [
+    "4 人每人 13 张。点数 3 最小，然后 4 … K、A、2 最大；花色 ♠ > ♥ > ♣ > ♦。",
+    "第一把由拿 ♦3 的人先出，第一手必须带 ♦3；之后每把由上一把先出完的人先出。",
+    "可以出单张、对子、三条或五张牌型；跟牌要同样张数且更大。五张：顺子 < 同花 < 葫芦 < 金刚（四条带一） < 同花顺。",
+    "顺子可以是 A2345、23456（这两种最大），JQKA2 这类绕圈不算；同花先比点数，点数全同再比花色。",
+    "不要之后这一轮还能再出；其余三家都不要时，最后出牌的人重新首出。先出完的人赢，其余三家按剩牌记罚分。",
+];
+
+export const cardRank = (id) => Math.floor(id / 4) + 3;
+export const cardSuitIndex = (id) => id % 4;
+export const cardSuit = (id) => SUITS[id % 4];
+export const isRedCard = (id) => id % 4 === 0 || id % 4 === 2;
+export const rankLabel = (rank) => RANK_LABELS[rank] || "?";
+export const cardLabel = (id) => `${cardSuit(id)}${rankLabel(cardRank(id))}`;
+// 默认按点数从大到小；“按花色”时先按花色（♠ 在前）再按点数
+export const sortCards = (cards, mode = "rank") => cards.slice().sort((a, b) => (
+    mode === "suit" ? (cardSuitIndex(b) - cardSuitIndex(a)) || (b - a) : b - a
+));
+
+// 以“我”为基准的相对位置：下家在右、对家在上、上家在左
+export const seatRelation = (mySeat, seat) => {
+    if (mySeat === null || mySeat === undefined) return null;
+    const offset = (seat - mySeat + 4) % 4;
+    return ["我", "下家", "对家", "上家"][offset];
+};
+
+export function describeAction(entry) {
+    if (!entry) return "";
+    if (entry.action === "pass") return "不要";
+    if (entry.action === "timeout") return "超时，进入托管";
+    if (entry.action === "play") return entry.combo?.label || "出牌";
+    return entry.action;
+}

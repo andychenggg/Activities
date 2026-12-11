@@ -36,6 +36,8 @@ import AccountingHome from "./pages/AccountingHome";
 import Admin from "./pages/Admin";
 import BigTwoGame from "./pages/BigTwoGame";
 import BigTwoHome from "./pages/BigTwoHome";
+import BigTwoOnlineGame from "./pages/BigTwoOnlineGame";
+import BigTwoOnlinePublic from "./pages/BigTwoOnlinePublic";
 import BigTwoPublicSummary from "./pages/BigTwoPublicSummary";
 import BilliardsHome from "./pages/BilliardsHome";
 import ChaseScoreGame from "./pages/ChaseScoreGame";
@@ -315,6 +317,7 @@ export default function App() {
     const shareToken = new URLSearchParams(location.search).get("share");
     const bigTwoSummaryToken = location.pathname.match(/^\/games\/big-two\/summary\/([a-f0-9]+)$/i)?.[1];
     const texasHoldemInviteToken = new URLSearchParams(location.search).get("texas");
+    const bigTwoInviteToken = new URLSearchParams(location.search).get("bigtwo");
 
     useEffect(() => {
         if (shareToken || texasHoldemInviteToken) return undefined;
@@ -422,6 +425,15 @@ export default function App() {
         );
     }
 
+    if (bigTwoInviteToken) {
+        return (
+            <ThemeProvider theme={theme}>
+                <CssBaseline />
+                <BigTwoOnlinePublic token={bigTwoInviteToken} />
+            </ThemeProvider>
+        );
+    }
+
     if (texasHoldemInviteToken) {
         return (
             <ThemeProvider theme={theme}>
@@ -459,6 +471,7 @@ export default function App() {
             ) : (
                 <Routes>
                     <Route path="/login" element={<Navigate to="/" replace />} />
+                    <Route path="/games/big-two/online/:gameId" element={<BigTwoOnlineGame />} />
                     <Route
                         element={(
                             <AuthenticatedLayout

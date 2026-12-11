@@ -88,6 +88,9 @@ export default function BigTwoGame() {
 
     const isRules = detail?.game.score_mode === "rules";
     const isSettled = detail?.game.status === "settled";
+    // 线上对局的记录由系统自动生成：只读，不能手动改、结算或重开
+    const isOnline = detail?.game.play_mode === "online";
+    const locked = isSettled || isOnline;
     const playerById = useMemo(() => new Map((detail?.players || []).map(player => [player.id, player])), [detail]);
     const settlementHighlights = useMemo(() => {
         const summary = detail?.summary || [];
@@ -201,7 +204,7 @@ export default function BigTwoGame() {
                             <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mt: 0.45, minWidth: 0 }}><Typography noWrap sx={{ color: "#66758a", fontSize: 13, minWidth: 0 }}>{detail.players.map(player => player.name).join(" / ")} · {detail.game.score_mode === "rules" ? "规则记分" : "手动张数"}</Typography><Button size="small" color="secondary" startIcon={<HelpOutlineIcon />} onClick={() => setRulesOpen(true)} sx={{ flexShrink: 0, minWidth: 0, px: 0.75, py: 0, fontSize: 12 }}>怎么记分</Button></Stack>
                         </Box>
                     </Stack>
-                    {isSettled ? <Button variant="outlined" startIcon={<ReplayIcon />} onClick={reopenGame} sx={{ flexShrink: 0, whiteSpace: "nowrap" }}>重新开启</Button> : <Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={() => openRecord()} sx={{ flexShrink: 0, whiteSpace: "nowrap" }}>新增一把</Button>}
+                    {isOnline ? (!isSettled && <Button variant="contained" color="secondary" onClick={() => navigate(`/games/big-two/online/${gameId}`)} sx={{ flexShrink: 0, whiteSpace: "nowrap" }}>回到牌桌</Button>) : isSettled ? <Button variant="outlined" startIcon={<ReplayIcon />} onClick={reopenGame} sx={{ flexShrink: 0, whiteSpace: "nowrap" }}>重新开启</Button> : <Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={() => openRecord()} sx={{ flexShrink: 0, whiteSpace: "nowrap" }}>新增一把</Button>}
                 </Stack>
 
                 {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
@@ -223,9 +226,9 @@ export default function BigTwoGame() {
                 <Paper elevation={0} sx={{ border: "1px solid #dfe7f0", borderRadius: "8px", overflow: "hidden" }}>
                     <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ px: 2, py: 1.5, borderBottom: "1px solid #dfe7f0" }}>
                         <Typography sx={{ fontWeight: 900 }}>逐把记录</Typography>
-                        {isSettled && <Stack direction="row" spacing={0.65} alignItems="center" sx={{ color: "#66758a" }}><LockOutlinedIcon fontSize="small" /><Typography sx={{ fontSize: 12 }}>重新开启后可编辑</Typography></Stack>}
+                        {locked && <Stack direction="row" spacing={0.65} alignItems="center" sx={{ color: "#66758a" }}><LockOutlinedIcon fontSize="small" /><Typography sx={{ fontSize: 12 }}>{isOnline ? "线上对局自动记录" : "重新开启后可编辑"}</Typography></Stack>}
                     </Stack>
-                    {detail.rounds.length === 0 ? <Box sx={{ px: 3, py: 6, textAlign: "center", color: "#66758a" }}>还没有记录。打完第一把后点右上角「新增一把」，填每人剩几张就行。</Box> : <Box sx={{ width: "100%" }}>
+                    {detail.rounds.length === 0 ? <Box sx={{ px: 3, py: 6, textAlign: "center", color: "#66758a" }}>{isOnline ? "还没有打完的一把。每把打完会自动记在这里。" : "还没有记录。打完第一把后点右上角「新增一把」，填每人剩几张就行。"}</Box> : <Box sx={{ width: "100%" }}>
                         <Box sx={{ width: "100%", minWidth: 0 }}>
                             <Box sx={{ display: "grid", gridTemplateColumns: { xs: `34px repeat(${detail.players.length}, minmax(0, 1fr)) 48px`, sm: `62px repeat(${detail.players.length}, minmax(90px, 1fr)) 84px` }, gap: 0, bgcolor: "#f7f9fc", borderBottom: "1px solid #dfe7f0" }}>
                                 <Box sx={{ px: { xs: 0.5, sm: 1.25 }, py: 1.1, fontSize: { xs: 10, sm: 12 }, fontWeight: 800, color: "#66758a" }}>把</Box>
@@ -238,14 +241,14 @@ export default function BigTwoGame() {
                                     const result = round.results.find(item => item.player_id === player.id);
                                     return <Box key={player.id} sx={{ minWidth: 0, px: { xs: 0.2, sm: 1 }, py: 0.8, textAlign: "center" }}><Typography sx={{ fontWeight: 900, fontSize: { xs: 15, sm: 16 }, whiteSpace: "nowrap" }}>{result.remaining_cards}<Box component="span" sx={{ ml: 0.15, fontSize: { xs: 9, sm: 11 }, color: "#66758a", fontWeight: 700 }}>张</Box></Typography><RoundFlags result={result} scoreMode={detail.game.score_mode} /><Typography sx={{ mt: 0.25, color: "#66758a", fontSize: { xs: 9, sm: 11 }, whiteSpace: "nowrap" }}>罚{numberText(result.penalty)}</Typography></Box>;
                                 })}
-                                <Stack direction={{ xs: "column", sm: "row" }} spacing={0} alignItems="center" justifyContent="center"><Tooltip title="编辑这把"><span><IconButton size="small" disabled={isSettled} onClick={() => openRecord(round)} sx={{ p: { xs: 0.35, sm: 0.6 } }}><EditOutlinedIcon sx={{ fontSize: { xs: 16, sm: 20 } }} /></IconButton></span></Tooltip><Tooltip title="删除这把"><span><IconButton size="small" color="error" disabled={isSettled} onClick={() => setDeleteTarget(round)} sx={{ p: { xs: 0.35, sm: 0.6 } }}><DeleteOutlineIcon sx={{ fontSize: { xs: 16, sm: 20 } }} /></IconButton></span></Tooltip></Stack>
+                                <Stack direction={{ xs: "column", sm: "row" }} spacing={0} alignItems="center" justifyContent="center"><Tooltip title="编辑这把"><span><IconButton size="small" disabled={locked} onClick={() => openRecord(round)} sx={{ p: { xs: 0.35, sm: 0.6 } }}><EditOutlinedIcon sx={{ fontSize: { xs: 16, sm: 20 } }} /></IconButton></span></Tooltip><Tooltip title="删除这把"><span><IconButton size="small" color="error" disabled={locked} onClick={() => setDeleteTarget(round)} sx={{ p: { xs: 0.35, sm: 0.6 } }}><DeleteOutlineIcon sx={{ fontSize: { xs: 16, sm: 20 } }} /></IconButton></span></Tooltip></Stack>
                             </Box>
                             )}
                         </Box>
                     </Box>}
                 </Paper>
 
-                <Box sx={{ mt: 2.5, display: "flex", justifyContent: "flex-end" }}><Button variant="contained" color="secondary" onClick={openSettlement}>{isSettled ? "查看结算" : "结算牌局"}</Button></Box>
+                <Box sx={{ mt: 2.5, display: "flex", justifyContent: "flex-end" }}><Button variant="contained" color="secondary" onClick={openSettlement}>{isSettled || isOnline ? "查看结算" : "结算牌局"}</Button></Box>
             </Container>
 
             <BigTwoRulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} scoreMode={detail.game.score_mode} rules={detail.game.rules} />
@@ -269,7 +272,7 @@ export default function BigTwoGame() {
             <Dialog open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} fullWidth maxWidth="xs"><DialogTitle sx={{ fontWeight: 900 }}>删除这把记录？</DialogTitle><DialogContent><Typography color="text.secondary">删除后累计罚分会立即重新计算，且无法恢复。</Typography></DialogContent><DialogActions><Button onClick={() => setDeleteTarget(null)}>取消</Button><Button color="error" variant="contained" onClick={deleteRound}>删除</Button></DialogActions></Dialog>
 
             <Dialog open={settleOpen} onClose={() => !settling && setSettleOpen(false)} fullWidth maxWidth="sm" PaperProps={{ sx: { borderRadius: "8px" } }}>
-                <DialogTitle sx={{ fontWeight: 900 }}>{isSettled ? "牌局结算" : "确认结算牌局"}</DialogTitle>
+                <DialogTitle sx={{ fontWeight: 900 }}>{locked ? "牌局结算" : "确认结算牌局"}</DialogTitle>
                 <DialogContent dividers>
                     {shareMessage && <Alert severity={shareMessage.severity} sx={{ mb: 1.5 }} onClose={() => setShareMessage(null)}>{shareMessage.text}</Alert>}
                     <Typography sx={{ color: "#66758a", mb: 1.25, fontSize: 13 }}>罚分越低排名越靠前。点击链接图标可生成并复制玩家专属战绩。</Typography>
@@ -288,11 +291,11 @@ export default function BigTwoGame() {
                         {detail.summary.map(item => <Box key={item.player_id} sx={{ display: "grid", gridTemplateColumns: "minmax(90px, 1.4fr) repeat(5, minmax(34px, .62fr)) 34px", alignItems: "center", borderBottom: "1px solid #edf1f5", "&:last-child": { borderBottom: 0 } }}>
                             <Box sx={{ minWidth: 0, px: 0.7, py: 0.8 }}><Typography noWrap sx={{ fontWeight: 900, fontSize: 12 }}><Box component="span" sx={{ color: "#e04f36", mr: 0.4 }}>#{item.rank}</Box>{item.name}</Typography><Typography noWrap sx={{ mt: 0.15, color: "#8491a3", fontSize: 8.5 }}>大牌 {item.over_limit_count} 次 · 峰值 {numberText(item.highest_penalty?.penalty || 0)}</Typography></Box>
                             {[item.total_penalty, item.average_penalty, item.wins, item.twos_captured, item.caught_twos].map((value, index) => <Typography key={index} sx={{ px: 0.2, textAlign: "center", fontWeight: index === 0 ? 900 : 700, fontSize: index === 0 ? 12 : 10, color: index === 0 ? "#102033" : "#66758a" }}>{numberText(value)}</Typography>)}
-                            <Tooltip title={`生成并复制 ${item.name} 的战绩链接`}><IconButton size="small" onClick={() => sharePlayer(item)} aria-label={`生成并复制 ${item.name} 的战绩链接`} sx={{ p: 0.5 }}><LinkOutlinedIcon sx={{ fontSize: 18 }} /></IconButton></Tooltip>
+                            <Tooltip title={`生成并复制 ${item.name} 的战绩链接`}><IconButton size="small" disabled={detail.is_owner === false} onClick={() => sharePlayer(item)} aria-label={`生成并复制 ${item.name} 的战绩链接`} sx={{ p: 0.5 }}><LinkOutlinedIcon sx={{ fontSize: 18 }} /></IconButton></Tooltip>
                         </Box>)}
                     </Box>
                 </DialogContent>
-                <DialogActions sx={{ p: 2 }}><Button onClick={() => setSettleOpen(false)}>{isSettled ? "返回牌局" : "继续记分"}</Button>{!isSettled && <Button variant="contained" color="secondary" onClick={settleGame} disabled={settling}>{settling ? "正在结算" : "确认结算"}</Button>}</DialogActions>
+                <DialogActions sx={{ p: 2 }}><Button onClick={() => setSettleOpen(false)}>{locked ? "返回牌局" : "继续记分"}</Button>{!locked && <Button variant="contained" color="secondary" onClick={settleGame} disabled={settling}>{settling ? "正在结算" : "确认结算"}</Button>}</DialogActions>
             </Dialog>
         </Box>
     );

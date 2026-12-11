@@ -135,6 +135,15 @@ export const api = {
     reopenBigTwoGame: (gameId) => axios.post(`${API_BASE}/big-two/games/${gameId}/reopen`),
     createBigTwoSummaryShare: (gameId, playerId) => axios.post(`${API_BASE}/big-two/games/${gameId}/players/${playerId}/share`),
     getPublicBigTwoSummary: (token) => axios.get(`${API_BASE}/public/big-two/summary/${token}`),
+    // --- 线上锄大D ---
+    createBigTwoOnlineGame: (data) => axios.post(`${API_BASE}/big-two/online/games`, data),
+    getBigTwoOnlineGame: (gameId) => axios.get(`${API_BASE}/big-two/online/games/${gameId}`),
+    bigTwoOnlineCommand: (gameId, data) => axios.post(`${API_BASE}/big-two/online/games/${gameId}/commands`, data),
+    getPublicBigTwoOnline: (token, participantToken = "") => axios.get(`${API_BASE}/public/big-two/online/${token}`, {
+        params: participantToken ? { participantToken } : {},
+    }),
+    joinPublicBigTwoOnline: (token, data) => axios.post(`${API_BASE}/public/big-two/online/${token}/join`, data),
+    publicBigTwoOnlineCommand: (token, data) => axios.post(`${API_BASE}/public/big-two/online/${token}/commands`, data),
 
     // --- 斗地主记分 ---
     getDouDizhuGames: (q = "") => axios.get(`${API_BASE}/dou-dizhu/games`, { params: q ? { q } : {} }),
