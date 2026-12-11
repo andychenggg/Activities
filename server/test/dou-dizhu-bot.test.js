@@ -128,26 +128,63 @@ test('normal bot does not beat its teammate but does beat the landlord', () => {
     assert.match(bot.decidePlay(teammateLead, 'normal').reason, /队友/);
     const easy = bot.decidePlay(teammateLead, 'easy');
     assert.equal(easy.action, 'play', '简单电脑不区分队友');
-    // 地主上家（座位 2）的农民按小牌压
-    const landlordLead = playingView({ me, mySeat: 2, landlord: 0, lead: { seat: 0, cards: hand(4) } });
+    // 地主下家（座位 1）过小牌：用刚好压过的小牌
+    const landlordLead = playingView({ me, mySeat: 1, landlord: 0, lead: { seat: 0, cards: hand(4) } });
     const decision = bot.decidePlay(landlordLead, 'normal');
     assert.equal(decision.action, 'play');
     assert.deepEqual(decision.cards, [c(5)]);
 });
 
-test('the farmer right after the landlord tops small singles and pairs with Q or higher', () => {
+test('the door seat (landlord 上家) tops small cards; the landlord 下家 plays small over small', () => {
     const me = hand(5, 8, 9, 13, 15);
-    const single = bot.decidePlay(playingView({ me, mySeat: 1, landlord: 0, lead: { seat: 0, cards: hand(4) } }), 'normal');
+    // 地主出小单传到门板（座位 2）
+    const single = bot.decidePlay(playingView({ me, mySeat: 2, landlord: 0, lead: { seat: 0, cards: hand(4) } }), 'normal');
     assert.equal(single.action, 'play');
     assert.deepEqual(single.cards, [c(13)], '顶一张 K，不用 5 也不用 2');
-    assert.match(single.reason, /地主下家/);
+    assert.match(single.reason, /门板/);
     const pairs = hand(5, 5, 7, 7, 12, 12, 9, 15);
-    const pair = bot.decidePlay(playingView({ me: pairs, mySeat: 1, landlord: 0, lead: { seat: 0, cards: hand(3, 3) } }), 'hard');
+    const pair = bot.decidePlay(playingView({ me: pairs, mySeat: 2, landlord: 0, lead: { seat: 0, cards: hand(3, 3) } }), 'hard');
     assert.equal(pair.action, 'play');
     assert.deepEqual(pair.cards.map(card => Math.floor(card / 4) + 3), [12, 12]);
-    // 对手是另一个农民出的小牌时不触发顶牌
-    const farmerLead = bot.decidePlay(playingView({ me, mySeat: 0, landlord: 0, lead: { seat: 2, cards: hand(4) } }), 'normal');
-    assert.notDeepEqual(farmerLead.cards, [c(13)]);
+    // 队友（地主下家）出小单、地主马上要跟：门板先顶
+    const teamTop = bot.decidePlay(playingView({ me, mySeat: 2, landlord: 0, counts: [15, 12, 5], lead: { seat: 1, cards: hand(4) } }), 'normal');
+    assert.equal(teamTop.action, 'play');
+    assert.deepEqual(teamTop.cards, [c(13)]);
+    // 地主下家（座位 1）面对地主小单：过小牌，不顶
+    const lower = bot.decidePlay(playingView({ me, mySeat: 1, landlord: 0, lead: { seat: 0, cards: hand(4) } }), 'normal');
+    assert.deepEqual(lower.cards, [c(5)]);
+    // 地主下家不会去顶门板队友的牌
+    const teammate = bot.decidePlay(playingView({ me, mySeat: 1, landlord: 0, lead: { seat: 2, cards: hand(4) } }), 'normal');
+    assert.equal(teammate.action, 'pass');
+});
+
+test('the split prefers fewer singles over the longest straight', () => {
+    const labels = bot.bestDecomposition(hand(3, 3, 4, 4, 5, 6, 7, 8, 8, 9)).map(item => item.combo.label).sort();
+    assert.deepEqual(labels, ['单张 8', '对子 33', '对子 44', '顺子 5-9'].sort());
+});
+
+test('leading: small singles first (pairs if there are more), never a straight or big cards first', () => {
+    const me = hand(3, 3, 4, 4, 5, 6, 7, 8, 8, 9, 11, 15, 17);
+    const decision = bot.decidePlay(playingView({ me, mySeat: 0, landlord: 0, counts: [13, 17, 17] }), 'normal');
+    assert.equal(decision.action, 'play');
+    assert.equal(decision.cards.length, 1, '先调单');
+    assert.equal(Math.floor(decision.cards[0] / 4) + 3, 8, '最小的弱单是 8（3、4 成对，5-9 成顺子）');
+    const pairsHand = hand(3, 3, 5, 5, 9, 9, 12, 14, 15);
+    const pairLead = bot.decidePlay(playingView({ me: pairsHand, mySeat: 0, landlord: 0, counts: [9, 17, 17] }), 'normal');
+    assert.deepEqual(pairLead.cards.map(card => Math.floor(card / 4) + 3), [3, 3], '小对比小单多就打对');
+});
+
+test('endgame: with a farmer at 2 cards the landlord leads small singles and keeps big pairs to cover', () => {
+    const me = hand(3, 4, 6, 8, 15, 15, 14, 14, 13, 13);
+    const view = playingView({ me, mySeat: 0, landlord: 0, counts: [10, 2, 9] });
+    for (const level of ['normal', 'hard']) {
+        const decision = bot.decidePlay(view, level);
+        assert.equal(decision.action, 'play');
+        assert.deepEqual(decision.cards, [c(3)], `${level} 应先出单 3`);
+    }
+    // 对手剩 1 张：不出单张，出对子
+    const one = bot.decidePlay(playingView({ me, mySeat: 0, landlord: 0, counts: [10, 1, 9] }), 'normal');
+    assert.equal(one.cards.length, 2);
 });
 
 test('the landlord breaks a pair chain to stop a small pair instead of passing', () => {
