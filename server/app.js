@@ -13,6 +13,7 @@ const {
     setSessionCookie,
 } = require('./auth');
 const { insertAudit, registerUserSystemRoutes, validatePassword } = require('./user-system');
+const { getInvitedBySummary, getUserInviteQuota, registerInviteCodeRoutes } = require('./invite-codes');
 const { buildSummary, normalizeRules, parseRules } = require('./big-two');
 const { registerDouDizhuRoutes } = require('./dou-dizhu-routes');
 const { registerChineseEightBallRoutes } = require('./chinese-eight-ball-routes');
@@ -166,7 +167,8 @@ app.post('/admin/users', requireLogin, requireAdmin, (req, res) => {
     }
 });
 
-registerUserSystemRoutes(app, { db, requireLogin, requireAdmin });
+registerUserSystemRoutes(app, { db, requireLogin, requireAdmin, getUserInviteQuota, getInvitedBySummary });
+registerInviteCodeRoutes(app, { db, requireLogin, requireAdmin });
 
 /* ======================================================
    ACTIVITIES API

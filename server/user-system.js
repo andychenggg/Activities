@@ -81,7 +81,7 @@ function safeJson(value) {
     }
 }
 
-function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin }) {
+function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin, getUserInviteQuota = null, getInvitedBySummary = null }) {
     app.get('/me', requireLogin, (req, res) => {
         const user = db.prepare(`
             SELECT id, username, COALESCE(nickname, username) AS nickname, role,
@@ -500,6 +500,13 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin }) {
             expenses: scalar(`SELECT COUNT(*) AS count FROM expenses`),
             friendships: scalar(`SELECT COUNT(*) AS count FROM friendships`),
             pendingFriendRequests: scalar(`SELECT COUNT(*) AS count FROM friend_requests WHERE status = 'pending'`),
+            activeInviteCodes: scalar(`
+                SELECT COUNT(*) AS count FROM invite_codes
+                WHERE revoked_at IS NULL
+                  AND (expires_at IS NULL OR julianday(expires_at) > julianday('now'))
+                  AND (max_uses IS NULL OR used_count < max_uses)
+            `),
+            invitedUsers: scalar(`SELECT COUNT(*) AS count FROM invite_code_uses`),
         });
     });
 
@@ -561,7 +568,10 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin }) {
             WHERE u.id = ?
         `).get(req.params.id);
         if (!user) return res.status(404).json({ error: '用户不存在' });
-        res.json(withMembership(user, { includeRevokedAt: true }));
+        const payload = withMembership(user, { includeRevokedAt: true });
+        if (getUserInviteQuota) payload.invite_quota = getUserInviteQuota(db, user.id);
+        if (getInvitedBySummary) payload.invited_by = getInvitedBySummary(db, user.id);
+        res.json(payload);
     });
 
     app.patch('/admin/users/:id/membership', requireLogin, requireAdmin, (req, res) => {
@@ -703,6 +713,8 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin }) {
 
 module.exports = {
     insertAudit,
+    insertNotification,
+    normalizeNickname,
     registerUserSystemRoutes,
     validatePassword,
 };

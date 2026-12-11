@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
     role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
     nickname TEXT,
     allow_friend_requests INTEGER NOT NULL DEFAULT 1 CHECK (allow_friend_requests IN (0, 1)),
+    invite_quota_override INTEGER CHECK (invite_quota_override IS NULL OR (invite_quota_override >= 0 AND invite_quota_override <= 1000)),
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     last_login_at DATETIME
@@ -675,6 +676,31 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     FOREIGN KEY(target_user_id) REFERENCES users(id) ON DELETE SET NULL
 );
 
+CREATE TABLE IF NOT EXISTS invite_codes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT UNIQUE NOT NULL,
+    created_by_user_id INTEGER NOT NULL,
+    max_uses INTEGER CHECK (max_uses IS NULL OR (max_uses >= 1 AND max_uses <= 1000)),
+    used_count INTEGER NOT NULL DEFAULT 0 CHECK (used_count >= 0 AND (max_uses IS NULL OR used_count <= max_uses)),
+    note TEXT,
+    expires_at DATETIME,
+    revoked_at DATETIME,
+    revoked_by_user_id INTEGER,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(created_by_user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY(revoked_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS invite_code_uses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    invite_code_id INTEGER NOT NULL,
+    used_by_user_id INTEGER UNIQUE NOT NULL,
+    used_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(invite_code_id) REFERENCES invite_codes(id) ON DELETE CASCADE,
+    FOREIGN KEY(used_by_user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_user_memberships_expires_at ON user_memberships(expires_at);
 CREATE INDEX IF NOT EXISTS idx_stock_cost_books_owner_status ON stock_cost_books(owner_id, status, updated_at DESC);
@@ -701,3 +727,5 @@ CREATE INDEX IF NOT EXISTS idx_texas_holdem_hands_game_number ON texas_holdem_ha
 CREATE INDEX IF NOT EXISTS idx_texas_holdem_entries_hand_street ON texas_holdem_street_entries(hand_id, street, seat_id);
 CREATE INDEX IF NOT EXISTS idx_texas_holdem_events_game_revision ON texas_holdem_events(game_id, revision DESC);
 CREATE INDEX IF NOT EXISTS idx_texas_holdem_actions_game_participant ON texas_holdem_actions(game_id, participant_id);
+CREATE INDEX IF NOT EXISTS idx_invite_codes_creator_created ON invite_codes(created_by_user_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_invite_code_uses_code ON invite_code_uses(invite_code_id, id DESC);

@@ -83,6 +83,7 @@ module.exports = {
     ACTIVE_MEMBERSHIP_SQL,
     createRequireActiveMember,
     getMembership,
+    isoTimestamp,
     membershipRecordFromJoinedRow,
     membershipSnapshot,
     timestampMs,

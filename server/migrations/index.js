@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const LATEST_SCHEMA_VERSION = 16;
+const LATEST_SCHEMA_VERSION = 17;
 
 function tableExists(db, tableName) {
     return Boolean(db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(tableName));
@@ -287,6 +287,47 @@ const migrations = [
             `);
         },
     },
+    {
+        version: 17,
+        name: 'invite_code_registration',
+        up(db) {
+            if (tableExists(db, 'users')) {
+                addColumnIfMissing(
+                    db,
+                    'users',
+                    'invite_quota_override',
+                    'INTEGER CHECK (invite_quota_override IS NULL OR (invite_quota_override >= 0 AND invite_quota_override <= 1000))'
+                );
+            }
+            db.exec(`
+                CREATE TABLE IF NOT EXISTS invite_codes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    code TEXT UNIQUE NOT NULL,
+                    created_by_user_id INTEGER NOT NULL,
+                    max_uses INTEGER CHECK (max_uses IS NULL OR (max_uses >= 1 AND max_uses <= 1000)),
+                    used_count INTEGER NOT NULL DEFAULT 0 CHECK (used_count >= 0 AND (max_uses IS NULL OR used_count <= max_uses)),
+                    note TEXT,
+                    expires_at DATETIME,
+                    revoked_at DATETIME,
+                    revoked_by_user_id INTEGER,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(created_by_user_id) REFERENCES users(id) ON DELETE CASCADE,
+                    FOREIGN KEY(revoked_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+                );
+                CREATE TABLE IF NOT EXISTS invite_code_uses (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    invite_code_id INTEGER NOT NULL,
+                    used_by_user_id INTEGER UNIQUE NOT NULL,
+                    used_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(invite_code_id) REFERENCES invite_codes(id) ON DELETE CASCADE,
+                    FOREIGN KEY(used_by_user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS idx_invite_codes_creator_created ON invite_codes(created_by_user_id, id DESC);
+                CREATE INDEX IF NOT EXISTS idx_invite_code_uses_code ON invite_code_uses(invite_code_id, id DESC);
+            `);
+        },
+    },
 ];
 
 function initializeFreshDatabase(db) {
@@ -332,6 +373,7 @@ function getTableCounts(db) {
         'texas_holdem_hand_players', 'texas_holdem_street_entries', 'texas_holdem_take_results',
         'texas_holdem_loans', 'texas_holdem_loan_confirmations', 'texas_holdem_bankroll_votes', 'texas_holdem_stack_adjustments', 'texas_holdem_events',
         'texas_holdem_online_hands', 'texas_holdem_actions', 'texas_holdem_rebuy_approvals',
+        'invite_codes', 'invite_code_uses',
     ];
     return Object.fromEntries(tables.map(table => {
         const count = tableExists(db, table) ? db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count : 0;
