@@ -81,10 +81,14 @@ export default function DouDizhuGame() {
         try {
             setError("");
             const { data } = await api.getDouDizhuGame(gameId);
+            if (data.game.play_mode === "online") {
+                navigate(`/games/dou-dizhu/online/${gameId}`, { replace: true });
+                return;
+            }
             setDetail(data);
         } catch (requestError) { setError(requestError?.response?.data?.error || "牌局加载失败，请稍后重试。"); }
         finally { setLoading(false); }
-    }, [gameId]);
+    }, [gameId, navigate]);
     useEffect(() => {
         const timer = window.setTimeout(loadGame, 0);
         return () => window.clearTimeout(timer);

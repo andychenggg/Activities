@@ -1,0 +1,60 @@
+import { Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Drawer, IconButton, Stack, Typography } from "@mui/material";
+import CloseIcon from "@mui/icons-material/Close";
+import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
+import { BOT_EXPLANATION, describeAction } from "../../../utils/douDizhuCards";
+import { CardRow } from "./PlayingCard";
+
+export function BotExplainDialog({ open, onClose }) {
+    return <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs" PaperProps={{ sx: { borderRadius: "10px" } }}>
+        <DialogTitle sx={{ fontWeight: 900, display: "flex", alignItems: "center", gap: 1 }}><SmartToyOutlinedIcon sx={{ color: "#0d9488" }} />电脑怎么出牌？</DialogTitle>
+        <DialogContent dividers>
+            <Stack spacing={1.4}>
+                {BOT_EXPLANATION.map((item, index) => <Box key={item.title} sx={index === 0 ? { p: 1.25, borderRadius: "8px", bgcolor: "#e9f8f5", border: "1px solid #bfe6df" } : undefined}>
+                    <Typography sx={{ fontWeight: 900, fontSize: 14, color: "#102033" }}>{item.title}</Typography>
+                    <Typography sx={{ mt: 0.3, fontSize: 13, color: "#44556a", lineHeight: 1.65 }}>{item.text}</Typography>
+                </Box>)}
+            </Stack>
+        </DialogContent>
+        <DialogActions><Button onClick={onClose} variant="contained" color="secondary">知道了</Button></DialogActions>
+    </Dialog>;
+}
+
+const actorChip = (actor) => {
+    if (actor === "bot") return <Chip size="small" label="电脑" sx={{ height: 18, fontSize: 10.5, bgcolor: "#e6f4f1", color: "#0f766e", fontWeight: 800 }} />;
+    if (actor === "auto") return <Chip size="small" label="托管" sx={{ height: 18, fontSize: 10.5, bgcolor: "#fff4dd", color: "#a16207", fontWeight: 800 }} />;
+    return null;
+};
+
+export function HistoryDrawer({ open, onClose, history, nameOf, wildRank }) {
+    const entries = (history || []).slice().reverse();
+    return <Drawer anchor="bottom" open={open} onClose={onClose} PaperProps={{ sx: { maxHeight: "72%", borderTopLeftRadius: 14, borderTopRightRadius: 14 } }}>
+        <Stack direction="row" alignItems="center" sx={{ px: 2, py: 1.2, borderBottom: "1px solid #e6edf3" }}>
+            <Typography sx={{ fontWeight: 900, flex: 1 }}>出牌记录</Typography>
+            <Typography sx={{ fontSize: 12, color: "#8491a3", mr: 1 }}>电脑每一步都写了理由</Typography>
+            <IconButton aria-label="关闭出牌记录" onClick={onClose}><CloseIcon /></IconButton>
+        </Stack>
+        <Box sx={{ overflowY: "auto", px: 2, py: 1 }}>
+            {entries.length === 0 && <Typography sx={{ py: 3, textAlign: "center", color: "#8491a3" }}>这一把还没有动作</Typography>}
+            {entries.map(entry => <Box key={entry.seq} sx={{ py: 1, borderBottom: "1px solid #f0f3f6" }}>
+                <Stack direction="row" spacing={0.8} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Typography sx={{ fontSize: 12, color: "#8491a3", width: 22 }}>{entry.seq}</Typography>
+                    <Typography sx={{ fontWeight: 900, fontSize: 14 }}>{nameOf(entry.seat_index)}</Typography>
+                    {actorChip(entry.actor)}
+                    <Typography sx={{ fontSize: 14, color: entry.action === "play" ? "#0f766e" : "#44556a", fontWeight: 800 }}>{describeAction(entry)}</Typography>
+                </Stack>
+                {entry.cards?.length > 0 && <CardRow cards={entry.cards} wildRank={wildRank} size="xs" overlap={0.3} sx={{ justifyContent: "flex-start", ml: "30px", mt: 0.6 }} />}
+                {entry.reason && <Typography sx={{ ml: "30px", mt: 0.4, fontSize: 12.5, color: "#66758a", lineHeight: 1.5 }}>{entry.reason}</Typography>}
+            </Box>)}
+        </Box>
+    </Drawer>;
+}
+
+export function ChoiceDialog({ choices, onPick, onClose }) {
+    return <Dialog open={Boolean(choices)} onClose={onClose} fullWidth maxWidth="xs">
+        <DialogTitle sx={{ fontWeight: 900 }}>这手牌按哪种出？</DialogTitle>
+        <DialogContent><Typography sx={{ mb: 1.5, color: "#66758a", fontSize: 13 }}>同一组牌可以有不同的出法（比如带癞子时既能当炸弹也能当三带一），请选一种。</Typography>
+            <Stack spacing={1}>{(choices || []).map(choice => <Button key={choice.key} variant="outlined" color="secondary" onClick={() => onPick(choice.key)} sx={{ justifyContent: "flex-start", fontWeight: 800 }}>{choice.label}</Button>)}</Stack>
+        </DialogContent>
+        <DialogActions><Button onClick={onClose}>取消</Button></DialogActions>
+    </Dialog>;
+}

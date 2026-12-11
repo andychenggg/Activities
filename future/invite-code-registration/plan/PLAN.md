@@ -8,7 +8,7 @@
 - 前端接口与页面：`client/src/api/api.js`、`client/src/App.jsx`、`client/src/pages/Login.jsx`、`client/src/pages/Settings.jsx`、`client/src/pages/Admin.jsx`、`client/src/pages/Notifications.jsx`
 - 生产部署模板：`release-sh/nginx/flowbyte.page.conf`
 - 测试与文档：`server/test/migrations.test.js`、`server/test/invite-codes.test.js`（新增）、`README.md`、`docs/USER.md`、`docs/DEVELOPER.md`、`CLAUDE.md`
-schema：基于当前 `master`（v16）开发时暂定占用 v17；注：未合并分支 `claude/online-dou-dizhu-51af96`（v17）与 `claude/online-big-two-d6450b`（v18）已预占版本号，合并回 `master` 时按实际合并顺序顺延版本号并重跑 migration 测试，未合并前绝不迁移共享开发库。
+schema：占用 v19（已在合并最新 `master` v18 线上锄大D后从暂定 v17 顺延至 v19）
 
 状态：已在 worktree 分支完成实现、后端测试、前端构建、Nginx 校验与 Playwright 桌面/移动端端到端验收，待审阅后合并（执行记录见 `execution/invite-code-registration/EXECUTION.md`）
 

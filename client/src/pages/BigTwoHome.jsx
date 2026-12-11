@@ -33,6 +33,8 @@ import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
 import SearchIcon from "@mui/icons-material/Search";
 import TaskAltOutlinedIcon from "@mui/icons-material/TaskAltOutlined";
 import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
+import FormControlLabel from "@mui/material/FormControlLabel";
+import Switch from "@mui/material/Switch";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/api";
 import SiteFooter from "../components/SiteFooter";
@@ -78,6 +80,8 @@ export default function BigTwoHome() {
     const [creating, setCreating] = useState(false);
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const [guidePref, setGuidePref] = useState(readGuidePref);
+    const [createMode, setCreateMode] = useState("offline");
+    const [onlineForm, setOnlineForm] = useState({ turnSeconds: 30, allowGuests: true });
     const [form, setForm] = useState({
         name: "锄大D牌局",
         playerCount: 4,
@@ -116,6 +120,7 @@ export default function BigTwoHome() {
             scoreMode: "rules",
             rules: { ...DEFAULT_RULES, thresholds: { ...DEFAULT_RULES.thresholds } },
         });
+        setOnlineForm({ turnSeconds: 30, allowGuests: true });
         setCreateError("");
         setAdvancedOpen(false);
         setCreateOpen(true);
@@ -136,6 +141,11 @@ export default function BigTwoHome() {
         setCreating(true);
         setCreateError("");
         try {
+            if (createMode === "online") {
+                const { data } = await api.createBigTwoOnlineGame({ ...onlineForm, scoreMode: form.scoreMode, rules: form.rules });
+                navigate(`/games/big-two/online/${data.id}?invite=${encodeURIComponent(data.inviteToken)}`);
+                return;
+            }
             const { data } = await api.createBigTwoGame(form);
             navigate(`/games/big-two/${data.id}`);
         } catch (requestError) {
@@ -178,8 +188,8 @@ export default function BigTwoHome() {
                 <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ xs: "stretch", sm: "flex-end" }} spacing={2} sx={{ mb: 3 }}>
                     <Box>
                         <Typography sx={{ color: "#e04f36", fontSize: 13, fontWeight: 800, mb: 0.75 }}>BIG TWO</Typography>
-                        <Typography component="h1" variant="h4" sx={{ fontWeight: 900, color: "#102033" }}>锄大D记分</Typography>
-                        <Typography sx={{ mt: 1, color: "#66758a" }}>线下用纸牌打锄大D，每把记一下剩几张，罚分、排名和战绩自动算好。</Typography>
+                        <Typography component="h1" variant="h4" sx={{ fontWeight: 900, color: "#102033" }}>锄大D</Typography>
+                        <Typography sx={{ mt: 1, color: "#66758a" }}>线下用纸牌打，每把记一下剩几张；没带牌就开一局线上对局，4 个人（可让电脑补位）在手机上真打。罚分、排名和战绩自动算好。</Typography>
                     </Box>
                     <Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={openCreate} sx={{ py: 1.15 }}>
                         创建新局
@@ -233,7 +243,7 @@ export default function BigTwoHome() {
                                 key={game.id}
                                 component="button"
                                 type="button"
-                                onClick={() => navigate(`/games/big-two/${game.id}`)}
+                                onClick={() => navigate(game.play_mode === "online" && game.status === "active" ? `/games/big-two/online/${game.id}` : `/games/big-two/${game.id}`)}
                                 elevation={0}
                                 sx={{ p: 2.1, borderRadius: "8px", border: "1px solid #dfe7f0", borderLeft: `4px solid ${game.status === "settled" ? "#2e8b47" : "#e04f36"}`, textAlign: "left", cursor: "pointer", font: "inherit", color: "inherit", bgcolor: "#fff", "&:hover": { borderColor: "#e04f36", boxShadow: "0 10px 24px rgba(224,79,54,0.12)" } }}
                             >
@@ -242,6 +252,7 @@ export default function BigTwoHome() {
                                     <Chip size="small" label={game.status === "settled" ? "已结算" : "进行中"} color={game.status === "settled" ? "success" : "secondary"} />
                                 </Stack>
                                 <Stack direction="row" spacing={1} sx={{ mt: 1.7, color: "#66758a" }}>
+                                    {game.play_mode === "online" && <Chip size="small" color="info" label="线上" sx={{ height: 24 }} />}
                                     <Chip size="small" icon={<GroupsOutlinedIcon />} label={`${game.player_count} 人`} sx={{ height: 24, bgcolor: "#f3f6fa" }} />
                                     <Chip size="small" label={`${game.round_count} 把`} sx={{ height: 24, bgcolor: "#f3f6fa" }} />
                                     <Chip size="small" label={game.score_mode === "rules" ? "规则记分" : "手动张数"} sx={{ height: 24, bgcolor: "#f3f6fa" }} />
@@ -267,6 +278,14 @@ export default function BigTwoHome() {
                 <DialogContent sx={{ px: { xs: 2, sm: 3 }, py: 2.5, bgcolor: "#f8fafc" }}>
                     <Stack spacing={2.5}>
                         {createError && <Alert severity="error">{createError}</Alert>}
+                        <Box data-guide="play-mode">
+                            <ToggleButtonGroup exclusive fullWidth size="small" value={createMode} onChange={(_, value) => value && setCreateMode(value)} sx={{ bgcolor: "#fff" }}>
+                                <ToggleButton value="offline" sx={{ fontWeight: 900 }}>线下记分</ToggleButton>
+                                <ToggleButton value="online" sx={{ fontWeight: 900 }}>线上对局</ToggleButton>
+                            </ToggleButtonGroup>
+                            <Typography sx={{ mt: 0.6, color: "#66758a", fontSize: 12 }}>{createMode === "online" ? "没带纸牌也能打：服务端洗牌发牌，邀请朋友或让电脑补位，固定 4 人，每把打完自动记罚分。" : "大家用纸牌打，手机只负责记每把剩几张。"}</Typography>
+                        </Box>
+                        {createMode === "online" ? <OnlineCreateFields form={onlineForm} onChange={(key, value) => setOnlineForm(current => ({ ...current, [key]: value }))} /> : <>
                         <Box>
                             <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.25 }}><EditNoteOutlinedIcon sx={{ color: "#e04f36" }} /><Typography sx={{ fontWeight: 900 }}>牌局信息</Typography></Stack>
                             <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 1fr) 140px" }, gap: 1.25 }}>
@@ -280,6 +299,7 @@ export default function BigTwoHome() {
                                 {form.playerNames.map((name, index) => <TextField key={index} label={`玩家 ${index + 1}`} size="small" value={name} onChange={(event) => setForm(current => ({ ...current, playerNames: current.playerNames.map((item, position) => position === index ? event.target.value : item) }))} inputProps={{ maxLength: 20 }} />)}
                             </Box>
                         </Box>
+                        </>}
                         <Box>
                             <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.25 }}><TuneOutlinedIcon sx={{ color: "#0d9488" }} /><Typography sx={{ fontWeight: 900 }}>记分规则</Typography><Chip size="small" label={rulesAreDefault ? "默认" : "已自定义"} color={rulesAreDefault ? "default" : "warning"} sx={{ height: 22 }} /></Stack>
                             <Box sx={{ px: 1.5, py: 1.25, borderRadius: "8px", border: "1px solid #f1d6ce", bgcolor: "#fff" }}>
@@ -318,9 +338,22 @@ export default function BigTwoHome() {
                 </DialogContent>
                 <DialogActions sx={{ px: { xs: 2, sm: 3 }, py: 1.75, borderTop: "1px solid #dfe7f0", bgcolor: "#fff" }}>
                     <Button onClick={() => setCreateOpen(false)} disabled={creating}>取消</Button>
-                    <Button variant="contained" color="secondary" onClick={createGame} disabled={creating}>{creating ? "正在创建" : "创建并开始记分"}</Button>
+                    <Button variant="contained" color="secondary" onClick={createGame} disabled={creating}>{creating ? "正在创建" : createMode === "online" ? "创建线上牌桌" : "创建并开始记分"}</Button>
                 </DialogActions>
             </Dialog>
         </Box>
     );
+}
+
+// 线上对局专属设置：每步时限与游客；罚分规则与线下共用下方的“记分规则”。
+function OnlineCreateFields({ form, onChange }) {
+    return <Box sx={{ px: 1.5, py: 1.25, borderRadius: "8px", border: "1px solid #cfe0f5", borderLeft: "4px solid #2563eb", bgcolor: "#f5f9ff" }}>
+        <Typography sx={{ fontWeight: 900 }}>线上对局</Typography>
+        <Typography sx={{ mt: 0.4, fontSize: 13, color: "#33445a", lineHeight: 1.65 }}>4 人每人 13 张，第一把拿 ♦3 的人先出；先出完的人赢，其余三家按下面的记分规则罚分。创建后把邀请链接发给朋友，没人来就让电脑补位（简单 / 普通 / 困难），电脑只看自己的牌和桌上出过的牌。</Typography>
+        <Typography sx={{ mt: 1.2, mb: 0.6, fontSize: 13, fontWeight: 900 }}>每步时限（超时自动托管）</Typography>
+        <ToggleButtonGroup exclusive fullWidth size="small" value={form.turnSeconds} onChange={(_, value) => value && onChange("turnSeconds", value)} sx={{ bgcolor: "#fff" }}>
+            {[15, 30, 60].map(value => <ToggleButton key={value} value={value}>{value} 秒</ToggleButton>)}
+        </ToggleButtonGroup>
+        <FormControlLabel sx={{ mt: 1 }} control={<Switch checked={!form.allowGuests} onChange={event => onChange("allowGuests", !event.target.checked)} />} label={<Box><Typography sx={{ fontWeight: 900, fontSize: 14 }}>仅登录用户可坐下</Typography><Typography sx={{ color: "#66758a", fontSize: 12 }}>默认未登录的游客也能凭链接坐下；打开后游客只能观战。</Typography></Box>} />
+    </Box>;
 }

@@ -162,7 +162,7 @@ export default function DouDizhuGuide({ open, onToggle, onCreate }) {
                         </Box>
                         <Box sx={{ p: 1.25, borderRadius: 2, bgcolor: "#f7f9fc" }}>
                             <Typography sx={{ fontWeight: 900, fontSize: 13.5, color: "#66758a" }}>暂时不适合</Typography>
-                            <Typography sx={{ mt: 0.5, fontSize: 13, color: "#66758a", lineHeight: 1.7 }}>手边没有纸牌、想直接在手机上发牌出牌（线上对局在规划中）；四人斗地主等其他玩法。</Typography>
+                            <Typography sx={{ mt: 0.5, fontSize: 13, color: "#66758a", lineHeight: 1.7 }}>手边没有纸牌：新建时选“线上对局”，在手机上发牌出牌，人不够由电脑补位；四人斗地主等其他玩法暂不支持。</Typography>
                         </Box>
                     </Box>
 

@@ -30,8 +30,8 @@
 
 ## 待办
 
-- [ ] 待用户验收确认后按子任务拆分提交。
-- [ ] 合并回 `master` 前按届时 `master` 的 `LATEST_SCHEMA_VERSION` 校准 migration 版本号（若 `online-dou-dizhu` v17、`online-big-two` v18 先合入，则顺延为 v19）并重跑全量测试。
+- [x] 合入最新 `master`（`ab32928`，含 v17 线上斗地主与 v18 线上锄大D），将本分支 migration 顺延至 **v19** 并重跑全量测试与前端构建。
+- [ ] 待合并 `master` 后执行 `deploy-prod.test.sh` 与 `deploy-prod.sh check`，经用户确认后 push 并在交互终端输入 `MIGRATE PROD 19` 正式发布。
 
 ## 涉及文件
 

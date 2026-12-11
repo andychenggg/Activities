@@ -8,6 +8,7 @@
   - `schema.sql`: 数据表定义（含 share_links）
   - `users.seed.json`: 默认用户种子（可用 `USERS_SEED_PATH` 覆盖）
   - `texas-holdem.js`（底池/边池纯计算）、`texas-holdem-engine.js`（线上发牌、下注、比牌纯引擎）、`texas-holdem-online.js`（线上状态推进与座位视图）、`texas-holdem-bot.js`（三档电脑）、`texas-holdem-routes.js`
+  - `big-two.js`（锄大D罚分规则与汇总，线上线下共用）、`big-two-cards.js`（牌编码、牌型识别与比较、合法出牌枚举）、`big-two-online.js`（线上一把牌的纯状态机与 `buildSeatView` 座位视图）、`big-two-bot.js`（三档电脑）、`big-two-online-routes.js`（线上牌桌 API）
   - `server.Dockerfile`（逐个 COPY 源文件：新增后端模块必须同步加一行，否则容器启动报 MODULE_NOT_FOUND）, `docker-compose.yml`
 - `client/`: Vite + React + MUI 前端
   - `src/App.jsx`: 认证状态、角色保护、模块路由、公共顶栏与分享入口
@@ -47,12 +48,16 @@
 - `/games/big-two`：锄大D牌局列表。
 - `/games/big-two/:gameId`：锄大D逐把记录与结算。
 - `/games/big-two/summary/:token`：无需登录的玩家公开战绩页。
+- `/games/big-two/online/:gameId`：锄大D线上牌桌（登录用户，大厅/对局/每把结算浮层）。
+- `/?bigtwo=<inviteToken>`：锄大D线上牌桌游客入口（坐下或观战）。
 - `/games/texas-holdem`：德州扑克现金桌列表和创建页。
 - `/games/texas-holdem/:gameId`：德州扑克登录牌桌页。
 - `/?texas=<inviteToken>`：德州扑克游客加入、实时牌桌和结束后只读统计。
 - `/games/dou-dizhu`：斗地主牌局列表与创建页。
 - `/games/dou-dizhu/:gameId`：斗地主逐把记录页。
 - `/games/dou-dizhu/:gameId/summary`：登录内战况总结与 PNG 战绩图下载页。
+- `/games/dou-dizhu/online/:gameId`：斗地主线上牌桌（登录，全屏，不套 AppBar）；线上局访问 `/games/dou-dizhu/:gameId` 会自动跳转到这里。
+- `/?doudizhu=<inviteToken>`：斗地主线上对局邀请页，游客起名坐下或观战，顶层短路入口。
 - `/games/billiards`：桌球记分首页，展示中式八球和追分记分入口。
 - `/games/billiards/chinese-eight-ball`：中式八球球局列表、搜索与创建页。
 - `/games/billiards/chinese-eight-ball/:gameId`：中式八球详情、设置和全屏记分板。
@@ -116,6 +121,7 @@
 - `POST /big-two/games/:gameId/settle`、`POST /big-two/games/:gameId/reopen` — 结算与重新开启。
 - `POST /big-two/games/:gameId/players/:playerId/share` — 生成玩家 30 天公开战绩链接并使旧链接失效。
 - `GET /public/big-two/summary/:token` — 无需登录读取单个玩家的公开战绩。
+- 线上对局（schema v18，`play_mode = 'online'`）：`POST /big-two/online/games`（`turnSeconds` 15/30/60，默认 30；`allowGuests` 默认 true；`scoreMode`/`rules` 同线下）创建固定 4 人牌桌，创建者坐 0 号座位。`GET /big-two/online/games/:id` 返回快照（每次请求先在事务内推进超时与电脑行动），`POST /big-two/online/games/:id/commands` 带 `revision` 乐观锁（旧 revision 返回 409；比较时接受请求内惰性推进之前或之后的 revision，避免电脑刚出完牌就让玩家操作作废；`set_auto`、`pause`、`resume`、`ready`、`end_game` 只表达意图，不比较 revision），命令：`rotate_invite`、`end_game`、`add_bot`/`set_bot_level`/`remove_seat`（创建者，大厅阶段）、`leave_seat`、`start`（需坐满 4 人且至少 1 名真人）、`pause` / `resume`（任一在座真人；暂停时 `tick` 不推进，其他对局命令返回 409；继续时把本把 `turn_started_ms`、`turn_deadline_ms`、`finished_ms` 顺延暂停时长；`end_game` 清除暂停）、`set_auto`、`ready`、`play`（`cards` 为 0–51 牌编号）、`pass`。快照 `game.paused / paused_at_ms / paused_by` 供前端冻结倒计时。划牌提牌在 `client/src/utils/bigTwoCombos.js`（`identify` / `generatePlays` 与服务端 `big-two-cards.js` 同逻辑，`smartPick` 挑牌），`server/test/big-two-combos-parity.test.js` 动态 import 该前端文件校验两边一致且提出的牌服务端都认可；发布预检只挂载 server 目录时该测试自动跳过。记牌器纯前端计算（`client/src/utils/bigTwoCards.js` 的 `unseenByRank`，只用本人手牌和公开出牌记录）。电脑残局逻辑在 `big-two-bot.js` 的 `endgamePlan` / `decideEndgame`：有对手 ≤2 张且自己还要 ≥3 手（或对手 ≤3 张且自己 ≥5 手）视为跑不了，按默认档位估“现在结束”的罚分，自己 ≤7 张且低于另外两家平均则放走，否则顶住。游客走 `GET /public/big-two/online/:inviteToken`、`POST .../join`（`seatIndex`、`name`，返回只出现一次的 participant token）和 `POST .../commands`（游客令牌放在 GET 的 `participantToken` 查询参数或 POST body 的 `participantToken` 字段；已登录用户凭 session 识别）；邀请令牌与游客令牌都只存哈希。牌编码 `id = (点数-3)*4 + 花色`，花色 0–3 为 ♦♣♥♠，单张大小即编号大小。完整状态只在 `big_two_online_hands.state_json`，任何返回给玩家、观众和电脑的数据都经过 `big-two-online.js` 的 `buildSeatView` 裁剪（只含自己的手牌、公开出牌记录和各家张数，本把结束后才亮出剩牌）；电脑 `big-two-bot.js` 的 `decide(view, level)` 只接收这份视图。没有后台进程：电脑延迟 `BIG_TWO_BOT_DELAY_MS`（默认 1200）、结算展示 `BIG_TWO_RESULT_DELAY_MS`（默认 8000）和超时托管都在请求内推进。每把结束写入 `big_two_rounds`/`big_two_round_results`，罚分复用 `big-two.js`；线上牌局的逐把记录、结算和重开接口返回 409，座位上的登录用户可读该牌局详情（`is_owner` 区分创建者）。`server/test/big-two-online-api.test.js` 锁定隐私边界（快照等于 `buildSeatView`、电脑输入与回放一致），`big-two-cards.test.js`、`big-two-online.test.js`、`big-two-bot.test.js` 覆盖牌型、状态机和电脑。
 - 前端引导：`client/src/components/bigTwo/`（`BigTwoGuide` 指南、`BigTwoVisuals` 示意图、`BigTwoRulesDialog` 本局规则说明）；`client/src/utils/bigTwoScoring.js` 复刻 `server/big-two.js` 的罚分公式，仅用于预览和示意图，改服务端公式时必须同步。指南折叠状态存于 localStorage `scorehub.bigTwo.guideCollapsed`。
 
 ### 斗地主记分
@@ -125,6 +131,18 @@
 - `POST /dou-dizhu/games/:gameId/settle`、`POST /dou-dizhu/games/:gameId/reopen` — 结算或重新开启牌局。
 - 公共单价仍由底分、炸弹和春天计算；每名农民结算单价为 `公共单价 × 2^(地主额外次数 + 该农民额外次数)`，地主得失为两名农民结算单价之和。
 - 前端 `client/src/utils/douDizhuScoring.js` 复刻上述计算，仅用于建局默认规则卡、“新增一把”实时得失预览和规则弹窗；改后端算法时必须同步。建局表单默认 `scoreMode: zero_sum`（后端不设默认值）。指南组件在 `client/src/components/douDizhu/`。
+
+### 斗地主线上对局
+- 纯计算：`server/dou-dizhu-cards.js`（牌编码 0-51 为 `(点数-3)*4+花色`，52/53 小王/大王；牌型识别 `identify` 返回全部解释，`resolvePlay` 在多种牌型都合法时返回 `choices` 让玩家选；`generatePlays` 枚举可出的牌；经典洗牌用 `crypto.randomInt`，“不洗牌”按点数成团后分块发牌）、`server/dou-dizhu-bot.js`（电脑三档决策，纯函数，输入只有座位视图）、`server/dou-dizhu-online.js`（单把状态机 bidding → doubling → playing → finished/redeal，`buildSeatView` 是唯一的视图裁剪点）。
+- 路由：`server/dou-dizhu-online-routes.js`。
+  - `POST /dou-dizhu/online/games`（登录）创建线上局，返回 `{id, inviteToken}`；参数 `variant`（classic/laizi/no_shuffle）、`turnSeconds`（15/30/60）、`doublingEnabled`（仅 zero_sum）、`allowGuests`，以及与线下相同的底分和记分规则。
+  - `GET /dou-dizhu/online/games/:id`、`POST /dou-dizhu/online/games/:id/commands`：创建者或已入座的登录用户。
+  - `GET /public/dou-dizhu/:inviteToken`、`POST /public/dou-dizhu/:inviteToken/join`、`POST /public/dou-dizhu/:inviteToken/commands`：邀请链接入口；游客凭 `participantToken`（库里只存哈希）操作自己的座位，未入座者是观众。
+  - commands 统一带 `revision` 乐观锁，旧 revision 返回 409。大厅：`add_bot`、`set_bot_level`、`remove_seat`、`leave_seat`、`start`；对局：`bid`、`double`、`play{cards, comboKey}`、`pass`、`set_auto`、`ready`；创建者：`rotate_invite`、`end_game`；在座真人：`pause`、`resume`（暂停时 `tick` 不推进，其他对局命令返回 409；继续时把本把 `turn_started_ms`、`turn_deadline_ms`、`finished_ms` 按暂停时长整体顺延）。
+- 推进方式：没有后台进程。每次 GET 或命令在事务内调用 `tick`，按时间推进电脑出牌（间隔 `DOU_DIZHU_BOT_DELAY_MS`，默认 1200）、超时托管（超时即开启托管，由普通档电脑代打）和下一把开局（结果展示 `DOU_DIZHU_RESULT_DELAY_MS`，默认 8000，或所有未托管真人点“准备”）。
+- 隐私：响应里的 `table` 就是 `buildSeatView(state, 本人座位)`，电脑的输入也是同一个函数的输出；他人手牌只在一把结束后作为 `remaining_cards` 公开，底牌在地主确定后公开。`server/test/dou-dizhu-online-api.test.js` 断言 API 视图与引擎视图逐字段相等，并重放出牌记录证明每次电脑输入都等于当时的座位视图。
+- 记分：每把结束写入 `dou_dizhu_rounds` / `dou_dizhu_round_bombs`（底分 = 叫分 × 默认底分；癞子玩法软炸记 1 次、硬炸/四癞子/王炸记 2 次；加倍记为额外翻倍 1 次；只有没轮到叫分的农民可加倍，状态里的 `canDouble` 决定，视图以 `seats[].can_double` 下发，无人可加倍时跳过加倍阶段），总结页、战绩图和列表与线下共用。线上局的逐把记录、结算和重开接口返回 409，只能在牌桌里结束。
+- 前端：`client/src/pages/DouDizhuOnlineGame.jsx`、`DouDizhuOnlinePublic.jsx`，组件在 `client/src/components/douDizhu/online/`（`useOnlinePolling` 对局中每 1 秒、大厅每 2 秒轮询，忽略 revision 更旧的快照），牌面工具在 `client/src/utils/douDizhuCards.js`（含记牌器 `outstandingCounts` 和滑动提牌 `smartPick`：按本身点数从滑过的牌里挑牌型，最终仍由服务端 `resolvePlay` 判定）。电脑出牌规则：拆牌在所有顺子组合里选总手数最少、其次单牌最少的（`planStraights`）；先算“必胜接管”（用公开信息推算外面没人要得起这手、剩余最多一手可能被压就接管）；首出先调小单（小对更多时打对），顺子、三带后出，大牌留着，对手剩 1 张不出单、剩 2 张不出对；地主上家（门板）用 Q 以上顶地主或队友的小单小对，地主下家用小牌过；压牌时按“手数减大牌手数”的负担评估是否值得拆连对等组合。邀请令牌存 localStorage `scorehub:dou-dizhu-invite:<gameId>`，游客令牌存 `scorehub:dou-dizhu-guest:<inviteToken>`。
 
 ### 中式八球记分
 - `GET/POST /chinese-eight-ball/games` — 当前用户球局列表（支持 `q` 搜索）与创建；双方昵称、三类实际分值和抢分目标均在创建或更新时校验。
@@ -199,12 +217,13 @@
 - `configs / config_persons`（模板）
 - `share_links(activity_id, token UNIQUE, expires_at, created_at)`
 - `big_two_games / big_two_players / big_two_rounds / big_two_round_results / big_two_summary_shares` 保存牌局、玩家、逐把输入和公开战绩令牌；schema v2 通过显式 migration 升级。
-- `dou_dizhu_games / dou_dizhu_players / dou_dizhu_rounds / dou_dizhu_round_bombs` 保存三人斗地主的固定规则、初始积分、逐把地主/胜方/春天，以及每位玩家的炸弹和额外翻倍次数；后端纯计算模块派生公共单价、每名农民独立结算单价、分数变动和累计排行。schema v7 建立模块，schema v15 增加玩家单独额外翻倍。
+- `dou_dizhu_games / dou_dizhu_players / dou_dizhu_rounds / dou_dizhu_round_bombs` 保存三人斗地主的固定规则、初始积分、逐把地主/胜方/春天，以及每位玩家的炸弹和额外翻倍次数；后端纯计算模块派生公共单价、每名农民独立结算单价、分数变动和累计排行。schema v7 建立模块，schema v15 增加玩家单独额外翻倍。schema v17 增加线上对局：`dou_dizhu_games` 增加 `play_mode`（offline/online）、`revision` 和 `online_*` 设置列（含暂停用的 `online_paused_at_ms`、`online_paused_by`），`dou_dizhu_players` 增加 `user_id`、游客令牌哈希、电脑档位、托管和准备状态；新表 `dou_dizhu_online_invites`（邀请令牌哈希）与 `dou_dizhu_online_hands`（每把一行，`state_json` 保存完整单把状态，含所有手牌，只在服务端读取）。
 - `chinese_eight_ball_games / chinese_eight_ball_score_events` 保存中式八球球局配置、状态、持久计时和逐次得分；事件固化实际加分，服务端聚合双方积分与普胜/炸清/接清次数。schema v10 为可回退的手动减分调整增加快照，schema v12 增加比赛计时。
 - `chase_score_games / chase_score_players / chase_score_events / chase_score_event_results` 保存 2/3 人追分配置、生命周期、持久计时、逐人初始分、事件快照和实际增减分；`is_manual` 标记直接改分账本项，汇总时不增加五类类型次数，schema v9、v11、v12 通过显式 migration 升级。
 - `texas_holdem_games / texas_holdem_participants / texas_holdem_seats / texas_holdem_invites / texas_holdem_hands / texas_holdem_hand_players / texas_holdem_street_entries / texas_holdem_take_results / texas_holdem_stack_adjustments / texas_holdem_loans / texas_holdem_loan_confirmations / texas_holdem_bankroll_votes / texas_holdem_events` 保存现金桌配置、参与者观战身份、座位、四街投入、Take、手末筹码复核、借贷确认和协作事件；schema v6 通过显式 migration 升级。
+- schema v18 为锄大D增加线上对局：`big_two_games.play_mode / revision / online_turn_seconds / online_allow_guests / online_status / online_paused_at_ms / online_paused_by`、`big_two_players.user_id / participant_token_hash / is_bot / bot_level / auto_play / ready / last_seen_ms`，新表 `big_two_online_invites`（邀请令牌哈希）与 `big_two_online_hands`（每把完整状态，仅服务端读取）。v17 由线上斗地主占用，两者需按版本顺序合并；旧牌局默认 `offline`，行为不变。
 - schema v16 为德扑增加线上对局：`texas_holdem_games.play_mode / action_timeout_seconds / guest_can_sit / online_next_hand_at`、`texas_holdem_participants.is_bot / bot_level`、`texas_holdem_games.online_paused_at`、`texas_holdem_seats.timeout_streak / rebuy_requested_at`，新表 `texas_holdem_rebuy_approvals`（补码同意记录，`UNIQUE(seat_id, voter_participant_id)`）、`texas_holdem_online_hands`（每手完整引擎状态，仅服务端读取）与 `texas_holdem_actions`（行动日志，`UNIQUE(hand_id, seq)`，超时/暂离自动行动记 `auto_reason`）。旧牌局默认 `offline`，行为不变。
-- schema v17（本分支）为邀请码注册新增 `users.invite_quota_override` 列及 `invite_codes`、`invite_code_uses` 表（`used_by_user_id UNIQUE`），记录邀请码次数上限、已用次数、有效期、撤销状态与核销归属。
+- schema v19 为邀请码注册新增 `users.invite_quota_override` 列及 `invite_codes`、`invite_code_uses` 表（`used_by_user_id UNIQUE`），记录邀请码次数上限、已用次数、有效期、撤销状态与核销归属。
 
 ## 前端要点
 - 普通用户登录后进入 Dashboard，再进入具体子功能；受保护路由会在登录后恢复原目标 URL。

@@ -33,9 +33,9 @@ const SECTIONS = [
             {
                 id: "big-two",
                 name: "锄大D",
-                description: "2–4 人，每把记剩几张，自动算罚分、排名和个人战绩。",
+                description: "2–4 人线下记剩几张；也能 4 人在线上和朋友或电脑真打，自动算罚分和排名。",
                 path: "/games/big-two",
-                modes: ["线下记分"],
+                modes: ["线下记分", "线上对战"],
                 accent: "#e04f36",
                 tint: "#fff0ec",
                 icon: BigTwoIcon,
@@ -43,9 +43,9 @@ const SECTIONS = [
             {
                 id: "dou-dizhu",
                 name: "斗地主",
-                description: "3 人，每把记地主、谁赢、炸了几次，自动算积分并生成战绩图。",
+                description: "3 人，线下记地主、谁赢、炸了几次；也能在线上和朋友或电脑真打一局。",
                 path: "/games/dou-dizhu",
-                modes: ["线下记分"],
+                modes: ["线下记分", "线上对战"],
                 accent: "#0d9488",
                 tint: "#e7f8f5",
                 icon: DouDizhuIcon,
