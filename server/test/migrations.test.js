@@ -349,8 +349,8 @@ test('v15 database adds offline-default online dou dizhu columns and tables', ()
     `);
     assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [16, 17]);
     assert.equal(getCurrentVersion(db), 17);
-    assert.deepEqual(db.prepare(`SELECT play_mode, revision, online_variant, online_status, online_allow_guests FROM dou_dizhu_games WHERE id = 1`).get(), {
-        play_mode: 'offline', revision: 0, online_variant: null, online_status: null, online_allow_guests: 1,
+    assert.deepEqual(db.prepare(`SELECT play_mode, revision, online_variant, online_status, online_allow_guests, online_paused_at_ms FROM dou_dizhu_games WHERE id = 1`).get(), {
+        play_mode: 'offline', revision: 0, online_variant: null, online_status: null, online_allow_guests: 1, online_paused_at_ms: null,
     });
     assert.deepEqual(db.prepare(`SELECT name, initial_score, user_id, is_bot, auto_play FROM dou_dizhu_players WHERE id = 1`).get(), {
         name: '甲', initial_score: 5, user_id: null, is_bot: 0, auto_play: 0,

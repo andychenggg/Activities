@@ -222,6 +222,7 @@ function createOnlineService(db) {
     function tick(game, now) {
         for (let step = 0; step < 8; step += 1) {
             if (game.status !== 'active' || game.online_status !== 'playing') return;
+            if (game.online_paused_at_ms !== null && game.online_paused_at_ms !== undefined) return;
             const hand = getLatestHand(game.id);
             if (!hand) return;
             const state = JSON.parse(hand.state_json);
@@ -370,7 +371,7 @@ function createOnlineService(db) {
                         WHERE id = ?
                     `).run(JSON.stringify(state), hand.id);
                 }
-                db.prepare(`UPDATE dou_dizhu_games SET status = 'settled', settled_at = CURRENT_TIMESTAMP WHERE id = ?`).run(game.id);
+                db.prepare(`UPDATE dou_dizhu_games SET status = 'settled', settled_at = CURRENT_TIMESTAMP, online_paused_at_ms = NULL, online_paused_by = NULL WHERE id = ?`).run(game.id);
                 return { revision: bumpRevision(game) };
             }
 
@@ -425,6 +426,29 @@ function createOnlineService(db) {
             const seat = requireSeat(identity);
             const hand = getLatestHand(game.id);
             const state = JSON.parse(hand.state_json);
+            const paused = game.online_paused_at_ms !== null;
+            if (command === 'pause') {
+                if (Number(seat.is_bot)) throw new OnlineError(403, '电脑不能暂停');
+                if (paused) throw new OnlineError(409, '牌局已经暂停');
+                db.prepare(`UPDATE dou_dizhu_games SET online_paused_at_ms = ?, online_paused_by = ? WHERE id = ?`).run(now, seat.name, game.id);
+                return { revision: bumpRevision(game) };
+            }
+            if (command === 'resume') {
+                if (!paused) throw new OnlineError(409, '牌局没有暂停');
+                // 暂停期间不计时：把本把的出牌计时、截止时间和结果展示时间整体顺延
+                const delta = Math.max(0, now - Number(game.online_paused_at_ms));
+                db.prepare(`
+                    UPDATE dou_dizhu_online_hands
+                    SET turn_started_ms = turn_started_ms + ?,
+                        turn_deadline_ms = CASE WHEN turn_deadline_ms IS NULL THEN NULL ELSE turn_deadline_ms + ? END,
+                        finished_ms = CASE WHEN finished_ms IS NULL THEN NULL ELSE finished_ms + ? END
+                    WHERE id = ?
+                `).run(delta, delta, delta, hand.id);
+                db.prepare(`UPDATE dou_dizhu_games SET online_paused_at_ms = NULL, online_paused_by = NULL WHERE id = ?`).run(game.id);
+                game.online_paused_at_ms = null;
+                return { revision: bumpRevision(game) };
+            }
+            if (paused) throw new OnlineError(409, '牌局已暂停，继续后才能操作');
             if (command === 'set_auto') {
                 db.prepare(`UPDATE dou_dizhu_players SET auto_play = ? WHERE id = ?`).run(body.on ? 1 : 0, seat.id);
                 if (!body.on && state.currentSeat === seat.seat_index) saveHand(hand, state, game, now);
@@ -509,6 +533,9 @@ function createOnlineService(db) {
                     bomb_rule: game.bomb_rule,
                     spring_rule: game.spring_rule,
                     default_base_score: game.default_base_score,
+                    paused: game.online_paused_at_ms !== null,
+                    paused_at_ms: game.online_paused_at_ms === null ? null : Number(game.online_paused_at_ms),
+                    paused_by: game.online_paused_by || null,
                     revision: game.revision,
                 },
                 players: seats.map(seat => ({

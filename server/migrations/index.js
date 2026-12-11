@@ -299,6 +299,8 @@ const migrations = [
             addColumnIfMissing(db, 'dou_dizhu_games', 'online_turn_seconds', 'INTEGER CHECK (online_turn_seconds IS NULL OR online_turn_seconds IN (15, 30, 60))');
             addColumnIfMissing(db, 'dou_dizhu_games', 'online_allow_guests', 'INTEGER NOT NULL DEFAULT 1 CHECK (online_allow_guests IN (0, 1))');
             addColumnIfMissing(db, 'dou_dizhu_games', 'online_status', "TEXT CHECK (online_status IS NULL OR online_status IN ('lobby', 'playing'))");
+            addColumnIfMissing(db, 'dou_dizhu_games', 'online_paused_at_ms', 'INTEGER');
+            addColumnIfMissing(db, 'dou_dizhu_games', 'online_paused_by', 'TEXT');
             addColumnIfMissing(db, 'dou_dizhu_players', 'user_id', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
             addColumnIfMissing(db, 'dou_dizhu_players', 'participant_token_hash', 'TEXT');
             addColumnIfMissing(db, 'dou_dizhu_players', 'is_bot', 'INTEGER NOT NULL DEFAULT 0 CHECK (is_bot IN (0, 1))');

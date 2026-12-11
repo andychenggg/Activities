@@ -233,6 +233,8 @@ CREATE TABLE IF NOT EXISTS dou_dizhu_games (
     online_turn_seconds INTEGER CHECK (online_turn_seconds IS NULL OR online_turn_seconds IN (15, 30, 60)),
     online_allow_guests INTEGER NOT NULL DEFAULT 1 CHECK (online_allow_guests IN (0, 1)),
     online_status TEXT CHECK (online_status IS NULL OR online_status IN ('lobby', 'playing')),
+    online_paused_at_ms INTEGER,
+    online_paused_by TEXT,
     FOREIGN KEY(owner_id) REFERENCES users(id) ON DELETE CASCADE
 );
 

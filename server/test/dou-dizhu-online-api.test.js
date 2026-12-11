@@ -342,3 +342,56 @@ test('two bots and one human can play several full hands with laizi and doubling
         fs.rmSync(tempDir, { recursive: true, force: true });
     }
 });
+
+test('a seated player can pause: bots, timeouts and the next hand all wait, and resume shifts the clock', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scorehub-ddz-pause-'));
+    const db = new Database(path.join(tempDir, 'pause.db'));
+    db.pragma('foreign_keys = ON');
+    db.transaction(() => initializeFreshDatabase(db))();
+    db.prepare(`INSERT INTO users (username, password, role, nickname) VALUES ('solo', 'x', 'user', '独行侠')`).run();
+    process.env.DOU_DIZHU_BOT_DELAY_MS = '1000';
+    const { createOnlineService } = require('../dou-dizhu-online-routes');
+    const service = createOnlineService(db);
+    try {
+        const { id } = service.createGame({ userId: 1, nickname: '独行侠' }, {});
+        const me = { userId: 1 };
+        let now = 2_000_000;
+        let snap = service.buildResponse(id, me, now);
+        assert.throws(() => service.executeCommand(id, me, { command: 'pause', expectedRevision: snap.game.revision }, now), /还没开始/);
+        service.executeCommand(id, me, { command: 'add_bot', seatIndex: 1, expectedRevision: snap.game.revision }, now);
+        snap = service.buildResponse(id, me, now);
+        service.executeCommand(id, me, { command: 'add_bot', seatIndex: 2, expectedRevision: snap.game.revision }, now);
+        snap = service.buildResponse(id, me, now);
+        service.executeCommand(id, me, { command: 'start', expectedRevision: snap.game.revision }, now);
+        // 让到真人（座位 0）的回合
+        for (let step = 0; step < 50; step += 1) {
+            snap = service.buildResponse(id, me, now);
+            if (snap.table.hand.current_seat === 0) break;
+            now += 1100;
+        }
+        assert.equal(snap.table.hand.current_seat, 0);
+        const deadline = snap.hand.deadline_ms;
+        const historyLength = snap.table.hand.history.length;
+        service.executeCommand(id, me, { command: 'pause', expectedRevision: snap.game.revision }, now);
+        snap = service.buildResponse(id, me, now);
+        assert.equal(snap.game.paused, true);
+        assert.equal(snap.game.paused_by, '独行侠');
+        assert.throws(() => service.executeCommand(id, me, { command: 'pause', expectedRevision: snap.game.revision }, now), /已经暂停/);
+        assert.throws(() => service.executeCommand(id, me, { command: 'bid', value: 3, expectedRevision: snap.game.revision }, now), /已暂停/);
+        // 暂停期间远超截止时间：不超时、不托管、不推进
+        const later = now + 10 * 60 * 1000;
+        snap = service.buildResponse(id, me, later);
+        assert.equal(snap.table.hand.history.length, historyLength);
+        assert.equal(snap.players[0].auto_play, false);
+        service.executeCommand(id, me, { command: 'resume', expectedRevision: snap.game.revision }, later);
+        snap = service.buildResponse(id, me, later);
+        assert.equal(snap.game.paused, false);
+        assert.equal(snap.hand.deadline_ms, deadline + 10 * 60 * 1000, '截止时间按暂停时长顺延');
+        assert.equal(snap.table.hand.current_seat, 0);
+        assert.throws(() => service.executeCommand(id, me, { command: 'resume', expectedRevision: snap.game.revision }, later), /没有暂停/);
+    } finally {
+        delete process.env.DOU_DIZHU_BOT_DELAY_MS;
+        db.close();
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+});
