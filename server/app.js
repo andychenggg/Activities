@@ -15,6 +15,7 @@ const {
 const { insertAudit, registerUserSystemRoutes, validatePassword } = require('./user-system');
 const { buildSummary, normalizeRules, parseRules } = require('./big-two');
 const { registerDouDizhuRoutes } = require('./dou-dizhu-routes');
+const { registerBigTwoOnlineRoutes } = require('./big-two-online-routes');
 const { registerChineseEightBallRoutes } = require('./chinese-eight-ball-routes');
 const { registerChaseScoreRoutes } = require('./chase-score-routes');
 const { registerDashboardRoutes } = require('./dashboard-routes');
@@ -632,6 +633,18 @@ function getOwnedBigTwoGame(gameId, userId) {
     return db.prepare(`SELECT * FROM big_two_games WHERE id = ? AND owner_id = ?`).get(gameId, userId);
 }
 
+// 线上对局的玩家（非创建者）也能查看记录与排名。
+function getReadableBigTwoGame(gameId, userId) {
+    return db.prepare(`
+        SELECT g.* FROM big_two_games g
+        WHERE g.id = ? AND (g.owner_id = ? OR (g.play_mode = 'online' AND EXISTS (
+            SELECT 1 FROM big_two_players p WHERE p.game_id = g.id AND p.user_id = ?
+        )))
+    `).get(gameId, userId, userId);
+}
+
+const BIG_TWO_ONLINE_LOCKED = '线上对局的记录由系统自动生成，不能手动修改';
+
 function getBigTwoDetail(game) {
     const players = db.prepare(`
         SELECT id, game_id, seat_index, name
@@ -706,11 +719,13 @@ app.get('/big-two/games', requireLogin, (req, res) => {
             GROUP_CONCAT(p.name, ' / ') AS player_names
         FROM big_two_games g
         LEFT JOIN big_two_players p ON p.game_id = g.id
-        WHERE g.owner_id = ? AND (? = '' OR g.name LIKE '%' || ? || '%')
+        WHERE (g.owner_id = ? OR (g.play_mode = 'online' AND EXISTS (
+            SELECT 1 FROM big_two_players mine WHERE mine.game_id = g.id AND mine.user_id = ?
+        ))) AND (? = '' OR g.name LIKE '%' || ? || '%')
         GROUP BY g.id
         ORDER BY g.updated_at DESC, g.id DESC
-    `).all(req.userId, query, query);
-    res.json(games.map(game => ({ ...game, rules: parseRules(game.rules_json) })));
+    `).all(req.userId, req.userId, query, query);
+    res.json(games.map(game => ({ ...game, rules: parseRules(game.rules_json), is_owner: Number(game.owner_id) === Number(req.userId) })));
 });
 
 app.post('/big-two/games', requireLogin, (req, res) => {
@@ -748,7 +763,7 @@ app.post('/big-two/games', requireLogin, (req, res) => {
 app.get('/big-two/games/:gameId', requireLogin, (req, res) => {
     const gameId = parsePositiveId(req.params.gameId);
     if (!gameId) return res.status(400).json({ error: '牌局编号无效' });
-    const game = getOwnedBigTwoGame(gameId, req.userId);
+    const game = getReadableBigTwoGame(gameId, req.userId);
     if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
     res.json(getBigTwoDetail(game));
 });
@@ -758,6 +773,7 @@ app.post('/big-two/games/:gameId/rounds', requireLogin, (req, res) => {
     if (!gameId) return res.status(400).json({ error: '牌局编号无效' });
     const game = getOwnedBigTwoGame(gameId, req.userId);
     if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
+    if (game.play_mode === 'online') return res.status(409).json({ error: BIG_TWO_ONLINE_LOCKED });
     if (game.status === 'settled') return res.status(409).json({ error: '牌局已结算，请先重新开启' });
     const players = db.prepare(`SELECT id FROM big_two_players WHERE game_id = ?`).all(gameId);
     const validated = validateBigTwoResults(req.body.results, players, game.score_mode);
@@ -783,6 +799,7 @@ app.put('/big-two/games/:gameId/rounds/:roundId', requireLogin, (req, res) => {
     if (!gameId || !roundId) return res.status(400).json({ error: '牌局或记录编号无效' });
     const game = getOwnedBigTwoGame(gameId, req.userId);
     if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
+    if (game.play_mode === 'online') return res.status(409).json({ error: BIG_TWO_ONLINE_LOCKED });
     if (game.status === 'settled') return res.status(409).json({ error: '牌局已结算，请先重新开启' });
     const round = db.prepare(`SELECT id FROM big_two_rounds WHERE id = ? AND game_id = ?`).get(roundId, gameId);
     if (!round) return res.status(404).json({ error: '该把记录不存在' });
@@ -809,6 +826,7 @@ app.delete('/big-two/games/:gameId/rounds/:roundId', requireLogin, (req, res) =>
     if (!gameId || !roundId) return res.status(400).json({ error: '牌局或记录编号无效' });
     const game = getOwnedBigTwoGame(gameId, req.userId);
     if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
+    if (game.play_mode === 'online') return res.status(409).json({ error: BIG_TWO_ONLINE_LOCKED });
     if (game.status === 'settled') return res.status(409).json({ error: '牌局已结算，请先重新开启' });
     const deleted = db.transaction(() => {
         const result = db.prepare(`DELETE FROM big_two_rounds WHERE id = ? AND game_id = ?`).run(roundId, gameId);
@@ -824,6 +842,7 @@ app.post('/big-two/games/:gameId/settle', requireLogin, (req, res) => {
     if (!gameId) return res.status(400).json({ error: '牌局编号无效' });
     const game = getOwnedBigTwoGame(gameId, req.userId);
     if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
+    if (game.play_mode === 'online') return res.status(409).json({ error: '线上对局请在牌桌里结束' });
     db.prepare(`UPDATE big_two_games SET status = 'settled', settled_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(gameId);
     res.json({ success: true });
 });
@@ -833,6 +852,7 @@ app.post('/big-two/games/:gameId/reopen', requireLogin, (req, res) => {
     if (!gameId) return res.status(400).json({ error: '牌局编号无效' });
     const game = getOwnedBigTwoGame(gameId, req.userId);
     if (!game) return res.status(404).json({ error: '牌局不存在或无权限访问' });
+    if (game.play_mode === 'online') return res.status(409).json({ error: '线上对局请在牌桌里结束' });
     db.prepare(`UPDATE big_two_games SET status = 'active', settled_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(gameId);
     res.json({ success: true });
 });
@@ -948,6 +968,7 @@ app.get('/activities/:id/stats', requireLogin, (req, res) => {
 });
 
 registerDouDizhuRoutes(app, { db, requireLogin });
+registerBigTwoOnlineRoutes(app, { db, requireLogin });
 registerChineseEightBallRoutes(app, { db, requireLogin });
 registerChaseScoreRoutes(app, { db, requireLogin });
 registerDashboardRoutes(app, { db, requireLogin });

@@ -1,0 +1,274 @@
+// 锄大D电脑玩家：纯函数，唯一输入是服务端为该座位裁剪后的视图（与真人客户端收到的同一份）。
+// 视图里只有自己的手牌和桌上公开信息（出牌记录、各家剩余张数、当前要压的牌）。
+const {
+    RANK_ACE,
+    RANK_TWO,
+    SEQUENCES,
+    beats,
+    cardId,
+    cardLabel,
+    cardRank,
+    cardSuit,
+    compareCombos,
+    createDeck,
+    generatePlays,
+    identify,
+    strongestBySize,
+} = require('./big-two-cards');
+
+const LEVELS = ['easy', 'normal', 'hard'];
+const LEVEL_LABELS = { easy: '简单', normal: '普通', hard: '困难' };
+const MAX_FOLLOW_CANDIDATES = 60;
+
+const BOT_EXPLANATION = [
+    '电脑和你看到的是同一份牌桌信息：自己的手牌、每个人出过的牌、各家剩余张数。服务端从不把别人的手牌交给电脑。',
+    '简单：能压就用最小的牌压；自己首出时出最小的单张或对子。',
+    '普通：先把手牌拆成五张牌型、三条、对子和单张，小牌先走、尽量不拆好牌，留 2 和大牌收尾；有人快出完时顶大牌。',
+    '困难：在普通的基础上记牌——只用已经出过的牌推算外面还剩什么，优先打外面没人要得起的牌收回出牌权，并尽早把手里的 2 打出去，减少被抓 2。',
+    '托管时由普通电脑代打。每一步的理由都写在出牌记录里，每把结束会亮出四家剩下的牌。',
+];
+
+/* ---------------- 手牌拆分 ---------------- */
+
+function byRank(cards) {
+    const groups = new Map();
+    cards.slice().sort((a, b) => a - b).forEach(card => {
+        const rank = cardRank(card);
+        if (!groups.has(rank)) groups.set(rank, []);
+        groups.get(rank).push(card);
+    });
+    return groups;
+}
+
+const keyOf = cards => cards.slice().sort((a, b) => a - b).join(',');
+
+// 手里能组成的五张牌型（每种只取一个“用小牌”的代表，避免组合爆炸）
+function fiveCandidates(cards) {
+    const groups = byRank(cards);
+    const has = new Set(cards);
+    const found = new Map();
+    const add = (list) => {
+        const combo = identify(list);
+        if (combo && combo.size === 5) found.set(keyOf(list), { cards: combo.cards, combo });
+    };
+    SEQUENCES.forEach(sequence => {
+        if (!sequence.ranks.every(rank => groups.has(rank))) return;
+        add(sequence.ranks.map(rank => groups.get(rank)[0]));
+        for (let suit = 0; suit < 4; suit += 1) {
+            const list = sequence.ranks.map(rank => cardId(rank, suit));
+            if (list.every(card => has.has(card))) add(list);
+        }
+    });
+    for (let suit = 0; suit < 4; suit += 1) {
+        const suited = cards.filter(card => cardSuit(card) === suit).sort((a, b) => a - b);
+        if (suited.length >= 5) add(suited.slice(0, 5));
+    }
+    const ranks = [...groups.keys()];
+    ranks.filter(rank => groups.get(rank).length >= 3).forEach(tripleRank => {
+        const pairRanks = ranks.filter(rank => rank !== tripleRank && groups.get(rank).length >= 2)
+            .sort((a, b) => (groups.get(a).length === 2 ? 0 : 1) - (groups.get(b).length === 2 ? 0 : 1) || a - b);
+        if (pairRanks.length) add([...groups.get(tripleRank).slice(0, 3), ...groups.get(pairRanks[0]).slice(0, 2)]);
+    });
+    ranks.filter(rank => groups.get(rank).length === 4).forEach(quadRank => {
+        const kickers = cards.filter(card => cardRank(card) !== quadRank)
+            .sort((a, b) => (groups.get(cardRank(a)).length === 1 ? 0 : 1) - (groups.get(cardRank(b)).length === 1 ? 0 : 1) || a - b);
+        if (kickers.length) add([...groups.get(quadRank), kickers[0]]);
+    });
+    return [...found.values()];
+}
+
+// 去掉五张牌型后，剩下的按点数分组：四张拆成两对
+function restGroups(cards) {
+    const result = [];
+    byRank(cards).forEach(list => {
+        if (list.length === 4) { result.push(list.slice(0, 2), list.slice(2)); return; }
+        result.push(list);
+    });
+    return result.map(list => ({ cards: identify(list).cards, combo: identify(list) }));
+}
+
+// 拆法的代价：手数越少越好；10 以下的散单张难脱手，额外计一点。
+function planCost(plan) {
+    const lowSingles = plan.filter(item => item.combo.size === 1 && cardRank(item.cards[0]) <= 10).length;
+    return plan.length + lowSingles * 0.3;
+}
+
+// 把手牌拆成若干手，返回 [{ cards, combo }]（最多两个五张牌型）
+function planHand(cards) {
+    if (!cards.length) return [];
+    let best = restGroups(cards);
+    let bestCost = planCost(best);
+    const consider = (fives, rest) => {
+        const plan = [...fives, ...restGroups(rest)];
+        const cost = planCost(plan);
+        if (cost < bestCost) { best = plan; bestCost = cost; }
+    };
+    fiveCandidates(cards).forEach(first => {
+        const rest1 = cards.filter(card => !first.cards.includes(card));
+        consider([first], rest1);
+        fiveCandidates(rest1).forEach(second => {
+            consider([first, second], rest1.filter(card => !second.cards.includes(card)));
+        });
+    });
+    return best;
+}
+
+function handCost(cards) {
+    return cards.length ? planCost(planHand(cards)) : 0;
+}
+
+/* ---------------- 记牌 ---------------- */
+
+// 外面还没出现过的牌：只用自己的手牌和出牌记录推算
+function unseenCards(view) {
+    const seen = new Set(view.me.cards);
+    (view.hand.history || []).forEach(entry => (entry.cards || []).forEach(card => seen.add(card)));
+    return createDeck().filter(card => !seen.has(card));
+}
+
+function isBoss(play, unseen) {
+    const strongest = strongestBySize(unseen)[play.combo.size];
+    return !strongest || !beats(strongest, play.combo);
+}
+
+/* ---------------- 决策 ---------------- */
+
+const hasTwo = play => play.cards.some(card => cardRank(card) === RANK_TWO);
+const isBig = play => hasTwo(play) || (play.combo.size <= 2 && cardRank(play.cards[0]) === RANK_ACE);
+const lowestRank = play => Math.min(...play.cards.map(cardRank));
+
+function playAction(play, reason) {
+    return { action: 'play', cards: play.cards.slice(), reason };
+}
+
+function passAction(reason) {
+    return { action: 'pass', reason };
+}
+
+function opponentCounts(view) {
+    const mySeat = view.me.seat_index;
+    return view.seats.filter(seat => seat.seat_index !== mySeat).map(seat => seat.card_count);
+}
+
+function easyLead(hand, required) {
+    const plays = generatePlays(hand, null, required);
+    const lowest = Math.min(...(required !== null && required !== undefined ? [required] : hand));
+    const pair = plays.find(play => play.combo.type === 'pair' && play.cards.includes(lowest));
+    if (pair) return playAction(pair, `简单：首出最小的对子${pair.combo.label.replace('对 ', '')}`);
+    return playAction({ cards: [lowest] }, `简单：首出最小的单张${cardLabel(lowest)}`);
+}
+
+function decideLead(view, level) {
+    const hand = view.me.cards;
+    const required = view.hand.required_card;
+    if (level === 'easy') return easyLead(hand, required);
+    const hard = level === 'hard';
+    const plan = planHand(hand);
+    const minOpp = Math.min(...opponentCounts(view));
+
+    if (required !== null && required !== undefined) {
+        const withDiamond = plan.find(item => item.cards.includes(required));
+        return playAction(withDiamond, `第一手要带${cardLabel(required)}，出拆好的${withDiamond.combo.label}`);
+    }
+    if (plan.length === 1) return playAction(plan[0], `最后一手${plan[0].combo.label}，出完`);
+
+    if (hard) {
+        const unseen = unseenCards(view);
+        const bosses = plan.filter(item => isBoss(item, unseen));
+        const others = plan.filter(item => !isBoss(item, unseen));
+        if (bosses.length && others.length <= 1) {
+            const boss = bosses.sort((a, b) => b.cards.length - a.cards.length)[0];
+            return playAction(boss, `记牌：外面已经没人要得起${boss.combo.label}，先打它保住出牌权`);
+        }
+        if (bosses.length && minOpp <= 3) {
+            const boss = bosses.sort((a, b) => b.cards.length - a.cards.length)[0];
+            return playAction(boss, `对手只剩 ${minOpp} 张，先打外面要不起的${boss.combo.label}`);
+        }
+    }
+
+    let options = plan.slice();
+    if (minOpp === 1) {
+        const multi = options.filter(item => item.combo.size > 1);
+        if (multi.length) options = multi;
+        else {
+            const top = plan.slice().sort((a, b) => compareCombos(b.combo, a.combo))[0];
+            return playAction(top, `有人只剩 1 张，只能出单张就出最大的${cardLabel(top.cards[0])}`);
+        }
+    }
+    const withoutTwo = options.filter(item => !hasTwo(item));
+    if (withoutTwo.length) options = withoutTwo;
+    options.sort((a, b) => (a.combo.size === 5 ? 0 : 1) - (b.combo.size === 5 ? 0 : 1) || lowestRank(a) - lowestRank(b) || b.cards.length - a.cards.length);
+    const choice = options[0];
+    if (choice.combo.size === 5) return playAction(choice, `先出五张的${choice.combo.label}，一次走 5 张，最能减少剩牌`);
+    if (minOpp === 1) return playAction(choice, `有人只剩 1 张，不出单张，改出${choice.combo.label}`);
+    return playAction(choice, `小牌先走：出拆好的${choice.combo.label}，留着大牌收尾`);
+}
+
+function decideFollow(view, level, plays) {
+    const hand = view.me.cards;
+    const lead = view.hand.lead;
+    const leaderCards = view.seats.find(seat => seat.seat_index === lead.seat_index)?.card_count ?? 13;
+    const minOpp = Math.min(...opponentCounts(view));
+    if (level === 'easy') return playAction(plays[0], `简单：能压就用最小的牌压，出${plays[0].combo.label}`);
+
+    const hard = level === 'hard';
+    const baseCost = handCost(hand);
+    const scored = plays.slice(0, MAX_FOLLOW_CANDIDATES).map(play => {
+        const rest = hand.filter(card => !play.cards.includes(card));
+        return { play, extra: handCost(rest) - (baseCost - 1), restTurns: planHand(rest).length };
+    }).sort((a, b) => a.extra - b.extra || compareCombos(a.play.combo, b.play.combo));
+    const best = scored[0];
+
+    if (hard) {
+        const unseen = unseenCards(view);
+        const finisher = scored.find(item => item.restTurns <= 1 && isBoss(item.play, unseen));
+        if (finisher) return playAction(finisher.play, `记牌：外面没人要得起${finisher.play.combo.label}，压完只剩最后一手`);
+        const myTwos = hand.filter(card => cardRank(card) === RANK_TWO).length;
+        const twoPlay = scored.find(item => hasTwo(item.play) && item.extra <= 1);
+        if (myTwos && minOpp <= 6 && twoPlay) {
+            return playAction(twoPlay.play, `手里的 2 留到最后容易被抓，趁现在用${twoPlay.play.combo.label}打出去`);
+        }
+    }
+
+    if (minOpp <= 2) {
+        if (lead.combo.size === 1 && minOpp === 1) {
+            const top = plays.at(-1);
+            return playAction(top, `有人只剩 1 张，用最大的单张${cardLabel(top.cards[0])}顶住`);
+        }
+        return playAction(best.play, `有人只剩 ${minOpp} 张，拆牌也要用${best.play.combo.label}压住`);
+    }
+    if (best.extra <= 0 && !isBig(best.play)) return playAction(best.play, `用${best.play.combo.label}压上去，正好是拆好的一手`);
+    if (best.extra <= 1 && !isBig(best.play)) return playAction(best.play, `用${best.play.combo.label}压上去，只多拆一手，值得`);
+    const bigOption = scored.find(item => item.extra <= 1) || best;
+    if (planHand(hand).length <= 3 || leaderCards <= 4) {
+        return playAction(bigOption.play, leaderCards <= 4
+            ? `${leaderCards} 张的对手可能快走了，用${bigOption.play.combo.label}收回出牌权`
+            : `手里只剩几手，用${bigOption.play.combo.label}抢出牌权`);
+    }
+    if (isBig(best.play)) return passAction(`对方还有 ${leaderCards} 张，留着大牌，先不要`);
+    return passAction('要压得拆掉好几手牌，先不要');
+}
+
+function decide(view, level = 'normal') {
+    const safeLevel = LEVELS.includes(level) ? level : 'normal';
+    const hand = view.me.cards;
+    const mySeat = view.me.seat_index;
+    const lead = view.hand.lead && view.hand.lead.seat_index !== mySeat ? view.hand.lead : null;
+    const plays = generatePlays(hand, lead ? lead.combo : null, view.hand.required_card);
+    const finishing = plays.find(play => play.cards.length === hand.length);
+    if (finishing) return playAction(finishing, `一手${finishing.combo.label}出完`);
+    if (!lead) return decideLead(view, safeLevel);
+    if (!plays.length) return passAction('要不起，不要');
+    return decideFollow(view, safeLevel, plays);
+}
+
+module.exports = {
+    BOT_EXPLANATION,
+    LEVELS,
+    LEVEL_LABELS,
+    decide,
+    fiveCandidates,
+    handCost,
+    planHand,
+    unseenCards,
+};
