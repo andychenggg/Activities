@@ -128,10 +128,59 @@ test('normal bot does not beat its teammate but does beat the landlord', () => {
     assert.match(bot.decidePlay(teammateLead, 'normal').reason, /队友/);
     const easy = bot.decidePlay(teammateLead, 'easy');
     assert.equal(easy.action, 'play', '简单电脑不区分队友');
-    const landlordLead = playingView({ me, mySeat: 1, landlord: 0, lead: { seat: 0, cards: hand(4) } });
+    // 地主上家（座位 2）的农民按小牌压
+    const landlordLead = playingView({ me, mySeat: 2, landlord: 0, lead: { seat: 0, cards: hand(4) } });
     const decision = bot.decidePlay(landlordLead, 'normal');
     assert.equal(decision.action, 'play');
     assert.deepEqual(decision.cards, [c(5)]);
+});
+
+test('the farmer right after the landlord tops small singles and pairs with Q or higher', () => {
+    const me = hand(5, 8, 9, 13, 15);
+    const single = bot.decidePlay(playingView({ me, mySeat: 1, landlord: 0, lead: { seat: 0, cards: hand(4) } }), 'normal');
+    assert.equal(single.action, 'play');
+    assert.deepEqual(single.cards, [c(13)], '顶一张 K，不用 5 也不用 2');
+    assert.match(single.reason, /地主下家/);
+    const pairs = hand(5, 5, 7, 7, 12, 12, 9, 15);
+    const pair = bot.decidePlay(playingView({ me: pairs, mySeat: 1, landlord: 0, lead: { seat: 0, cards: hand(3, 3) } }), 'hard');
+    assert.equal(pair.action, 'play');
+    assert.deepEqual(pair.cards.map(card => Math.floor(card / 4) + 3), [12, 12]);
+    // 对手是另一个农民出的小牌时不触发顶牌
+    const farmerLead = bot.decidePlay(playingView({ me, mySeat: 0, landlord: 0, lead: { seat: 2, cards: hand(4) } }), 'normal');
+    assert.notDeepEqual(farmerLead.cards, [c(13)]);
+});
+
+test('the landlord breaks a pair chain to stop a small pair instead of passing', () => {
+    const me = hand(14, 14, 13, 13, 12, 12, 6, 8, 10);
+    const view = playingView({ me, mySeat: 0, landlord: 0, counts: [9, 15, 16], lead: { seat: 1, cards: hand(3, 3) } });
+    for (const level of ['normal', 'hard']) {
+        const decision = bot.decidePlay(view, level);
+        assert.equal(decision.action, 'play', `${level} 不应放过对 3`);
+        assert.equal(decision.cards.length, 2);
+        assert.ok(decision.cards.every(card => Math.floor(card / 4) + 3 >= 12));
+    }
+});
+
+test('bots take over when the play is unbeatable and the rest can run out', () => {
+    // 外面已出完所有 2、王和可能成炸弹的牌：只剩每个点数最多 3 张
+    const me = hand(15, 15, 9, 9, 9, 4);
+    const playedRanks = [];
+    for (let rank = 3; rank <= 14; rank += 1) playedRanks.push(rank);
+    const history = [
+        { seq: 1, seat_index: 1, action: 'play', cards: [...hand(15, 15), c(16), c(17)].map((card, index) => (index < 2 ? c(15, index + 2) : card)) },
+        { seq: 2, seat_index: 2, action: 'play', cards: playedRanks.map(rank => c(rank, 3)) },
+    ];
+    const view = playingView({ me, mySeat: 2, landlord: 1, counts: [10, 6, 6], lead: { seat: 1, cards: [c(14, 2)] }, history });
+    view.hand.lead.cards = [c(14, 2)];
+    const decision = bot.decidePlay(view, 'normal');
+    assert.equal(decision.action, 'play');
+    assert.equal(Math.floor(decision.cards[0] / 4) + 3, 15, '用 2 接管');
+    assert.match(decision.reason, /接管/);
+    // 队友出的牌，能必胜也会接过来
+    const teammateView = playingView({ me, mySeat: 2, landlord: 0, counts: [10, 6, 6], lead: { seat: 1, cards: [c(14, 2)] }, history });
+    const teammateDecision = bot.decidePlay(teammateView, 'normal');
+    assert.equal(teammateDecision.action, 'play');
+    assert.match(teammateDecision.reason, /队友的牌也接过来/);
 });
 
 test('bots finish in one play when the whole hand is a legal combo', () => {

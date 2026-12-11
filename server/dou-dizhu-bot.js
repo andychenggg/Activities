@@ -19,8 +19,9 @@ const LEVEL_LABELS = { easy: '简单', normal: '普通', hard: '困难' };
 const BOT_EXPLANATION = [
     '电脑和你看到的是同一份牌桌信息：自己的手牌、每个人出过的牌、各家剩余张数、亮出的底牌和癞子点数。服务端从不把别人的手牌或未亮的底牌交给电脑。',
     '简单：按手里大牌多少叫分；能压就用最小的牌压，不管是不是队友。',
-    '普通：先把整手牌拆成最少的几手（炸弹、飞机、顺子、连对、三带、对子、单张），按“小牌先走、少拆好牌”的原则出牌；队友出的牌不压，对手快出完时会顶大牌或用炸弹。',
-    '困难：在普通的基础上记牌——只用桌上已经出过的牌推算“还没出的牌”，判断哪手牌外面已经没人要得起，残局时先打这种牌收回出牌权。',
+    '普通：先把整手牌拆成最少的几手（炸弹、飞机、顺子、连对、三带、对子、单张），按“小牌先走、少拆好牌”的原则出牌；拆开连对等牌后大牌还在手里也会拆着压。队友出的牌不压；地主下家的农民会用 Q 以上的牌顶住地主的小单小对；对手快出完时会顶大牌或用炸弹。',
+    '算牌接管（普通、困难）：用“牌堆减去自己的手牌和桌上出过的牌”推算外面还剩什么。如果压上这手后外面没人要得起，剩下的牌也最多只有一手可能被压，就直接接管一路出完。',
+    '困难：在普通的基础上更细地记牌，判断哪手牌外面除了炸弹已经没人要得起，残局时先打这种牌收回出牌权。',
     '托管时由普通电脑代打。每一步的理由都写在出牌记录里。',
 ];
 
@@ -248,18 +249,45 @@ function decideEasy(view) {
     return passAction('要不起，不出');
 }
 
+// 大牌（不容易被压的一手）：炸弹、王/2 单张、A 以上的对子和三张。拆牌评估时这些手不算“负担”。
+function isControl(combo) {
+    if (isBombLike(combo)) return true;
+    if (combo.type === 'single') return combo.mainRank >= RANK_TWO;
+    if (combo.type === 'pair' || combo.type === 'triple') return combo.mainRank >= 14;
+    return false;
+}
+
+function without(cards, used) {
+    const taken = new Set(used);
+    return cards.filter(card => !taken.has(card));
+}
+
 function decidePlay(view, level = 'normal') {
     if (level === 'easy') return decideEasy(view);
     const wildRank = wildRankOf(view);
     const hard = level === 'hard';
     const lead = activeLead(view);
     const hand = view.me.cards;
+    const mySeat = view.me.seat_index;
+    const landlord = view.hand.landlord_seat;
+    const isLandlord = mySeat === landlord;
     const opponents = opponentsOf(view);
     const teammate = teammateOf(view);
     const minOpponentCards = Math.min(...opponents.map(seat => cardCount(view, seat)));
-    const decomposition = bestDecomposition(hand, { useWildBomb: hard, wildRank });
-    const unseen = hard ? unseenCards(view) : null;
+    const splitOptions = { useWildBomb: hard, wildRank };
+    const decomposition = bestDecomposition(hand, splitOptions);
+    // 只用公开信息推算“外面还没出的牌”：牌堆减去自己的手牌和桌上出过的牌。
+    const unseen = unseenCards(view);
     const unbeatable = (play) => hard && isUnbeatable(play.combo, unseen, wildRank);
+    // 连炸弹在内外面都没人压得过
+    const safe = combo => generatePlays(unseen, wildRank, combo).length === 0;
+    const unsafeGroups = cards => bestDecomposition(cards, splitOptions).filter(item => !safe(item.combo));
+    // 手牌负担：拆成的手数减去其中大牌的手数
+    const burden = (cards) => {
+        if (!cards.length) return -1;
+        const groups = bestDecomposition(cards, splitOptions);
+        return groups.length - groups.filter(item => isControl(item.combo)).length;
+    };
 
     const whole = wholeHandPlay(view);
     if (whole) return playAction(whole, `一手就能出完：${whole.combo.label}`);
@@ -267,6 +295,13 @@ function decidePlay(view, level = 'normal') {
     if (!lead) {
         const nonBombs = decomposition.filter(item => !isBombLike(item.combo));
         const bombs = decomposition.filter(item => isBombLike(item.combo));
+        const risky = decomposition.filter(item => !safe(item.combo));
+        if (decomposition.length >= 2 && risky.length <= 1) {
+            const sure = decomposition.filter(item => safe(item.combo))
+                .sort((a, b) => Number(isBombLike(a.combo)) - Number(isBombLike(b.combo)) || b.cards.length - a.cards.length);
+            const pick = sure[0];
+            return playAction(pick, `算牌：剩下 ${decomposition.length} 手里外面最多只要得起 1 手，先出没人要得起的${pick.combo.label}，一路出完`);
+        }
         if (decomposition.length === 2 && bombs.length >= 1) {
             return playAction(bombs[0], `只剩两手，先用${bombs[0].combo.label}拿回出牌权，再出最后一手`);
         }
@@ -283,10 +318,10 @@ function decidePlay(view, level = 'normal') {
         }
         let candidates = nonBombs.length ? nonBombs : decomposition;
         if (minOpponentCards <= 2) {
-            const safe = candidates.filter(item => item.cards.length > minOpponentCards
+            const safeLeads = candidates.filter(item => item.cards.length > minOpponentCards
                 || (item.combo.type !== 'single' && item.combo.type !== 'pair'));
-            if (safe.length) {
-                candidates = safe;
+            if (safeLeads.length) {
+                candidates = safeLeads;
             } else {
                 const biggest = candidates.slice().sort((a, b) => b.combo.mainRank - a.combo.mainRank)[0];
                 return playAction(biggest, `对手只剩 ${minOpponentCards} 张，先出最大的${biggest.combo.label}顶住`);
@@ -302,35 +337,61 @@ function decidePlay(view, level = 'normal') {
         return playAction(choice, `手牌拆成 ${decomposition.length} 手，先走小牌${choice.combo.label}，还剩 ${restCount} 手`);
     }
 
+    const plays = generatePlays(hand, wildRank, lead.combo);
+    // 必胜就接管：这手出去外面没人要得起，剩下的牌最多只有 1 手可能被压（最后再出）。
+    const winning = smallestFirst(plays).find(play => {
+        if (!safe(play.combo)) return false;
+        const rest = without(hand, play.cards);
+        return !rest.length || unsafeGroups(rest).length <= 1;
+    });
     const leaderIsTeammate = teammate !== null && lead.seat_index === teammate;
+    if (winning) {
+        return playAction(winning, `算牌：${winning.combo.label}外面没人要得起，压上之后剩下的牌能一路出完，${leaderIsTeammate ? '队友的牌也接过来' : '直接接管'}`);
+    }
     if (leaderIsTeammate) {
         return passAction(`${lead.combo.label}是队友出的，让队友继续`);
     }
     const leaderCards = cardCount(view, lead.seat_index);
-    const plays = generatePlays(hand, wildRank, lead.combo);
     const normalPlays = plays.filter(play => !isBombLike(play.combo));
     const bombPlays = smallestFirst(plays.filter(play => isBombLike(play.combo)));
     const turnsAfter = (play) => {
-        const rest = hand.filter(card => !play.cards.includes(card));
-        return rest.length ? bestDecomposition(rest, { useWildBomb: hard, wildRank }).length : 0;
+        const rest = without(hand, play.cards);
+        return rest.length ? bestDecomposition(rest, splitOptions).length : 0;
     };
-    const baseline = decomposition.length - 1;
-    const scored = normalPlays.map(play => ({ play, extra: turnsAfter(play) - baseline }))
-        .sort((a, b) => a.extra - b.extra || a.play.combo.mainRank - b.play.combo.mainRank);
+    const burdenBefore = burden(hand);
+    const scored = normalPlays.map(play => ({ play, delta: burden(without(hand, play.cards)) - burdenBefore, fits: turnsAfter(play) <= decomposition.length - 1 }))
+        .sort((a, b) => a.delta - b.delta || a.play.combo.mainRank - b.play.combo.mainRank);
     const urgent = leaderCards <= (hard ? 6 : 4);
+    const smallLead = ['single', 'pair'].includes(lead.combo.type) && lead.combo.mainRank <= 11;
+
+    // 顶牌：地主下家的农民在地主出小单、小对时用 Q 以上的牌顶住，不让地主轻松溜小牌。
+    const doorSeat = (landlord + 1) % 3;
+    if (!isLandlord && mySeat === doorSeat && lead.seat_index === landlord && smallLead) {
+        const options = scored.filter(item => item.delta <= 1 && item.play.combo.mainRank <= 14);
+        if (options.length) {
+            const high = options.filter(item => item.play.combo.mainRank >= 12)
+                .sort((a, b) => a.delta - b.delta || a.play.combo.mainRank - b.play.combo.mainRank)[0];
+            const pick = high || options.slice().sort((a, b) => b.play.combo.mainRank - a.play.combo.mainRank)[0];
+            return playAction(pick.play, `我是地主下家，地主出小${lead.combo.type === 'single' ? '单' : '对'}，顶上${pick.play.combo.label}，不让地主轻松走小牌`);
+        }
+    }
+
     if (scored.length) {
         const best = scored[0];
         const bigCard = best.play.combo.mainRank >= RANK_TWO && lead.combo.mainRank < 10 && leaderCards > 10;
         if (hard && turnsAfter(best.play) <= 1 && unbeatable(best.play)) {
             return playAction(best.play, `记牌：外面除了炸弹没人要得起${best.play.combo.label}，压完只剩最后一手`);
         }
-        if (best.extra <= 0 && !bigCard) {
-            return playAction(best.play, `用${best.play.combo.label}压上家，正好是拆好的一手，不拆别的牌`);
+        if (best.delta <= 0 && !bigCard) {
+            return playAction(best.play, best.fits
+                ? `用${best.play.combo.label}压上家，正好是拆好的一手，不拆别的牌`
+                : `拆开牌用${best.play.combo.label}压上家，拆完大牌还在，手牌负担不变`);
         }
-        if (urgent || (best.extra <= 1 && !bigCard)) {
+        const landlordPush = isLandlord && smallLead && best.delta <= 1 && !bigCard;
+        if (urgent || landlordPush) {
             return playAction(best.play, urgent
                 ? `对方只剩 ${leaderCards} 张，拆牌也要用${best.play.combo.label}压住`
-                : `用${best.play.combo.label}压上家，只多拆一手，值得`);
+                : `农民出小牌想溜，地主拆一点也要用${best.play.combo.label}压住`);
         }
         if (bigCard) return passAction(`对方还有 ${leaderCards} 张，留着大牌，先不出`);
     }
