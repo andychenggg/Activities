@@ -1,6 +1,6 @@
 # SQLite WAL 与后端性能基础优化：执行记录
 
-状态：开发完成，待用户确认合并到 master（未发布）
+状态：已合并到 master（合并提交 f8dc735），未 push，未发布
 负责：Claude
 工作区：`.claude/worktrees/sqlite-wal-perf`（分支 `claude/sqlite-wal-perf`，基于 master `55542b6`）
 计划：`future/sqlite-wal-performance/plan/PLAN.md`
@@ -20,7 +20,7 @@
 
 ## 待办
 
-- [ ] 用户确认后合并到 master（不需要 migration，schema 仍为 v19）。
+- [x] 2026-12-11 经用户确认合并到 master（不需要 migration，schema 仍为 v19）。
 - [ ] 合并后在 master 运行 `start-dev.sh` 重建共享开发后端，开发库会切到 WAL。
 - [ ] 随下一次生产发布上线；首次发布时旧后端仍是 rollback journal 模式，新后端启动后才切到 WAL。
 
@@ -30,7 +30,9 @@
 - `bash release-sh/deploy-prod.test.sh`：10 个场景全部 PASS。
 - 用本分支镜像和开发库副本做端到端测试：`journal_mode` 为 wal；后端运行时 `:ro` 挂载 `--status` 输出 v19、integrity ok；`--dry-run` 正常；`docker stop` 耗时 0.26 秒，日志出现“收到 SIGTERM”，退出后 `-wal`/`-shm` 被合并删除；停止后 `:ro` 挂载 `--status` 仍然正常。测试镜像和临时文件已清理。
 
+- 合并后在 master 复跑（挂载整个仓库）：`npm test` 162 项全部通过，0 跳过；`deploy-prod.test.sh` 10 个场景全部 PASS。
+
 ## 恢复提示
 
 - 不要把 WAL 库只复制 `.db` 文件；参考 PLAN 中的实测结论。
-- 本分支未合并前，不要在共享开发后端（3002）上运行，验证使用 `--own-backend`。
+- 已合并；共享开发后端（3002）需在 master 运行 `start-dev.sh` 重建后才会使用 WAL。
