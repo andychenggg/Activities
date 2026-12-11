@@ -86,6 +86,8 @@
 - `bash release-sh/deploy-prod.sh rollback`：回滚上一版应用代码，不恢复旧数据库。
 - `bash release-sh/deploy-prod.test.sh`：在临时目录中测试各发布模式及迁移、后端启动、前端健康检查失败时的自动恢复，不连接生产服务。
 
+数据库是 SQLite WAL 模式：`backup_database` 会先在后端停止后执行 `migrate-db.js --checkpoint`，确认 `-wal` 已合并后才复制备份；自动回滚恢复数据库前，会把失败库的 `-wal`/`-shm` 改名为 `.failed.<release>` 副本，防止它们被重放到恢复后的备份上。
+
 生产发布要求 Git 工作区干净。日志保存在 `/var/log/scorehub-deploy/`，release manifest 保存在 `/var/lib/scorehub-deploy/releases/`，数据库备份保存在 `/var/backups/scorehub/`。详细安全流程见 `docs/DB_MIGRATION_USER_SOCIAL.md`。
 
 ## 后端接口速览
@@ -208,6 +210,9 @@
 - 模块只处理手工成本账本，不调用行情、OpenD 或真实/模拟交易接口。
 
 ## 数据库 schema 要点
+- 连接设置（`server/db.js`）：`foreign_keys = ON`、`journal_mode = WAL`、`busy_timeout = 5000`、`synchronous = NORMAL`。WAL 下最新数据可能还在 `accounting.db-wal` 里，**不要只复制 `.db` 文件来备份或迁移**：用 SQLite backup API（`sqlite3 .backup`、Python `Connection.backup`），或先停后端再运行 `node scripts/migrate-db.js --db <path> --checkpoint`。`migrate-db.js` 的 `--status`、`--dry-run` 和自动备份都基于一致性快照，可在 `:ro` 挂载和后端运行中使用。
+- 后端收到 SIGTERM/SIGINT 会停止接收请求并关闭数据库（最多等待 5 秒），`docker compose stop` 不再需要等 10 秒强杀。
+- 慢请求日志：耗时 ≥ `SCOREHUB_SLOW_REQUEST_MS`（默认 500）的请求输出一行 `{"type":"slow_request",...}`，只记录路由模板，不记录含令牌的原始 URL；用 `docker compose logs server | grep slow_request` 查看。
 - `users(username UNIQUE, password, role, nickname, privacy, login timestamps)`
 - `user_memberships(user_id PRIMARY KEY, kind, started_at, expires_at, revoked_at, updated_by_user_id)` 保存当前会员周期；schema v13 增加。会员有效状态按读取时间实时计算，schema v14 起用于股票成本写接口鉴权。
 - `stock_cost_books / stock_cost_positions / stock_cost_trades / stock_cost_operations / stock_cost_lineage` 保存股票标的、固定仓位、买卖账本、分合仓操作和分支血缘；schema v14 增加。股票数据按 owner 隔离，来源分支转换后只读，成本与利润率基数在结构操作中守恒。

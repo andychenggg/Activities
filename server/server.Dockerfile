@@ -41,6 +41,7 @@ COPY schema.sql .
 COPY user-system.js .
 COPY invite-codes.js .
 COPY security.js .
+COPY request-timing.js .
 COPY migrations ./migrations
 COPY scripts ./scripts
 

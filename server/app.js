@@ -25,11 +25,14 @@ const { registerTexasHoldemRoutes } = require('./texas-holdem-routes');
 const { createRequireActiveMember } = require('./membership');
 const { registerStockPositionCostRoutes } = require('./stock-position-cost-routes');
 const { createOriginPolicy } = require('./security');
+const { createSlowRequestLogger } = require('./request-timing');
 
 const app = express();
 // 来源白名单见 server/security.js（SCOREHUB_ALLOWED_ORIGINS 可覆盖默认值）
 const originPolicy = createOriginPolicy();
 app.disable('x-powered-by');
+// 慢请求日志（默认 ≥ 500 ms，可用 SCOREHUB_SLOW_REQUEST_MS 调整），放在最前面以覆盖完整耗时
+app.use(createSlowRequestLogger());
 app.use(cors(originPolicy.corsOptions));
 app.use(originPolicy.requireTrustedOrigin);
 app.use(express.json());
@@ -988,9 +991,36 @@ app.get('/', (req, res) => res.send("Accounting API is running."));
 const PORT = process.env.PORT || 3001;
 
 if (require.main === module) {
-    app.listen(PORT, () => {
+    const server = app.listen(PORT, () => {
         console.log(`Server running at http://localhost:${PORT}`);
     });
+
+    // 容器里 node 是 PID 1，不处理 SIGTERM 时 docker stop 会等 10 秒后 SIGKILL，
+    // WAL 来不及合并。这里先停止接收新请求，再关闭数据库（最后一个连接关闭时 SQLite 会 checkpoint）。
+    let shuttingDown = false;
+    const shutdown = (signal) => {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        console.log(`收到 ${signal}，正在关闭后端...`);
+        const forceExit = setTimeout(() => {
+            console.error('等待请求结束超时，强制关闭数据库并退出');
+            closeDatabaseAndExit(1);
+        }, 5000);
+        forceExit.unref();
+        server.close(() => closeDatabaseAndExit(0));
+        server.closeIdleConnections?.();
+    };
+    const closeDatabaseAndExit = (code) => {
+        try {
+            if (db.open) db.close();
+        } catch (error) {
+            console.error('关闭数据库失败', error);
+            code = 1;
+        }
+        process.exit(code);
+    };
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+    process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 module.exports = app;
