@@ -59,15 +59,16 @@ function useServerClock(serverNow) {
     return now;
 }
 
-function Countdown({ deadline, now, total, size = 44, children }) {
-    if (!deadline) return children;
-    const remaining = Math.max(0, deadline - now);
-    const value = total ? Math.min(100, (remaining / (total * 1000)) * 100) : 0;
+// 头像外圈倒计时。外层结构始终不变，只切换圆环和秒数，头像图片不会因为轮到谁而被重新挂载（否则每次出牌都会闪一下）。
+function Countdown({ deadline, now, total, size = 44, active = true, children }) {
+    const show = Boolean(active && deadline);
+    const remaining = show ? Math.max(0, deadline - now) : 0;
+    const value = show && total ? Math.min(100, (remaining / (total * 1000)) * 100) : 0;
     const color = remaining < 5000 ? "#f97316" : "#34d399";
     return <Box sx={{ position: "relative", width: size, height: size, flex: "0 0 auto" }}>
-        <CircularProgress variant="determinate" value={value} size={size} thickness={3.5} sx={{ position: "absolute", inset: 0, color }} />
+        {show && <CircularProgress variant="determinate" value={value} size={size} thickness={3.5} sx={{ position: "absolute", inset: 0, color }} />}
         <Box sx={{ position: "absolute", inset: 3, display: "grid", placeItems: "center" }}>{children}</Box>
-        <Box sx={{ position: "absolute", right: -6, bottom: -6, minWidth: 20, height: 20, px: 0.4, borderRadius: "10px", bgcolor: color, color: "#062b27", fontSize: 11, fontWeight: 900, display: "grid", placeItems: "center" }}>{Math.ceil(remaining / 1000)}</Box>
+        {show && <Box sx={{ position: "absolute", right: -6, bottom: -6, minWidth: 20, height: 20, px: 0.4, borderRadius: "10px", bgcolor: color, color: "#062b27", fontSize: 11, fontWeight: 900, display: "grid", placeItems: "center" }}>{Math.ceil(remaining / 1000)}</Box>}
     </Box>;
 }
 
@@ -87,7 +88,7 @@ function SeatBubble({ text, tone = "neutral" }) {
 
 function OpponentPanel({ player, seat, role, score, relation, active, deadline, now, turnSeconds, align }) {
     return <Stack direction={align === "right" ? "row-reverse" : "row"} spacing={0.9} alignItems="center" sx={{ minWidth: 0, maxWidth: "48%" }}>
-        {active ? <Countdown deadline={deadline} now={now} total={turnSeconds} size={46}><Avatar player={player} role={role} size={38} /></Countdown> : <Avatar player={player} role={role} size={42} />}
+        <Countdown active={active} deadline={deadline} now={now} total={turnSeconds} size={46}><Avatar player={player} role={role} size={40} /></Countdown>
         <Box sx={{ minWidth: 0, textAlign: align === "right" ? "right" : "left" }}>
             <Typography noWrap sx={{ color: "#fff", fontWeight: 900, fontSize: 14 }}>{player?.name || "空位"}</Typography>
             <Stack direction={align === "right" ? "row-reverse" : "row"} spacing={0.5} alignItems="center" sx={{ mt: 0.2 }}>
@@ -106,6 +107,7 @@ function OpponentPanel({ player, seat, role, score, relation, active, deadline, 
 
 function SeatAction({ entry, seat, status, wildRank, compact }) {
     if (status === "bidding" && seat?.bid !== null && seat?.bid !== undefined) return <SeatBubble text={seat.bid ? `叫 ${seat.bid} 分` : "不叫"} tone={seat.bid ? "warn" : "muted"} />;
+    if (status === "doubling" && seat?.can_double === false) return null;
     if (status === "doubling" && seat?.doubled !== null && seat?.doubled !== undefined) return <SeatBubble text={seat.doubled ? "加倍" : "不加倍"} tone={seat.doubled ? "warn" : "muted"} />;
     if (!entry) return null;
     if (entry.action === "pass") return <SeatBubble text="不出" tone="muted" />;
@@ -187,7 +189,7 @@ function HandFan({ cards, selected, onToggle, onSwipe, wildRank, compact, disabl
         if (disabled || (event.pointerType === "mouse" && event.button !== 0)) return;
         const card = cardAt(event.clientX, event.clientY);
         if (card === null) return;
-        drag.current = { start: card, last: card, moved: false };
+        drag.current = { start: card, last: card, moved: false, startX: event.clientX };
         ref.current?.setPointerCapture?.(event.pointerId);
         setPreview(new Set([card]));
     };
@@ -195,6 +197,8 @@ function HandFan({ cards, selected, onToggle, onSwipe, wildRank, compact, disabl
         const state = drag.current;
         if (!state) return;
         const card = cardAt(event.clientX, event.clientY);
+        // 手指轻微抖动不算滑动：横向移动超过 12px 才进入滑选，否则松手按单点处理
+        if (!state.moved && Math.abs(event.clientX - state.startX) < 12) return;
         if (card === null || card === state.last) return;
         state.last = card;
         state.moved = state.moved || card !== state.start;
@@ -334,10 +338,15 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
         if (next.has(card)) next.delete(card); else next.add(card);
         return next;
     });
+    // 滑选：全部已选中就取消；已经选了别的牌时把滑过的牌加进去（不动已选的牌）；什么都没选时才智能提牌
     const swipe = (cards) => {
         const allSelected = cards.every(card => selected.has(card));
         if (allSelected) {
             setSelected(current => new Set([...current].filter(card => !cards.includes(card))));
+            return;
+        }
+        if (selected.size) {
+            setSelected(current => new Set([...current, ...cards]));
             return;
         }
         setSelected(new Set(smartPick(cards, { lead: myTurn && lead ? lead.combo : null, hints })));
@@ -361,7 +370,11 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
         if (game.status !== "active") return "牌局已结束";
         if (status === "finished") return "";
         if (status === "bidding") return myTurn ? "轮到你叫分" : `${nameOf(table.hand.current_seat)} 正在叫分`;
-        if (status === "doubling") return myTurn ? "看看手牌，要不要加倍？" : "等其他人选择是否加倍";
+        if (status === "doubling") {
+            if (myTurn) return "你没轮到叫分，可以选择加倍";
+            const waiting = table.seats.filter(seat => seat.can_double !== false && seat.doubled === null).map(seat => nameOf(seat.seat_index));
+            return `只有没轮到叫分的农民能加倍，等 ${waiting.join("、") || "其他人"} 选择`;
+        }
         if (status === "playing") {
             if (myTurn) return mustLead ? "轮到你出牌（首出）" : `轮到你，要大过 ${nameOf(lead.seat_index)} 的${lead.combo.label}`;
             return `等 ${nameOf(table.hand.current_seat)} 出牌`;
@@ -375,8 +388,8 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
         {showCounter && table && ["playing", "finished"].includes(status) && <CardCounter table={table} myCards={myCards} compact={compact} />}
 
         <Stack direction="row" justifyContent="space-between" alignItems="flex-start" sx={{ px: 1.2, pt: compact ? 0.6 : 1.2 }}>
-            <OpponentPanel player={playerAt(leftSeat)} seat={table?.seats[leftSeat]} role={table?.seats[leftSeat].role} score={scoreOf(leftSeat)} relation={seatRelation(mySeat, leftSeat) || "1 号位视角"} active={activeSeat === leftSeat || (status === "doubling" && table?.seats[leftSeat].doubled === null)} deadline={deadline} now={clockNow} turnSeconds={game.turn_seconds} align="left" />
-            <OpponentPanel player={playerAt(rightSeat)} seat={table?.seats[rightSeat]} role={table?.seats[rightSeat].role} score={scoreOf(rightSeat)} relation={seatRelation(mySeat, rightSeat) || ""} active={activeSeat === rightSeat || (status === "doubling" && table?.seats[rightSeat].doubled === null)} deadline={deadline} now={clockNow} turnSeconds={game.turn_seconds} align="right" />
+            <OpponentPanel player={playerAt(leftSeat)} seat={table?.seats[leftSeat]} role={table?.seats[leftSeat].role} score={scoreOf(leftSeat)} relation={seatRelation(mySeat, leftSeat) || "1 号位视角"} active={activeSeat === leftSeat || (status === "doubling" && table?.seats[leftSeat].doubled === null && table?.seats[leftSeat].can_double !== false)} deadline={deadline} now={clockNow} turnSeconds={game.turn_seconds} align="left" />
+            <OpponentPanel player={playerAt(rightSeat)} seat={table?.seats[rightSeat]} role={table?.seats[rightSeat].role} score={scoreOf(rightSeat)} relation={seatRelation(mySeat, rightSeat) || ""} active={activeSeat === rightSeat || (status === "doubling" && table?.seats[rightSeat].doubled === null && table?.seats[rightSeat].can_double !== false)} deadline={deadline} now={clockNow} turnSeconds={game.turn_seconds} align="right" />
         </Stack>
 
         <Box sx={{ flex: 1, minHeight: 0, position: "relative", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", px: 1 }}>
@@ -405,7 +418,7 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
         <Box sx={{ px: 1, pb: compact ? 0.5 : 1, bgcolor: "rgba(0,0,0,.18)" }}>
             {mySeat !== null ? <>
                 <Stack direction="row" alignItems="center" spacing={1} sx={{ pt: 0.8 }}>
-                    {myTurn && status !== "finished" ? <Countdown deadline={deadline} now={clockNow} total={game.turn_seconds} size={36}><Avatar player={me} role={table?.seats[mySeat].role} size={30} /></Countdown> : <Avatar player={me} role={table?.seats[mySeat].role} size={32} />}
+                    <Countdown active={myTurn && status !== "finished"} deadline={deadline} now={clockNow} total={game.turn_seconds} size={36}><Avatar player={me} role={table?.seats[mySeat].role} size={30} /></Countdown>
                     <Box sx={{ minWidth: 0, flex: "0 1 auto", display: { xs: myTurn && status !== "finished" ? "none" : "block", sm: "block" } }}>
                         <Typography noWrap sx={{ color: "#fff", fontWeight: 900, fontSize: 13.5 }}>{me?.name}（我）</Typography>
                         <Typography sx={{ color: "rgba(255,255,255,.75)", fontSize: 11.5 }}>{scoreOf(mySeat) !== null ? `${signed(scoreOf(mySeat))} 分 · ` : ""}{myCards.length} 张</Typography>
