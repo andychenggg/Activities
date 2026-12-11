@@ -25,6 +25,7 @@ const BOT_EXPLANATION = [
     '简单：能压就用最小的牌压；自己首出时出最小的单张或对子。',
     '普通：先把手牌拆成五张牌型、三条、对子和单张，小牌先走、尽量不拆好牌，留 2 和大牌收尾；有人快出完时顶大牌。',
     '困难：在普通的基础上记牌——只用已经出过的牌推算外面还剩什么，优先打外面没人要得起的牌收回出牌权，并尽早把手里的 2 打出去，减少被抓 2。',
+    '普通和困难都会算账：有人快出完、自己跑不了时，先估一下“这把现在结束”谁罚得多。自己剩 7 张以内、罚得比另外两家少，就放小单让报单的人走，让另外两家被抓；自己罚得多，就不再留大牌，能压就压、出快走完那家接不住的牌型，拖住他、自己多出牌。',
     '托管时由普通电脑代打。每一步的理由都写在出牌记录里，每把结束会亮出四家剩下的牌。',
 ];
 
@@ -249,6 +250,82 @@ function decideFollow(view, level, plays) {
     return passAction('要压得拆掉好几手牌，先不要');
 }
 
+/* ---------------- 残局算账：放走还是顶住 ---------------- */
+
+// 按默认规则估“现在结束”的罚分：剩 8/10/13 张 ×2/×3/×4，每张 2 再翻倍。对手手里有没有 2 看不到，只按张数估。
+function estimatePenalty(cards, twos = 0) {
+    const multiplier = cards >= 13 ? 4 : cards >= 10 ? 3 : cards >= 8 ? 2 : 1;
+    return cards * multiplier * 2 ** twos;
+}
+
+const RELATION = ['自己', '下家', '对家', '上家'];
+const relationOf = (view, seatIndex) => RELATION[(seatIndex - view.me.seat_index + 4) % 4];
+
+// 有对手快出完而自己还要好几手才能走完，就是“跑不了”。
+// 这时比较：现在结束，自己的罚分是否比另外两家的平均少——少就放他走（mode = release），多就顶住（mode = block）。
+function endgamePlan(view) {
+    const hand = view.me.cards;
+    const opponents = view.seats.filter(seat => seat.seat_index !== view.me.seat_index);
+    const finisher = opponents.slice().sort((a, b) => a.card_count - b.card_count)[0];
+    const myTurns = planHand(hand).length;
+    const stuck = (finisher.card_count <= 2 && myTurns >= 3) || (finisher.card_count <= 3 && myTurns >= 5);
+    if (!stuck) return null;
+    const others = opponents.filter(seat => seat.seat_index !== finisher.seat_index);
+    const myTwos = hand.filter(card => cardRank(card) === RANK_TWO).length;
+    const mine = estimatePenalty(hand.length, myTwos);
+    const othersAverage = others.reduce((sum, seat) => sum + estimatePenalty(seat.card_count), 0) / others.length;
+    const release = finisher.card_count === 1 && hand.length <= 7 && mine < othersAverage;
+    return { mode: release ? 'release' : 'block', finisher, who: relationOf(view, finisher.seat_index), mine, othersAverage };
+}
+
+function decideEndgame(view, level, plays, lead, plan) {
+    const hand = view.me.cards;
+    const { finisher, who, mine, othersAverage } = plan;
+    const left = finisher.card_count;
+    if (plan.mode === 'release') {
+        const account = `我剩 ${hand.length} 张约罚 ${mine}，另外两家平均约罚 ${Math.round(othersAverage)}`;
+        if (!lead) {
+            const lowest = Math.min(...hand);
+            return playAction({ cards: [lowest] }, `${who}报单，${account}，放小单${cardLabel(lowest)}让他走`);
+        }
+        if (lead.combo.size === 1) return passAction(`${who}报单，${account}，不顶，放他走`);
+        // 多张牌报单的人接不住：照常压，拿到出牌权后再放小单
+        return null;
+    }
+
+    const hard = level === 'hard';
+    const reasonTail = `${who}只剩 ${left} 张，我跑不了，`;
+    if (!lead) {
+        const pieces = planHand(hand);
+        const unseen = hard ? unseenCards(view) : [];
+        // 只剩 1 张：不出单张；只剩 2 张：不出对子。都只能出单张时从最大的出。
+        let options = pieces.filter(item => (left === 1 ? item.combo.size > 1 : item.combo.size !== 2));
+        if (!options.length) {
+            const singles = pieces.filter(item => item.combo.size === 1);
+            const pool = singles.length ? singles : pieces;
+            const top = pool.slice().sort((a, b) => compareCombos(b.combo, a.combo))[0];
+            return playAction(top, `${reasonTail}从最大的${top.combo.label}出，顶住他`);
+        }
+        options.sort((a, b) => (hard ? (isBoss(b, unseen) ? 1 : 0) - (isBoss(a, unseen) ? 1 : 0) : 0)
+            || b.cards.length - a.cards.length
+            || (a.combo.size === 1 ? compareCombos(b.combo, a.combo) : lowestRank(a) - lowestRank(b)));
+        const choice = options[0];
+        return playAction(choice, `${reasonTail}出他接不住的${choice.combo.label}，拖住他、自己多走牌`);
+    }
+    if (!plays.length) return passAction('要不起，不要');
+    if (lead.combo.size === 1 && left === 1) {
+        const top = plays.at(-1);
+        return playAction(top, `${reasonTail}用最大的单张${cardLabel(top.cards[0])}顶住`);
+    }
+    const baseCost = handCost(hand);
+    const scored = plays.slice(0, MAX_FOLLOW_CANDIDATES).map(play => ({
+        play, extra: handCost(hand.filter(card => !play.cards.includes(card))) - (baseCost - 1),
+    })).sort((a, b) => a.extra - b.extra || compareCombos(a.play.combo, b.play.combo));
+    const dumpTwo = scored.find(item => hasTwo(item.play) && item.extra <= 1);
+    if (dumpTwo) return playAction(dumpTwo.play, `${reasonTail}不留 2 了，用${dumpTwo.play.combo.label}压住，顺便少被抓 2`);
+    return playAction(scored[0].play, `${reasonTail}大牌不留了，用${scored[0].play.combo.label}压住`);
+}
+
 function decide(view, level = 'normal') {
     const safeLevel = LEVELS.includes(level) ? level : 'normal';
     const hand = view.me.cards;
@@ -257,6 +334,11 @@ function decide(view, level = 'normal') {
     const plays = generatePlays(hand, lead ? lead.combo : null, view.hand.required_card);
     const finishing = plays.find(play => play.cards.length === hand.length);
     if (finishing) return playAction(finishing, `一手${finishing.combo.label}出完`);
+    if (safeLevel !== 'easy' && (view.hand.required_card === null || view.hand.required_card === undefined)) {
+        const plan = endgamePlan(view);
+        const move = plan && decideEndgame(view, safeLevel, plays, lead, plan);
+        if (move) return move;
+    }
     if (!lead) return decideLead(view, safeLevel);
     if (!plays.length) return passAction('要不起，不要');
     return decideFollow(view, safeLevel, plays);
@@ -267,6 +349,8 @@ module.exports = {
     LEVELS,
     LEVEL_LABELS,
     decide,
+    endgamePlan,
+    estimatePenalty,
     fiveCandidates,
     handCost,
     planHand,
