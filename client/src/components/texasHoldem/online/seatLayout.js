@@ -28,22 +28,45 @@ function equalArcAngles(count, rx, ry) {
     return angles;
 }
 
-// aspect = 牌桌区域宽 / 高（像素），用于把百分比半径换算成真实形状
-export function seatPositions(seatCount, anchorIndex = 0, { landscape = false, aspect = landscape ? 2.6 : 0.65 } = {}) {
+// aspect = 牌桌区域宽 / 高（像素），用于把百分比半径换算成真实形状。
+// 下注筹码放在座位朝桌心方向固定像素距离处（随 scale 放大），避开座位自身的名字和气泡：
+// - 上下方向空间不够（手机横屏）时，改放在座位右侧；
+// - 仍会压住桌心公共牌区域（board，像素半宽/半高）时标记 betHidden，此时座位气泡已写明下注额。
+export function seatPositions(seatCount, anchorIndex = 0, { landscape = false, aspect = landscape ? 2.6 : 0.65, size = null, scale = 1, centerY = 50, board = null } = {}) {
     const radius = landscape ? { x: 42, y: 39 } : { x: 39, y: 41 };
-    const betRadius = landscape ? { x: 27, y: 22 } : { x: 20, y: 26 };
     const angles = equalArcAngles(seatCount, radius.x * aspect, radius.y);
+    const width = size?.width || 100 * aspect;
+    const height = size?.height || 100;
+    const chip = { w: 36 * scale, h: 15 * scale };
     const positions = new Map();
     for (let seatIndex = 0; seatIndex < seatCount; seatIndex += 1) {
         const offset = (seatIndex - anchorIndex + seatCount) % seatCount;
         const cos = Math.cos(angles[offset]);
         const sin = Math.sin(angles[offset]);
-        positions.set(seatIndex, {
-            x: clamp(50 + radius.x * cos, landscape ? 8 : 11, landscape ? 92 : 89),
-            y: clamp(50 + radius.y * sin, landscape ? 12 : 9, landscape ? 86 : 90),
-            betX: 50 + betRadius.x * cos,
-            betY: 50 + betRadius.y * sin,
-        });
+        const x = clamp(50 + radius.x * cos, landscape ? 8 : 11, landscape ? 92 : 89);
+        const y = clamp(50 + radius.y * sin, landscape ? 12 : 9, landscape ? 86 : 90);
+        // 座位到桌心的像素向量；上下方向座位更高（名字 + 气泡），需要走得更远
+        const dx = ((50 - x) / 100) * width;
+        const dy = ((centerY - y) / 100) * height;
+        const length = Math.hypot(dx, dy) || 1;
+        const vertical = Math.abs(dy) / length;
+        const needed = (66 + 26 * vertical) * scale;
+        let px;
+        if (vertical > 0.8 && needed > length * 0.62) {
+            // 上下空间不够：放到座位右侧、与头像齐平
+            px = { x: 82 * scale, y: (dy < 0 ? -18 : 10) * scale };
+        } else {
+            px = { x: (dx / length) * needed, y: (dy / length) * needed };
+        }
+        const betX = x + (px.x / width) * 100;
+        const betY = y + (px.y / height) * 100;
+        let betHidden = false;
+        if (board) {
+            const cx = ((betX - 50) / 100) * width;
+            const cy = ((betY - centerY) / 100) * height;
+            betHidden = Math.abs(cx) < board.halfWidth + chip.w && Math.abs(cy) < board.halfHeight + chip.h;
+        }
+        positions.set(seatIndex, { x, y, betX, betY, betHidden });
     }
     return positions;
 }

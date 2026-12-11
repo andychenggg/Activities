@@ -58,7 +58,8 @@ export function ActionButtons({ legal, hand, disabled, onAct, landscape }) {
                 : <Button variant="contained" color="success" disabled={disabled} onClick={() => onAct("call")} sx={bigButton}>{callAll ? "全下跟注" : `跟注 ${numberText(legal.call_amount)}`}</Button>}
             {legal.can_raise && <Button variant="contained" color="warning" disabled={disabled} onClick={() => setRaiseKey(raiseOpen ? "" : key)} sx={bigButton}>{legal.is_bet ? "下注" : "加注"}</Button>}
         </Stack>
-        {!legal.can_raise && !callAll && <Typography sx={{ mt: 0.5, fontSize: 11.5, color: "rgba(255,255,255,.7)", textAlign: "center" }}>对手不足额全下后，你只能跟注或弃牌。</Typography>}
+        {/* 提示浮在按钮上方，不增加操作区高度 */}
+        {!legal.can_raise && !callAll && <Typography sx={{ position: "absolute", left: 0, right: 0, bottom: "calc(100% + 4px)", fontSize: 11.5, color: "rgba(255,255,255,.75)", textAlign: "center", pointerEvents: "none" }}>对手不足额全下后，你只能跟注或弃牌。</Typography>}
     </Box>;
 }
 

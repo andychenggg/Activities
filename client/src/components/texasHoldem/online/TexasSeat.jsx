@@ -35,7 +35,7 @@ const pop = {
 
 export default function TexasSeat({
     seat, player, isMe, isCurrent, fraction, secondsLeft, roles, lastAction, revealResult, handId,
-    showHole = true, landscape = false, onClick, clickable, emptyLabel,
+    showHole = true, landscape = false, cardsLeft = false, onClick, clickable, emptyLabel,
 }) {
     const avatar = landscape ? 38 : 42;
     const empty = seat.status === "empty";
@@ -89,8 +89,9 @@ export default function TexasSeat({
                     </Box>
                     {isCurrent && fraction != null && <TimerRing size={avatar} fraction={fraction} thinking={seat.is_bot} />}
                     {isCurrent && !seat.is_bot && secondsLeft != null && <Box sx={{ position: "absolute", right: -7, bottom: -5, minWidth: 19, height: 19, px: 0.3, borderRadius: "10px", bgcolor: fraction < 0.3 ? "#f97316" : "#34d399", color: "#062b27", fontSize: 10.5, fontWeight: 900, display: "grid", placeItems: "center" }}>{secondsLeft}</Box>}
-                    {holeCards.length > 0 && <Box key={`h${handId}`} sx={{ position: "absolute", left: avatar - 12, top: 4, display: "flex" }}>
-                        {holeCards.map((card, index) => <Box key={index} sx={{ ml: index ? "-14px" : 0, transform: index ? "rotate(9deg)" : "rotate(-4deg)" }}><PlayingCard faceDown size="xs" animate delay={index * 90} /></Box>)}
+                    {holeCards.length > 0 && <Box key={`h${handId}`} sx={{ position: "absolute", ...(cardsLeft ? { right: avatar - 12 } : { left: avatar - 12 }), top: 4, display: "flex" }}>
+                        {/* 右半桌的座位把牌放在头像左侧，避免伸出屏幕 */}
+                        {holeCards.map((card, index) => <Box key={index} sx={{ ml: index ? "-14px" : 0, transform: `rotate(${(index ? 9 : -4) * (cardsLeft ? -1 : 1)}deg)` }}><PlayingCard faceDown size="xs" animate delay={index * 90} /></Box>)}
                     </Box>}
                 </Box>}
             {roles.length > 0 && <Box sx={{ position: "absolute", left: -8, top: -6, display: "flex", gap: "2px" }}>{roles.map(role => <RoleBadge key={role} role={role} />)}</Box>}
