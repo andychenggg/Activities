@@ -8,7 +8,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 
 - 活动算账：活动、人员、支出、权重分摊、统计、最佳平账和公开只读分享。
 - 锄大D记分：逐把剩牌记录、倍率规则、结算和公开战绩链接；建局可选“线上对局”（固定 4 人、服务端发牌、限时出牌超时托管、三档电脑补位、游客凭链接入座，每把按线下同一规则自动记罚分）。
-- 斗地主记分：三人线下实体牌局、逐把地主/农民胜负、炸弹与春天倍率、可选的玩家单独额外翻倍（每把每人 0-9 次）、结算和登录内 PNG 战绩图。新建牌局默认“三人互补记分”（`zero_sum`），“胜方只加分”属于高级设置；引导文案和默认规则卡按互补模式解释。
+- 斗地主记分：三人线下实体牌局、逐把地主/农民胜负、炸弹与春天倍率、可选的玩家单独额外翻倍（每把每人 0-9 次）、结算和登录内 PNG 战绩图。新建牌局默认“三人互补记分”（`zero_sum`），“胜方只加分”属于高级设置；引导文案和默认规则卡按互补模式解释。新建时可切换“线上对局”：手机上真实发牌、叫分、出牌，玩法三选一（经典/癞子/不洗牌），空位由电脑（三档、每步附理由、只看自己座位视图）补位，超时即托管，游客凭邀请链接坐下或观战，每把结果自动写入逐把记录。
 - 德州扑克简易现金桌：2-10 人、游客观战/坐下、盲注、主池/边池、Take、补码、借贷、手末筹码复核和整局只读统计；建局可选“线上对局”（服务端发牌、限时行动、自动比牌、三档电脑补位，按座位裁剪底牌）。
 - 中式八球记分：双人球局、普胜/炸清/接清实际分值、抢分结束和移动端全屏记分板。
 - 追分记分：2/3 人球局、逐人初始分、个人增减或增减互补、五类底分、可选倍率、全屏记分板和不计类型统计的可回退手动改分。
@@ -17,10 +17,10 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 
 - 会员与股票仓位成本分析：会员专属，固定仓位买卖、摊薄成本、分仓合仓血缘和平仓结算。
 
-当前状态（2026-12-10 核对）：
+当前状态（2026-12-11 核对）：
 
-- 开发代码数据库最新 schema 为 v18（`big_two_online_play`，线上锄大D；v17 为线上斗地主，须先合并），以 `server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
-- 生产已完成 release `20261210094645-900a3939faab`（commit `900a393`），生产数据库为 v15；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
+- 开发代码数据库最新 schema 为 v18（`big_two_online_play`，线上锄大D；v17 为 `dou_dizhu_online_play`，线上斗地主），以 `server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
+- 生产已完成 release `20261211023158-bf75fac5aa48`（commit `bf75fac`），生产数据库为 v17；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
 - 生产状态以 `bash release-sh/deploy-prod.sh status` 的实时输出为准，不要凭本文件或记忆假设。
 
 ## 技术栈
@@ -48,6 +48,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 - `server/big-two-cards.js`、`server/big-two-online.js`、`server/big-two-bot.js`、`server/big-two-online-routes.js`：线上锄大D牌型规则、一把牌的纯状态机（`buildSeatView` 唯一手牌裁剪点）、三档电脑（只读本座位视图）和牌桌 API；改动后跑 `big-two-online-api.test.js` 与 `big-two-bot.test.js`。
 - `server/server.Dockerfile`：逐个 COPY 后端源文件，新增后端模块必须同步加一行。
 - `server/dou-dizhu.js`、`server/dou-dizhu-routes.js`：斗地主纯计算和受登录保护的牌局 API。
+- `server/dou-dizhu-cards.js`、`server/dou-dizhu-bot.js`、`server/dou-dizhu-online.js`、`server/dou-dizhu-online-routes.js`：线上斗地主牌型规则、电脑决策、单把状态机（`buildSeatView` 是唯一视图裁剪点）和登录/邀请链接 API；改动时检查 revision、事务、视图裁剪和电脑输入与真人视图一致的测试。
 - `server/chinese-eight-ball.js`、`server/chinese-eight-ball-routes.js`：中式八球得分汇总和受登录保护的球局 API。
 - `server/chase-score.js`、`server/chase-score-routes.js`：追分账本汇总和受登录保护的球局 API。
 - `server/dashboard-routes.js`：功能中心“进行中”汇总接口，只读查询各模块当前用户未结束的牌局。
@@ -195,7 +196,7 @@ bash release-sh/deploy-prod.sh rollback
 - 生产备份：`/var/backups/scorehub/`
 - 生产数据库：`server/db-data/accounting.db`
 
-已完成的最近生产发布：release `20261210094645-900a3939faab`，commit `900a3939faab`，生产 schema v15（无 migration）。上线功能中心分组与紧凑卡片、自绘游戏图标，以及“进行中”栏（新增只读接口 `GET /api/dashboard/in-progress`）。备份位于 `/var/backups/scorehub/20261210094645-900a3939faab/`；维护已解除，首页与 `/api/auth/status` 为 HTTP 200，匿名访问 `/api/dashboard/in-progress` 与斗地主列表为 HTTP 401。
+已完成的最近生产发布：release `20261211023158-bf75fac5aa48`，commit `bf75fac5aa48`，生产 schema v16 → v17（migration `dou_dizhu_online_play`，用户在交互终端输入 `MIGRATE PROD 17` 确认）。上线斗地主线上对局（真实发牌、叫分出牌、经典/癞子/不洗牌三种玩法、三档电脑补位、超时托管、暂停、记牌器、滑动选牌、游客邀请链接，结果自动写入逐把记录）。备份位于 `/var/backups/scorehub/20261211023158-bf75fac5aa48/`；维护已解除，完整性 ok、外键问题 0，首页、`/api/auth/status` 与邀请页为 HTTP 200，匿名访问斗地主列表、线上牌桌读写接口与 `/api/dashboard/in-progress` 为 HTTP 401，无效邀请令牌为 404。
 
 ## 单人本地开发到生产工作流
 

@@ -156,6 +156,15 @@ export const api = {
     deleteDouDizhuRound: (gameId, roundId) => axios.delete(`${API_BASE}/dou-dizhu/games/${gameId}/rounds/${roundId}`),
     settleDouDizhuGame: (gameId) => axios.post(`${API_BASE}/dou-dizhu/games/${gameId}/settle`),
     reopenDouDizhuGame: (gameId) => axios.post(`${API_BASE}/dou-dizhu/games/${gameId}/reopen`),
+    // --- 线上斗地主 ---
+    createDouDizhuOnlineGame: (data) => axios.post(`${API_BASE}/dou-dizhu/online/games`, data),
+    getDouDizhuOnlineGame: (gameId) => axios.get(`${API_BASE}/dou-dizhu/online/games/${gameId}`),
+    douDizhuOnlineCommand: (gameId, data) => axios.post(`${API_BASE}/dou-dizhu/online/games/${gameId}/commands`, data),
+    getPublicDouDizhu: (token, participantToken = "") => axios.get(`${API_BASE}/public/dou-dizhu/${token}`, {
+        params: participantToken ? { participantToken } : {},
+    }),
+    joinPublicDouDizhu: (token, data) => axios.post(`${API_BASE}/public/dou-dizhu/${token}/join`, data),
+    publicDouDizhuCommand: (token, data) => axios.post(`${API_BASE}/public/dou-dizhu/${token}/commands`, data),
 
     // --- 中式八球记分 ---
     getChineseEightBallGames: (q = "") => axios.get(`${API_BASE}/chinese-eight-ball/games`, { params: q ? { q } : {} }),

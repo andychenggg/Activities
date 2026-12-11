@@ -30,7 +30,7 @@ test('legacy database migrates without losing rows and migration is idempotent',
     const applied = runPendingMigrations(db);
     const after = getTableCounts(db);
 
-    assert.equal(applied.length, 17);
+    assert.equal(applied.length, 18);
     assert.equal(getCurrentVersion(db), 18);
     assert.deepEqual(after, before);
     assert.equal(db.prepare(`SELECT nickname FROM users WHERE id = 1`).get().nickname, 'alice');
@@ -58,7 +58,7 @@ test('v8 database migrates chase score tables through v15', () => {
     `);
 
     assert.equal(getCurrentVersion(db), 8);
-    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [9, 10, 11, 12, 13, 14, 15, 16, 18]);
+    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
     assert.equal(getCurrentVersion(db), 18);
     ['chase_score_games', 'chase_score_players', 'chase_score_events', 'chase_score_event_results']
         .forEach(table => assert.equal(tableExists(db, table), true));
@@ -97,7 +97,7 @@ test('v9 database migrates Chinese eight-ball events for manual score adjustment
         VALUES (1, 1, 0, 'normal', 1);
     `);
 
-    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [10, 11, 12, 13, 14, 15, 16, 18]);
+    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [10, 11, 12, 13, 14, 15, 16, 17, 18]);
     assert.equal(getCurrentVersion(db), 18);
     assert.deepEqual(db.prepare(`SELECT score_type, score_delta, adjustment_data FROM chinese_eight_ball_score_events WHERE id = 1`).get(), {
         score_type: 'normal', score_delta: 1, adjustment_data: null,
@@ -144,7 +144,7 @@ test('v10 database adds the chase manual adjustment marker and billiards lifecyc
     `);
 
     assert.equal(getCurrentVersion(db), 10);
-    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [11, 12, 13, 14, 15, 16, 18]);
+    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [11, 12, 13, 14, 15, 16, 17, 18]);
     assert.equal(getCurrentVersion(db), 18);
     assert.equal(db.prepare(`PRAGMA table_info(chase_score_events)`).all().some(column => column.name === 'is_manual'), true);
     assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
@@ -169,7 +169,7 @@ test('v11 database adds persistent billiards timers and chase completion state',
         INSERT INTO chase_score_games (id) VALUES (1);
     `);
 
-    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [12, 13, 14, 15, 16, 18]);
+    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [12, 13, 14, 15, 16, 17, 18]);
     assert.equal(getCurrentVersion(db), 18);
     assert.deepEqual(db.prepare(`
         SELECT timer_elapsed_ms, timer_started_at_ms FROM chinese_eight_ball_games WHERE id = 1
@@ -191,7 +191,7 @@ test('v12 database adds membership identity and stock cost tables without changi
         INSERT INTO users (username, password, role, nickname) VALUES ('alice', 'hash', 'user', 'Alice');
     `);
 
-    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [13, 14, 15, 16, 18]);
+    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [13, 14, 15, 16, 17, 18]);
     assert.equal(getCurrentVersion(db), 18);
     assert.equal(tableExists(db, 'user_memberships'), true);
     assert.equal(db.prepare(`SELECT COUNT(*) AS count FROM user_memberships`).get().count, 0);
@@ -218,7 +218,7 @@ test('v13 database adds stock position cost tables without changing memberships'
         VALUES (1, 'lifetime', CURRENT_TIMESTAMP, NULL);
     `);
 
-    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [14, 15, 16, 18]);
+    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [14, 15, 16, 17, 18]);
     assert.equal(getCurrentVersion(db), 18);
     ['stock_cost_books', 'stock_cost_positions', 'stock_cost_trades', 'stock_cost_operations', 'stock_cost_lineage']
         .forEach(table => assert.equal(tableExists(db, table), true));
@@ -248,11 +248,12 @@ test('v14 database adds disabled dou dizhu extra doubles without changing existi
             player_id INTEGER NOT NULL,
             bomb_count INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE dou_dizhu_players (id INTEGER PRIMARY KEY, game_id INTEGER NOT NULL);
         INSERT INTO dou_dizhu_games (id, score_mode) VALUES (1, 'zero_sum');
         INSERT INTO dou_dizhu_round_bombs (id, round_id, player_id, bomb_count) VALUES (1, 1, 1, 2);
     `);
 
-    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [15, 16, 18]);
+    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [15, 16, 17, 18]);
     assert.equal(getCurrentVersion(db), 18);
     assert.deepEqual(db.prepare(`SELECT extra_multiplier_enabled FROM dou_dizhu_games WHERE id = 1`).get(), {
         extra_multiplier_enabled: 0,
@@ -306,7 +307,7 @@ test('v15 database adds offline-default texas holdem online columns and tables w
         INSERT INTO texas_holdem_hands (id, game_id) VALUES (1, 1);
     `);
 
-    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [16, 18]);
+    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [16, 17, 18]);
     assert.equal(getCurrentVersion(db), 18);
     assert.deepEqual(db.prepare(`SELECT play_mode, action_timeout_seconds, guest_can_sit, online_next_hand_at, online_paused_at, revision FROM texas_holdem_games WHERE id = 1`).get(), {
         play_mode: 'offline', action_timeout_seconds: 30, guest_can_sit: 1, online_next_hand_at: null, online_paused_at: null, revision: 42,
@@ -328,12 +329,12 @@ test('v15 database adds offline-default texas holdem online columns and tables w
     db.close();
 });
 
-test('v16 database adds offline-default big two online columns and tables without changing existing games', () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scorehub-v16-big-two-'));
-    const db = new Database(path.join(tempDir, 'v16.db'));
+test('v17 database adds offline-default big two online columns and tables without changing existing games', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scorehub-v17-big-two-'));
+    const db = new Database(path.join(tempDir, 'v17.db'));
     db.pragma('foreign_keys = ON');
     initializeFreshDatabase(db);
-    // 退回 v16 形态：去掉 v18 新增的表和列（SQLite 3.35+ 支持 DROP COLUMN）
+    // 退回 v17 形态：去掉 v18 新增的表和列（SQLite 3.35+ 支持 DROP COLUMN）
     db.exec(`
         DROP TABLE big_two_online_hands;
         DROP TABLE big_two_online_invites;
@@ -353,7 +354,7 @@ test('v16 database adds offline-default big two online columns and tables withou
         ALTER TABLE big_two_players DROP COLUMN ready;
         ALTER TABLE big_two_players DROP COLUMN last_seen_ms;
         DELETE FROM schema_migrations;
-        INSERT INTO schema_migrations (version, name) VALUES (16, 'texas_holdem_online_play');
+        INSERT INTO schema_migrations (version, name) VALUES (17, 'dou_dizhu_online_play');
         INSERT INTO users (id, username, password, role, nickname) VALUES (1, 'alice', 'hash', 'user', 'Alice');
         INSERT INTO big_two_games (id, owner_id, name, player_count, score_mode, rules_json) VALUES (1, 1, '老锄大D', 4, 'rules', '{}');
         INSERT INTO big_two_players (id, game_id, seat_index, name) VALUES (1, 1, 0, 'A'), (2, 1, 1, 'B');
@@ -389,4 +390,39 @@ test('v16 database adds offline-default big two online columns and tables withou
     assert.equal(db.pragma('foreign_key_check').length, 0);
     db.close();
     fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+test('v15 database adds offline-default online dou dizhu columns and tables', () => {
+    const db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    db.exec(`
+        CREATE TABLE schema_migrations (
+            version INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        INSERT INTO schema_migrations (version, name) VALUES (15, 'dou_dizhu_individual_extra_doubles');
+        CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL);
+        CREATE TABLE dou_dizhu_games (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active');
+        CREATE TABLE dou_dizhu_players (id INTEGER PRIMARY KEY, game_id INTEGER NOT NULL, seat_index INTEGER NOT NULL, name TEXT NOT NULL, initial_score INTEGER NOT NULL);
+        CREATE TABLE dou_dizhu_rounds (id INTEGER PRIMARY KEY, game_id INTEGER NOT NULL);
+        INSERT INTO users VALUES (1, 'alice');
+        INSERT INTO dou_dizhu_games (id, owner_id, name) VALUES (1, 1, '旧牌局');
+        INSERT INTO dou_dizhu_players VALUES (1, 1, 0, '甲', 5);
+    `);
+    assert.deepEqual(runPendingMigrations(db).map(migration => migration.version), [16, 17, 18]);
+    assert.equal(getCurrentVersion(db), 18);
+    assert.deepEqual(db.prepare(`SELECT play_mode, revision, online_variant, online_status, online_allow_guests, online_paused_at_ms FROM dou_dizhu_games WHERE id = 1`).get(), {
+        play_mode: 'offline', revision: 0, online_variant: null, online_status: null, online_allow_guests: 1, online_paused_at_ms: null,
+    });
+    assert.deepEqual(db.prepare(`SELECT name, initial_score, user_id, is_bot, auto_play FROM dou_dizhu_players WHERE id = 1`).get(), {
+        name: '甲', initial_score: 5, user_id: null, is_bot: 0, auto_play: 0,
+    });
+    assert.ok(tableExists(db, 'dou_dizhu_online_hands'));
+    assert.ok(tableExists(db, 'dou_dizhu_online_invites'));
+    assert.throws(() => db.prepare(`UPDATE dou_dizhu_games SET play_mode = 'remote' WHERE id = 1`).run(), /CHECK/);
+    assert.equal(runPendingMigrations(db).length, 0);
+    assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
+    assert.equal(db.pragma('foreign_key_check').length, 0);
+    db.close();
 });

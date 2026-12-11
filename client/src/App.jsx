@@ -46,6 +46,8 @@ import ChineseEightBallGame from "./pages/ChineseEightBallGame";
 import ChineseEightBallHome from "./pages/ChineseEightBallHome";
 import DouDizhuGame from "./pages/DouDizhuGame";
 import DouDizhuHome from "./pages/DouDizhuHome";
+import DouDizhuOnlineGame from "./pages/DouDizhuOnlineGame";
+import DouDizhuOnlinePublic from "./pages/DouDizhuOnlinePublic";
 import DouDizhuSummary from "./pages/DouDizhuSummary";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
@@ -318,6 +320,7 @@ export default function App() {
     const bigTwoSummaryToken = location.pathname.match(/^\/games\/big-two\/summary\/([a-f0-9]+)$/i)?.[1];
     const texasHoldemInviteToken = new URLSearchParams(location.search).get("texas");
     const bigTwoInviteToken = new URLSearchParams(location.search).get("bigtwo");
+    const douDizhuInviteToken = new URLSearchParams(location.search).get("doudizhu");
 
     useEffect(() => {
         if (shareToken || texasHoldemInviteToken) return undefined;
@@ -434,6 +437,15 @@ export default function App() {
         );
     }
 
+    if (douDizhuInviteToken) {
+        return (
+            <ThemeProvider theme={theme}>
+                <CssBaseline />
+                <DouDizhuOnlinePublic token={douDizhuInviteToken} />
+            </ThemeProvider>
+        );
+    }
+
     if (texasHoldemInviteToken) {
         return (
             <ThemeProvider theme={theme}>
@@ -472,6 +484,7 @@ export default function App() {
                 <Routes>
                     <Route path="/login" element={<Navigate to="/" replace />} />
                     <Route path="/games/big-two/online/:gameId" element={<BigTwoOnlineGame />} />
+                    <Route path="/games/dou-dizhu/online/:gameId" element={<DouDizhuOnlineGame />} />
                     <Route
                         element={(
                             <AuthenticatedLayout

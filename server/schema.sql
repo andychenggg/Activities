@@ -271,6 +271,14 @@ CREATE TABLE IF NOT EXISTS dou_dizhu_games (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     settled_at DATETIME,
+    play_mode TEXT NOT NULL DEFAULT 'offline' CHECK (play_mode IN ('offline', 'online')),
+    revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0),
+    online_variant TEXT CHECK (online_variant IS NULL OR online_variant IN ('classic', 'laizi', 'no_shuffle')),
+    online_turn_seconds INTEGER CHECK (online_turn_seconds IS NULL OR online_turn_seconds IN (15, 30, 60)),
+    online_allow_guests INTEGER NOT NULL DEFAULT 1 CHECK (online_allow_guests IN (0, 1)),
+    online_status TEXT CHECK (online_status IS NULL OR online_status IN ('lobby', 'playing')),
+    online_paused_at_ms INTEGER,
+    online_paused_by TEXT,
     FOREIGN KEY(owner_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
@@ -280,6 +288,13 @@ CREATE TABLE IF NOT EXISTS dou_dizhu_players (
     seat_index INTEGER NOT NULL CHECK (seat_index BETWEEN 0 AND 2),
     name TEXT NOT NULL,
     initial_score INTEGER NOT NULL,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    participant_token_hash TEXT,
+    is_bot INTEGER NOT NULL DEFAULT 0 CHECK (is_bot IN (0, 1)),
+    bot_level TEXT CHECK (bot_level IS NULL OR bot_level IN ('easy', 'normal', 'hard')),
+    auto_play INTEGER NOT NULL DEFAULT 0 CHECK (auto_play IN (0, 1)),
+    ready INTEGER NOT NULL DEFAULT 0 CHECK (ready IN (0, 1)),
+    last_seen_ms INTEGER,
     FOREIGN KEY(game_id) REFERENCES dou_dizhu_games(id) ON DELETE CASCADE,
     UNIQUE(game_id, seat_index)
 );
@@ -309,6 +324,36 @@ CREATE TABLE IF NOT EXISTS dou_dizhu_round_bombs (
     FOREIGN KEY(player_id) REFERENCES dou_dizhu_players(id) ON DELETE CASCADE,
     UNIQUE(round_id, player_id)
 );
+
+CREATE TABLE IF NOT EXISTS dou_dizhu_online_invites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    revoked_at DATETIME,
+    FOREIGN KEY(game_id) REFERENCES dou_dizhu_games(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS dou_dizhu_online_hands (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    hand_number INTEGER NOT NULL CHECK (hand_number > 0),
+    status TEXT NOT NULL CHECK (status IN ('bidding', 'doubling', 'playing', 'finished', 'redeal', 'abandoned')),
+    current_seat INTEGER CHECK (current_seat IS NULL OR current_seat BETWEEN 0 AND 2),
+    turn_started_ms INTEGER NOT NULL,
+    turn_deadline_ms INTEGER,
+    finished_ms INTEGER,
+    state_json TEXT NOT NULL,
+    round_id INTEGER,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(game_id) REFERENCES dou_dizhu_games(id) ON DELETE CASCADE,
+    FOREIGN KEY(round_id) REFERENCES dou_dizhu_rounds(id) ON DELETE SET NULL,
+    UNIQUE(game_id, hand_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_dou_dizhu_players_user ON dou_dizhu_players(user_id);
+CREATE INDEX IF NOT EXISTS idx_dou_dizhu_online_invites_game ON dou_dizhu_online_invites(game_id);
 
 CREATE TABLE IF NOT EXISTS chinese_eight_ball_games (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
