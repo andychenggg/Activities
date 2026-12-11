@@ -7,6 +7,14 @@ const PLAY_LINES = [
     "按钮位和大小盲每手自动轮转，盲注自动扣除。",
 ];
 
+// 短牌桌：替换“盲注”一句，并在规则最前面说明短牌的不同
+const SHORT_DECK_PLAY_LINE = "每手人人自动交前注，庄位（按钮 D）再交按钮盲；翻牌前从庄位左边开始行动，庄位最后说话；按钮位每手轮转。";
+const SHORT_DECK_RULE_LINES = [
+    ["短牌是什么", "去掉 2、3、4、5，只用 6 到 A 共 36 张牌，其余打法和普通德州一样。牌少了，大牌出现得更频繁，底池也因为前注更大。"],
+    ["牌型大小（Triton 规则）", "同花顺 > 四条 > 同花 > 葫芦 > 三条 > 顺子 > 两对 > 一对 > 高牌。和普通德州相比，同花大于葫芦、三条大于顺子；A-6-7-8-9 是最小的顺子（A 当 5 用）。"],
+    ["前注和按钮盲", "前注是死钱，直接进底池，不算你这一轮的下注；按钮盲算庄位这一轮的下注，其他人要跟到这么多。最小下注和最小加注都以按钮盲为单位。"],
+];
+
 const RULE_LINES = [
     ["行动限时", "默认 30 秒（创建者可改 15/60 秒）。到时能过牌就自动过牌，否则自动弃牌。"],
     ["连续超时", "连续两手都超时会自动「暂离」：座位和筹码保留，点「回到座位」继续。"],
@@ -39,10 +47,14 @@ function Lines({ items }) {
     );
 }
 
-export default function TexasHoldemOnlineHelpDialog({ open, tab = "play", onTabChange, onClose, onOpenGuide }) {
+export default function TexasHoldemOnlineHelpDialog({ open, tab = "play", variant = "holdem", onTabChange, onClose, onOpenGuide }) {
+    const shortDeck = variant === "short_deck";
+    const playLines = shortDeck ? [...PLAY_LINES.slice(0, -1), SHORT_DECK_PLAY_LINE] : PLAY_LINES;
+    const ruleLines = shortDeck ? [...SHORT_DECK_RULE_LINES, ...RULE_LINES.filter(([title]) => title !== "牌型大小")] : RULE_LINES;
+    const botLines = shortDeck ? [...BOT_LINES, ["短牌桌", "电脑按短牌规则估算：只在 36 张牌里模拟、按“同花大于葫芦、三条大于顺子”比牌，起手牌更看重同花和连张。"]] : BOT_LINES;
     return (
         <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" PaperProps={{ sx: { borderRadius: "10px" } }}>
-            <DialogTitle sx={{ fontWeight: 900, pb: 0.5 }}>线上对局说明</DialogTitle>
+            <DialogTitle sx={{ fontWeight: 900, pb: 0.5 }}>{shortDeck ? "线上短牌说明" : "线上对局说明"}</DialogTitle>
             <Tabs value={tab} onChange={(_, value) => onTabChange?.(value)} sx={{ px: 2 }}>
                 <Tab value="play" label="怎么玩" />
                 <Tab value="bots" label="电脑怎么出牌？" />
@@ -51,13 +63,13 @@ export default function TexasHoldemOnlineHelpDialog({ open, tab = "play", onTabC
                 {tab === "play" ? (
                     <Stack spacing={1.5}>
                         <Stack spacing={0.6}>
-                            {PLAY_LINES.map((line, index) => (
+                            {playLines.map((line, index) => (
                                 <Typography key={line} sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>{index + 1}、{line}</Typography>
                             ))}
                         </Stack>
-                        <Lines items={RULE_LINES} />
+                        <Lines items={ruleLines} />
                     </Stack>
-                ) : <Lines items={BOT_LINES} />}
+                ) : <Lines items={botLines} />}
             </DialogContent>
             <DialogActions sx={{ p: 2 }}>{onOpenGuide && <Button onClick={onOpenGuide} sx={{ mr: "auto" }}>看图文指南</Button>}<Button variant="contained" onClick={onClose}>知道了</Button></DialogActions>
         </Dialog>

@@ -484,6 +484,12 @@ const tableSection = (page) => page.locator("div.MuiPaper-root").filter({ has: p
         await highlight(onlineDialog.locator("[data-guide=play-mode]"), "选「线上对局」");
         await highlight(onlineDialog.getByRole("button", { name: "创建并进入牌桌" }), "点这里");
         await shot(onlineDialog, "online-create");
+        await clearHighlights(page);
+        // 短牌：玩法切到「短牌」，摘要换成前注/按钮盲
+        await onlineDialog.getByRole("button", { name: /^短牌/ }).click();
+        await page.waitForTimeout(300);
+        await highlight(onlineDialog.locator("[data-guide=game-variant]"), "选「短牌」");
+        await shot(onlineDialog, "online-short-deck");
         await page.keyboard.press("Escape");
 
         await driver.createOnlineGame();

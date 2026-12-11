@@ -5,7 +5,7 @@
 计划改动的主要文件：`server/texas-holdem-engine.js`（玩法规则）、`server/texas-holdem-bot.js`、`server/texas-holdem-online.js`、`server/texas-holdem-routes.js`（建局参数）、`server/schema.sql`、`server/migrations/index.js`、`server/test/*`；前端 `client/src/pages/TexasHoldemHome.jsx`（建局玩法）、`client/src/components/texasHoldem/online/*`（牌桌标识、前注/按钮盲文案）、`client/src/utils/texasHoldemHand.js`、`TexasHoldemOnlineHelpDialog.jsx`、`TexasHoldemGuide.jsx`、截图脚本与文档
 schema：占用 v20（`texas_holdem_short_deck`）。2026-12-12 核对：master 为 v19，各工作区 PLAN 未登记 v20。
 
-状态：执行中（2026-12-12，见 `execution/short-deck-holdem/EXECUTION.md`）
+状态：开发完成，待用户验收（2026-12-12，见 `execution/short-deck-holdem/EXECUTION.md`）
 
 ## 目标
 

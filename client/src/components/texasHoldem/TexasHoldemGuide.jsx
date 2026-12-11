@@ -134,6 +134,7 @@ const ONLINE_RULES = [
 ];
 
 const ONLINE_FEATURES = [
+    { title: "想玩短牌：建局时玩法选「短牌」", text: "去掉 2-5 只用 36 张牌，人人交前注、庄位交按钮盲，同花大于葫芦、三条大于顺子，最多 6 人；电脑也按短牌打。", where: "创建新牌局 → 线上对局 → 玩法「短牌」", image: "online-short-deck" },
     { title: "临时有事：创建者「暂停」", text: "倒计时冻结、电脑不行动、不开下一手；点「继续」从剩余时间接着打。", where: "牌桌右上角 ⏸ / ▶", image: "online-pause" },
     { title: "电脑会偷看牌吗？不会", text: "电脑只拿到和你一样的座位视角：自己的底牌、公共牌和公开下注记录。三档难度各自怎么想，点「电脑怎么出牌？」查看。", where: "牌桌右上角 ⋮ → 电脑怎么出牌？", image: "online-bot-help" },
 ];

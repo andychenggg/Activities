@@ -26,7 +26,7 @@ import TexasSeat from "./TexasSeat";
 import { ActionButtons, MyHoleCards } from "./TexasActionDock";
 import { EndDialog, HistoryDrawer, LastHandDialog, SettingsDialog, StatsDialog } from "./TexasTableDialogs";
 import { seatPositions } from "./seatLayout";
-import { BOT_LEVEL_HINTS, BOT_LEVEL_LABELS, STREET_LABELS, numberText, signedText } from "./texasOnlineText";
+import { BOT_LEVEL_HINTS, BOT_LEVEL_LABELS, STREET_LABELS, isShortDeck, numberText, signedText, stakesText } from "./texasOnlineText";
 
 function useServerClock(serverNowMs) {
     const [now, setNow] = useState(() => Date.now());
@@ -201,7 +201,8 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
     };
     const lastActionOf = (seat) => {
         if (!hand) return null;
-        const actions = hand.actions.filter(action => action.seat_id === seat.id && action.street === hand.street && action.type !== "uncalled_return");
+        // 短牌前注人人都交，不占座位气泡（底池里已含）
+        const actions = hand.actions.filter(action => action.seat_id === seat.id && action.street === hand.street && !["uncalled_return", "ante"].includes(action.type));
         return actions[actions.length - 1] || null;
     };
     const seatOptions = (seat) => {
@@ -239,9 +240,10 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
     else if (online.waiting_reason === "need_human") statusLine = "每桌至少需要一名真人在座";
     else if (nextHandIn != null && !showingResult) statusLine = nextHandIn > 0 ? `下一手 ${nextHandIn} 秒后开始` : "正在发下一手…";
 
-    const subtitle = [`盲注 ${numberText(game.small_blind)}/${numberText(game.big_blind)}`, tableView ? `第 ${tableView.hand_number} 手` : null, hand ? STREET_LABELS[hand.street] : null].filter(Boolean).join(" · ");
+    const shortDeck = isShortDeck(game);
+    const subtitle = [shortDeck ? "短牌" : null, stakesText(game), tableView ? `第 ${tableView.hand_number} 手` : null, hand ? STREET_LABELS[hand.street] : null].filter(Boolean).join(" · ");
     const myCards = myPlayer?.hole || null;
-    const myHandName = myCards && !myPlayer.folded ? currentHandName([...myCards, ...(tableView?.board || [])]) : "";
+    const myHandName = myCards && !myPlayer.folded ? currentHandName([...myCards, ...(tableView?.board || [])], game.game_variant) : "";
     const myChange = myPlayer && result ? Number(myPlayer.stack) - Number(myPlayer.starting_stack) : null;
     const boardSize = landscape ? "sm" : "md";
     const dockCardSize = landscape ? "md" : dockRow ? "xl" : "lg";
@@ -298,7 +300,7 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
                 boxShadow: "inset 0 0 0 2px rgba(255,255,255,.08), inset 0 0 40px rgba(0,0,0,.45), 0 10px 30px rgba(0,0,0,.55), 0 0 0 2px #2b1a0e",
                 background: "radial-gradient(ellipse at 50% 42%, #1c9a80 0%, #12715f 55%, #0c5446 100%)",
             }}>
-                <Typography sx={{ position: "absolute", left: 0, right: 0, bottom: wide ? "14%" : "20%", textAlign: "center", color: "rgba(255,255,255,.12)", fontWeight: 900, letterSpacing: 4 * scale, fontSize: (landscape ? 12 : 13) * scale }}>SCOREHUB HOLD'EM</Typography>
+                <Typography sx={{ position: "absolute", left: 0, right: 0, bottom: wide ? "14%" : "20%", textAlign: "center", color: "rgba(255,255,255,.12)", fontWeight: 900, letterSpacing: 4 * scale, fontSize: (landscape ? 12 : 13) * scale }}>{shortDeck ? "SCOREHUB SHORT DECK" : "SCOREHUB HOLD'EM"}</Typography>
             </Box>
 
             {/* 桌心：底池、公共牌、状态、结果 */}
@@ -482,6 +484,6 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
         <LastHandDialog open={dialog === "last"} onClose={() => setDialog("")} last={last} seatNames={seatNames} actorSeatId={actorSeatId} />
         {canManage && <SettingsDialog open={dialog === "settings"} onClose={() => setDialog("")} game={game} online={online} onSend={(command, payload) => send(command, payload)} />}
         <EndDialog open={dialog === "end"} busy={busy} onClose={() => setDialog("")} onConfirm={async () => { if (await send("end_game")) setDialog(""); }} />
-        <TexasHoldemOnlineHelpDialog open={help.open} tab={help.tab} onTabChange={tab => setHelp(current => ({ ...current, tab }))} onClose={() => setHelp(current => ({ ...current, open: false }))} onOpenGuide={onOpenGuide} />
+        <TexasHoldemOnlineHelpDialog open={help.open} tab={help.tab} variant={game.game_variant} onTabChange={tab => setHelp(current => ({ ...current, tab }))} onClose={() => setHelp(current => ({ ...current, open: false }))} onOpenGuide={onOpenGuide} />
     </Box>;
 }
