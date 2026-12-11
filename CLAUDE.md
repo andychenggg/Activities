@@ -19,8 +19,8 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 
 当前状态（2026-12-11 核对）：
 
-- 开发代码数据库最新 schema 为 v18（`big_two_online_play`，线上锄大D；v17 为 `dou_dizhu_online_play`，线上斗地主），以 `server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
-- 生产已完成 release `20261211031651-ab32928bc7db`（commit `ab32928`），生产数据库为 v18；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
+- 开发代码数据库最新 schema 为 v19（`invite_code_registration`，邀请码注册；v18 为 `big_two_online_play`，线上锄大D；v17 为 `dou_dizhu_online_play`，线上斗地主），以 `server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
+- 生产已完成 release `20261211033123-55542b657dea`（commit `55542b6`），生产数据库为 v19；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
 - 生产状态以 `bash release-sh/deploy-prod.sh status` 的实时输出为准，不要凭本文件或记忆假设。
 
 ## 技术栈
@@ -40,6 +40,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 - `server/app.js`：Express 入口、认证、算账、分享和锄大D路由注册。
 - `server/auth.js`：session 表、令牌哈希、`requireLogin` 和 `requireAdmin`。
 - `server/user-system.js`：资料、设备、好友、通知和管理员查询。
+- `server/invite-codes.js`：邀请码公开自助注册（自动登录、普通用户邀约自动加双向好友与通知）、普通用户/会员按人数配额发码与撤码、管理员全站邀请码与个人额度覆盖管理。
 - `server/membership.js`：会员状态实时计算、数据库时间规范化和有效会员 SQL 条件。
 - `server/stock-position-cost.js`、`server/stock-position-cost-routes.js`：股票仓位十进制计算、owner 隔离、会员写权限及分合仓状态机。
 - `server/texas-holdem.js`：德扑纯计算，包括位置、底池、边池和分配。
@@ -196,7 +197,7 @@ bash release-sh/deploy-prod.sh rollback
 - 生产备份：`/var/backups/scorehub/`
 - 生产数据库：`server/db-data/accounting.db`
 
-已完成的最近生产发布：release `20261211031651-ab32928bc7db`，commit `ab32928bc7db`，生产 schema v17 → v18（migration `big_two_online_play`，用户在交互终端输入 `MIGRATE PROD 18` 确认）。上线锄大D线上对局（固定 4 人、服务端发牌、限时出牌超时托管、三档电脑补位与残局算账、暂停、记牌器、划牌自动提牌型、游客邀请链接，每把按线下规则自动记罚分）。备份位于 `/var/backups/scorehub/20261211031651-ab32928bc7db/`；维护已解除，完整性 ok、外键问题 0，首页与 `/api/auth/status` 为 HTTP 200，匿名访问锄大D列表、线上牌桌读写接口与 `/api/dashboard/in-progress` 为 HTTP 401，无效邀请令牌为 404。
+已完成的最近生产发布：release `20261211033123-55542b657dea`，commit `55542b657dea`，生产 schema v18 → v19（migration `invite_code_registration`，用户在交互终端输入 `MIGRATE PROD 19` 确认）。上线邀请码自助注册（支持 `/register?invite=` 分享链接、已登录状态访问邀请链接提示退出去注册、使用普通用户邀请码注册自动建立双向好友并通知双方、普通用户默认 3 人 / 有效会员默认 10 人可邀请名额与撤销退回、管理员全站邀请码与个人额度覆盖管理、Nginx `/api/register` 按 IP 限流）。备份位于 `/var/backups/scorehub/20261211033123-55542b657dea/`；维护已解除，完整性 ok、外键问题 0，首页、`/register` 与 `/api/auth/status` 为 HTTP 200，匿名访问 `/api/me/invites` 与 `/api/admin/invites` 为 HTTP 401，跨站 `POST /api/register` 为 HTTP 403，无效邀请码为 HTTP 400。
 
 ## 单人本地开发到生产工作流
 

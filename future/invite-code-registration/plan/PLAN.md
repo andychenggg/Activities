@@ -10,7 +10,7 @@
 - 测试与文档：`server/test/migrations.test.js`、`server/test/invite-codes.test.js`（新增）、`README.md`、`docs/USER.md`、`docs/DEVELOPER.md`、`CLAUDE.md`
 schema：占用 v19（已在合并最新 `master` v18 线上锄大D后从暂定 v17 顺延至 v19）
 
-状态：已在 worktree 分支完成实现、后端测试、前端构建、Nginx 校验与 Playwright 桌面/移动端端到端验收，待审阅后合并（执行记录见 `execution/invite-code-registration/EXECUTION.md`）
+状态：已上线生产（2026-12-11，release `20261211033123-55542b657dea`，commit `55542b6`，schema v19；详情见 `execution/invite-code-registration/EXECUTION.md`）
 
 ---
 

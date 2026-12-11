@@ -3,7 +3,7 @@
 - 关联计划：`future/invite-code-registration/plan/PLAN.md`
 - 负责：Gemini
 - 工作区：`/root/.gemini/antigravity/worktrees/Activities/allow_invite_code_registration`（分支 `allow_invite_code_registration`）
-- 状态：实现与验收完成（2026-12-11），未提交、未合并、未发布
+- 状态：已上线生产（2026-12-11，release `20261211033123-55542b657dea`，commit `55542b6`，schema v19）
 
 ## 计划步骤
 
@@ -31,7 +31,8 @@
 ## 待办
 
 - [x] 合入最新 `master`（`ab32928`，含 v17 线上斗地主与 v18 线上锄大D），将本分支 migration 顺延至 **v19** 并重跑全量测试与前端构建。
-- [ ] 待合并 `master` 后执行 `deploy-prod.test.sh` 与 `deploy-prod.sh check`，经用户确认后 push 并在交互终端输入 `MIGRATE PROD 19` 正式发布。
+- [x] 已合并回 `master`（`55542b6`），通过 `deploy-prod.test.sh` 与 `deploy-prod.sh check`，完成正式发布 `20261211033123-55542b657dea`（schema v18 → v19），生产状态与线上接口验证全部通过。
+- [ ] 待用户确认后 `git push origin master` 及清理本任务临时 worktree 容器。
 
 ## 涉及文件
 
