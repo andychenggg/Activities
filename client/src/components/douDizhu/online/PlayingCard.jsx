@@ -2,7 +2,7 @@ import { Box } from "@mui/material";
 import { cardRank, cardSuit, isRedCard, rankLabel } from "../../../utils/douDizhuCards";
 
 // ScoreHub 自有牌面：白底圆角、左上角点数 + 花色；王用竖排汉字；癞子描金边。
-export default function PlayingCard({ card, size = "md", selected = false, wild = false, dimmed = false, onClick, sx }) {
+export default function PlayingCard({ card, size = "md", selected = false, wild = false, dimmed = false, preview = false, onClick, sx, ...rest }) {
     const rank = cardRank(card);
     const joker = rank >= 16;
     const color = isRedCard(card) ? "#d6342c" : "#16202b";
@@ -13,6 +13,7 @@ export default function PlayingCard({ card, size = "md", selected = false, wild 
         lg: { w: 54, h: 76, font: 19, suit: 16 },
     }[size];
     return <Box
+        {...rest}
         component={onClick ? "button" : "div"}
         type={onClick ? "button" : undefined}
         onClick={onClick}
@@ -27,7 +28,7 @@ export default function PlayingCard({ card, size = "md", selected = false, wild 
             m: 0,
             border: wild ? "2px solid #e0a100" : "1px solid #c9d3de",
             borderRadius: size === "xs" ? "4px" : "6px",
-            bgcolor: wild ? "#fff8dc" : "#fff",
+            bgcolor: preview ? "#bfe9e3" : wild ? "#fff8dc" : "#fff",
             color,
             boxShadow: selected ? "0 6px 14px rgba(13,148,136,.45)" : "0 1px 3px rgba(16,32,51,.25)",
             transform: selected ? "translateY(-14px)" : "none",
