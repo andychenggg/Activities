@@ -294,16 +294,23 @@ function createOnlineService(db) {
         })();
     }
 
+    const INTENT_COMMANDS = new Set(['set_auto', 'pause', 'resume', 'ready', 'end_game']);
+
     function executeCommand(gameId, identityInput, body, now = Date.now()) {
         return db.transaction(() => {
             const game = getGame(gameId);
             if (!game) throw new OnlineError(404, '牌局不存在');
+            // 惰性推进前的 revision：玩家看到的是推进前的局面，请求里顺带推进的电脑/超时动作不应让他的操作作废，
+            // 否则托管或全是电脑时几乎每次点击都会撞上 409（例如永远取消不了托管）。
+            const baseRevision = Number(game.revision);
             tick(game, now);
             const identity = resolveIdentity(game, identityInput);
             const command = body?.command;
             const expected = Number(body?.expectedRevision);
             if (!Number.isSafeInteger(expected) || expected < 0) throw new OnlineError(400, '缺少有效的 revision');
-            if (expected !== Number(game.revision)) throw new OnlineError(409, '牌局状态已更新，请刷新后重试', { revision: game.revision });
+            // 托管开关、暂停/继续、准备、结束牌局只表达意图，与当前局面无关，不做乐观锁比较
+            const stale = expected !== baseRevision && expected !== Number(game.revision);
+            if (stale && !INTENT_COMMANDS.has(command)) throw new OnlineError(409, '牌局状态已更新，请刷新后重试', { revision: game.revision });
             if (game.status !== 'active') throw new OnlineError(409, '牌局已经结束');
 
             if (command === 'rotate_invite') {

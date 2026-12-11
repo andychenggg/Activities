@@ -487,3 +487,53 @@ test('pause freezes timers and bots, resume shifts deadlines, only seated humans
         fs.rmSync(tempDir, { recursive: true, force: true });
     }
 });
+
+test('cancel auto-play and pause still work while bots keep moving; stale plays are still rejected', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scorehub-big-two-auto-'));
+    const db = new Database(path.join(tempDir, 'auto.db'));
+    db.pragma('foreign_keys = ON');
+    db.transaction(() => initializeFreshDatabase(db))();
+    db.prepare(`INSERT INTO users (username, password, role, nickname) VALUES ('host', 'x', 'user', '房主')`).run();
+    process.env.BIG_TWO_BOT_DELAY_MS = '1000';
+    process.env.BIG_TWO_RESULT_DELAY_MS = '5000';
+    const { createOnlineService } = require('../big-two-online-routes');
+    const service = createOnlineService(db);
+    try {
+        const host = { userId: 1 };
+        const { id } = service.createGame({ userId: 1, nickname: '房主' }, {});
+        let now = 3_000_000;
+        let snap = service.buildResponse(id, host, now);
+        [1, 2, 3].forEach(seatIndex => {
+            service.executeCommand(id, host, { command: 'add_bot', seatIndex, level: 'normal', expectedRevision: snap.game.revision }, now);
+            snap = service.buildResponse(id, host, now);
+        });
+        service.executeCommand(id, host, { command: 'start', expectedRevision: snap.game.revision }, now);
+        snap = service.buildResponse(id, host, now);
+        service.executeCommand(id, host, { command: 'set_auto', on: true, expectedRevision: snap.game.revision }, now);
+        snap = service.buildResponse(id, host, now);
+        const seen = snap.game.revision;
+        // 四个座位都在自动出牌：点击到达时电脑已经又出了牌
+        now += 1500;
+        service.executeCommand(id, host, { command: 'set_auto', on: false, expectedRevision: seen }, now);
+        snap = service.buildResponse(id, host, now);
+        assert.equal(snap.players.find(seat => seat.seat_index === 0).auto_play, false, '取消托管成功');
+        assert.ok(snap.game.revision > seen + 1, '期间电脑确实推进过');
+
+        // 再托管，过几步后用很旧的 revision 暂停也能成功
+        service.executeCommand(id, host, { command: 'set_auto', on: true, expectedRevision: seen }, now);
+        now += 5000;
+        service.executeCommand(id, host, { command: 'pause', expectedRevision: seen }, now);
+        assert.equal(service.buildResponse(id, host, now).game.paused, true);
+        service.executeCommand(id, host, { command: 'resume', expectedRevision: seen }, now);
+        service.executeCommand(id, host, { command: 'set_auto', on: false, expectedRevision: seen }, now);
+
+        // 出牌仍受乐观锁保护：拿旧 revision 出牌被拒
+        snap = service.buildResponse(id, host, now + 60_000);
+        assert.throws(() => service.executeCommand(id, host, { command: 'pass', expectedRevision: seen }, now + 60_000), /状态已更新/);
+    } finally {
+        delete process.env.BIG_TWO_BOT_DELAY_MS;
+        delete process.env.BIG_TWO_RESULT_DELAY_MS;
+        db.close();
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+});
