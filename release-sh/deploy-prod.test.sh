@@ -27,6 +27,10 @@ verify_case() {
     if [[ "$EXPECT_FAILURE" == 1 ]]; then
         (( command_status != 0 )) || { printf '场景应失败但成功: %s\n' "$SCENARIO" >&2; result=1; }
         assert_file_equals "$PROD_DB" old-db || result=1
+        # 失败库的 WAL 不能留在原处，否则会被重放到恢复后的备份上
+        [[ ! -e "$PROD_DB-wal" && ! -e "$PROD_DB-shm" ]] \
+            || { printf '恢复后仍残留 -wal/-shm: %s\n' "$SCENARIO" >&2; result=1; }
+        assert_file_equals "$PROD_DB-wal.failed.$RELEASE_ID" stale-wal || result=1
         assert_file_equals "$CASE_ROOT/backend-state" old-backend || result=1
         [[ "$(readlink -f "$FRONTEND_CURRENT")" == "$(readlink -f "$CASE_ROOT/web/old-dist")" ]] || result=1
         if [[ "$EXPECT_ROLLBACK_INCOMPLETE" == 1 ]]; then
@@ -194,6 +198,8 @@ run_case() {
         (( DB_CURRENT_VERSION < DB_LATEST_VERSION )) || return 0
         DB_MIGRATION_STARTED=1
         printf 'migrated-db' > "$PROD_DB"
+        printf 'stale-wal' > "$PROD_DB-wal"
+        printf 'stale-shm' > "$PROD_DB-shm"
         [[ "$SCENARIO" != migration_failure ]]
     }
 

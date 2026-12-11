@@ -95,9 +95,12 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 - 生产环境禁止启动时自动迁移；`db.js` 检测到落后版本应拒绝启动。
 - 涉及已有数据库数据变更前先备份：
 
-  `cp server/db-data/accounting.db server/db-data/accounting.db.bak.$(date +%Y%m%d%H%M%S)`
+  `python3 -c 'import sqlite3,sys; s=sqlite3.connect(sys.argv[1]); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()' server/db-data/accounting.db server/db-data/accounting.db.bak.$(date +%Y%m%d%H%M%S)`
+
+  （WAL 模式下不要用 `cp`，原因见下方 WAL 条目。）
 
 - 删除表/列、修改列类型、清空数据、强制覆盖数据库或回退数据库必须先询问用户。
+- 数据库运行在 WAL 模式（`server/db.js`）：复制、备份数据库不能只复制 `.db` 文件，否则会丢失 `-wal` 中的数据；用 SQLite backup API，或停后端后执行 `node scripts/migrate-db.js --db <path> --checkpoint` 再复制。恢复备份前先移走目标库旁的 `-wal`/`-shm`。
 - 禁止使用 `server/db-data-dev/` 覆盖 `server/db-data/`。
 - 正式发布脚本会在维护窗口内创建带 SHA-256 校验的生产备份，并在临时副本上预演 migration。
 

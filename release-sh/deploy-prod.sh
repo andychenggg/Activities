@@ -353,11 +353,44 @@ capture_previous_release() {
     write_manifest_value PREVIOUS_BACKEND_TAG "$PREVIOUS_BACKEND_TAG"
 }
 
+# 数据库是 WAL 模式：后端停止后 -wal 里可能还有未合并的数据（旧镜像被 SIGKILL 时尤其如此）。
+# 复制 .db 之前必须先 checkpoint，并确认 -wal 已不存在或为空，否则备份会缺数据。
+checkpoint_database() {
+    local db_dir db_name
+    db_dir="$(dirname "$PROD_DB")"
+    db_name="$(basename "$PROD_DB")"
+    docker run --rm \
+        -v "$SERVER_DIR:/app:ro" \
+        -v "$db_dir:/database" \
+        -w /app \
+        node:20 \
+        node scripts/migrate-db.js --db "/database/$db_name" --checkpoint
+}
+
+ensure_database_files_merged() {
+    if [[ -s "$PROD_DB-wal" ]]; then
+        fail "数据库 -wal 仍有未合并数据，拒绝复制备份: $PROD_DB-wal"
+    fi
+}
+
+# 回滚恢复前把失败库的 -wal/-shm 移走：留在原地会被重放到恢复后的备份上
+move_database_wal_files() {
+    local suffix="$1"
+    local file
+    for file in "$PROD_DB-wal" "$PROD_DB-shm"; do
+        [[ -e "$file" ]] || continue
+        mv -f "$file" "$file.$suffix" || return 1
+    done
+}
+
 backup_database() {
     local backup_dir="$BACKUP_ROOT/$RELEASE_ID"
     local backup_status backup_version integrity foreign_key_issues
     mkdir -p "$backup_dir"
     DB_BACKUP="$backup_dir/accounting.db"
+    checkpoint_database > "$backup_dir/checkpoint.json" \
+        || { cat "$backup_dir/checkpoint.json"; fail "数据库 checkpoint 失败"; }
+    ensure_database_files_merged
     cp -p "$PROD_DB" "$DB_BACKUP"
     sha256sum "$PROD_DB" "$DB_BACKUP" > "$backup_dir/accounting.db.sha256"
     [[ "$(sha256sum "$PROD_DB" | awk '{print $1}')" == "$(sha256sum "$DB_BACKUP" | awk '{print $1}')" ]] \
@@ -512,6 +545,8 @@ rollback_failed_release() {
         if compose stop server >/dev/null 2>&1; then
             cp -p "$PROD_DB" "$PROD_DB.failed.$RELEASE_ID" \
                 || rollback_step_failed "无法保留失败数据库副本"
+            move_database_wal_files "failed.$RELEASE_ID" \
+                || rollback_step_failed "无法移走失败数据库的 -wal/-shm"
             cp -p "$DB_BACKUP" "$PROD_DB" \
                 || rollback_step_failed "无法恢复数据库备份"
             if [[ "$(sha256sum "$PROD_DB" | awk '{print $1}')" \
