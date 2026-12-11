@@ -1,11 +1,11 @@
 # 德州扑克：线上对局（无纸牌真打）
 
-负责：Claude（开发完成，待用户验收）
+负责：Claude（已完成并上线）
 工作区：`/root/code/Activities/.claude/worktrees/quirky-mcnulty-4ab33e`（分支 `claude/quirky-mcnulty-4ab33e`）
 计划改动的主要文件：`server/texas-holdem*.js`、新增 `server/texas-holdem-engine.js`、`server/schema.sql`、`server/migrations/index.js`、`client/src/components/TexasHoldemTable.jsx`、`client/src/pages/TexasHoldem*.jsx`、`client/src/api/api.js`
 schema：占用 v16
 
-状态：开发完成，待用户验收后合并与发布（2026-12-10，详情见 `execution/texas-holdem-online/EXECUTION.md`）
+状态：已上线生产（2026-12-11，release `20261211013853-67ddae073eb3`，详情见 `execution/texas-holdem-online/EXECUTION.md`）
 
 ## 背景
 
