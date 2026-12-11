@@ -134,11 +134,11 @@
   - `POST /dou-dizhu/online/games`（登录）创建线上局，返回 `{id, inviteToken}`；参数 `variant`（classic/laizi/no_shuffle）、`turnSeconds`（15/30/60）、`doublingEnabled`（仅 zero_sum）、`allowGuests`，以及与线下相同的底分和记分规则。
   - `GET /dou-dizhu/online/games/:id`、`POST /dou-dizhu/online/games/:id/commands`：创建者或已入座的登录用户。
   - `GET /public/dou-dizhu/:inviteToken`、`POST /public/dou-dizhu/:inviteToken/join`、`POST /public/dou-dizhu/:inviteToken/commands`：邀请链接入口；游客凭 `participantToken`（库里只存哈希）操作自己的座位，未入座者是观众。
-  - commands 统一带 `revision` 乐观锁，旧 revision 返回 409。大厅：`add_bot`、`set_bot_level`、`remove_seat`、`leave_seat`、`start`；对局：`bid`、`double`、`play{cards, comboKey}`、`pass`、`set_auto`、`ready`；创建者：`rotate_invite`、`end_game`。
+  - commands 统一带 `revision` 乐观锁，旧 revision 返回 409。大厅：`add_bot`、`set_bot_level`、`remove_seat`、`leave_seat`、`start`；对局：`bid`、`double`、`play{cards, comboKey}`、`pass`、`set_auto`、`ready`；创建者：`rotate_invite`、`end_game`；在座真人：`pause`、`resume`（暂停时 `tick` 不推进，其他对局命令返回 409；继续时把本把 `turn_started_ms`、`turn_deadline_ms`、`finished_ms` 按暂停时长整体顺延）。
 - 推进方式：没有后台进程。每次 GET 或命令在事务内调用 `tick`，按时间推进电脑出牌（间隔 `DOU_DIZHU_BOT_DELAY_MS`，默认 1200）、超时托管（超时即开启托管，由普通档电脑代打）和下一把开局（结果展示 `DOU_DIZHU_RESULT_DELAY_MS`，默认 8000，或所有未托管真人点“准备”）。
 - 隐私：响应里的 `table` 就是 `buildSeatView(state, 本人座位)`，电脑的输入也是同一个函数的输出；他人手牌只在一把结束后作为 `remaining_cards` 公开，底牌在地主确定后公开。`server/test/dou-dizhu-online-api.test.js` 断言 API 视图与引擎视图逐字段相等，并重放出牌记录证明每次电脑输入都等于当时的座位视图。
 - 记分：每把结束写入 `dou_dizhu_rounds` / `dou_dizhu_round_bombs`（底分 = 叫分 × 默认底分；癞子玩法软炸记 1 次、硬炸/四癞子/王炸记 2 次；加倍记为额外翻倍 1 次），总结页、战绩图和列表与线下共用。线上局的逐把记录、结算和重开接口返回 409，只能在牌桌里结束。
-- 前端：`client/src/pages/DouDizhuOnlineGame.jsx`、`DouDizhuOnlinePublic.jsx`，组件在 `client/src/components/douDizhu/online/`（`useOnlinePolling` 对局中每 1 秒、大厅每 2 秒轮询，忽略 revision 更旧的快照），牌面工具在 `client/src/utils/douDizhuCards.js`。邀请令牌存 localStorage `scorehub:dou-dizhu-invite:<gameId>`，游客令牌存 `scorehub:dou-dizhu-guest:<inviteToken>`。
+- 前端：`client/src/pages/DouDizhuOnlineGame.jsx`、`DouDizhuOnlinePublic.jsx`，组件在 `client/src/components/douDizhu/online/`（`useOnlinePolling` 对局中每 1 秒、大厅每 2 秒轮询，忽略 revision 更旧的快照），牌面工具在 `client/src/utils/douDizhuCards.js`（含记牌器 `outstandingCounts` 和滑动提牌 `smartPick`：按本身点数从滑过的牌里挑牌型，最终仍由服务端 `resolvePlay` 判定）。电脑出牌规则：先算“必胜接管”（用公开信息推算外面没人要得起这手、剩余最多一手可能被压就接管），地主下家农民用 Q 以上顶地主的小单小对，压牌时按“手数减大牌手数”的负担评估是否值得拆连对等组合。邀请令牌存 localStorage `scorehub:dou-dizhu-invite:<gameId>`，游客令牌存 `scorehub:dou-dizhu-guest:<inviteToken>`。
 
 ### 中式八球记分
 - `GET/POST /chinese-eight-ball/games` — 当前用户球局列表（支持 `q` 搜索）与创建；双方昵称、三类实际分值和抢分目标均在创建或更新时校验。
@@ -210,7 +210,7 @@
 - `configs / config_persons`（模板）
 - `share_links(activity_id, token UNIQUE, expires_at, created_at)`
 - `big_two_games / big_two_players / big_two_rounds / big_two_round_results / big_two_summary_shares` 保存牌局、玩家、逐把输入和公开战绩令牌；schema v2 通过显式 migration 升级。
-- `dou_dizhu_games / dou_dizhu_players / dou_dizhu_rounds / dou_dizhu_round_bombs` 保存三人斗地主的固定规则、初始积分、逐把地主/胜方/春天，以及每位玩家的炸弹和额外翻倍次数；后端纯计算模块派生公共单价、每名农民独立结算单价、分数变动和累计排行。schema v7 建立模块，schema v15 增加玩家单独额外翻倍。schema v17 增加线上对局：`dou_dizhu_games` 增加 `play_mode`（offline/online）、`revision` 和 `online_*` 设置列，`dou_dizhu_players` 增加 `user_id`、游客令牌哈希、电脑档位、托管和准备状态；新表 `dou_dizhu_online_invites`（邀请令牌哈希）与 `dou_dizhu_online_hands`（每把一行，`state_json` 保存完整单把状态，含所有手牌，只在服务端读取）。
+- `dou_dizhu_games / dou_dizhu_players / dou_dizhu_rounds / dou_dizhu_round_bombs` 保存三人斗地主的固定规则、初始积分、逐把地主/胜方/春天，以及每位玩家的炸弹和额外翻倍次数；后端纯计算模块派生公共单价、每名农民独立结算单价、分数变动和累计排行。schema v7 建立模块，schema v15 增加玩家单独额外翻倍。schema v17 增加线上对局：`dou_dizhu_games` 增加 `play_mode`（offline/online）、`revision` 和 `online_*` 设置列（含暂停用的 `online_paused_at_ms`、`online_paused_by`），`dou_dizhu_players` 增加 `user_id`、游客令牌哈希、电脑档位、托管和准备状态；新表 `dou_dizhu_online_invites`（邀请令牌哈希）与 `dou_dizhu_online_hands`（每把一行，`state_json` 保存完整单把状态，含所有手牌，只在服务端读取）。
 - `chinese_eight_ball_games / chinese_eight_ball_score_events` 保存中式八球球局配置、状态、持久计时和逐次得分；事件固化实际加分，服务端聚合双方积分与普胜/炸清/接清次数。schema v10 为可回退的手动减分调整增加快照，schema v12 增加比赛计时。
 - `chase_score_games / chase_score_players / chase_score_events / chase_score_event_results` 保存 2/3 人追分配置、生命周期、持久计时、逐人初始分、事件快照和实际增减分；`is_manual` 标记直接改分账本项，汇总时不增加五类类型次数，schema v9、v11、v12 通过显式 migration 升级。
 - `texas_holdem_games / texas_holdem_participants / texas_holdem_seats / texas_holdem_invites / texas_holdem_hands / texas_holdem_hand_players / texas_holdem_street_entries / texas_holdem_take_results / texas_holdem_stack_adjustments / texas_holdem_loans / texas_holdem_loan_confirmations / texas_holdem_bankroll_votes / texas_holdem_events` 保存现金桌配置、参与者观战身份、座位、四街投入、Take、手末筹码复核、借贷确认和协作事件；schema v6 通过显式 migration 升级。
