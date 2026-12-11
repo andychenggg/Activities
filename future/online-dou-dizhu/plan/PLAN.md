@@ -5,7 +5,7 @@
 计划改动的主要文件：新增 `server/dou-dizhu-cards.js`（牌型/比较/合法出牌）、`server/dou-dizhu-bot.js`（电脑决策）、`server/dou-dizhu-online.js`（线上状态机与视图裁剪）、`server/dou-dizhu-online-routes.js`；小改 `server/dou-dizhu-routes.js`、`server/schema.sql`、`server/migrations/index.js`、`server/app.js`、`server/server.Dockerfile`；前端新增 `client/src/pages/DouDizhuOnline*.jsx`、`client/src/components/douDizhu/online/*`，小改 `DouDizhuHome.jsx`、`DouDizhuGame.jsx`、`App.jsx`、`api.js`、`Dashboard.jsx`
 schema：占用 v17（v16 已由线上德扑 `future/texas-holdem-online` 占用）
 
-状态：已在分支上完成实现与自检，待用户验收后合并（2026-12-10）
+状态：用户验收通过，2026-12-11 已合并到本地 master；未 push、未发布生产
 
 ## 背景
 
