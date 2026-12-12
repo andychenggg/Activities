@@ -18,6 +18,7 @@
   - `src/components/SiteFooter.jsx`: 浏览类页面底部署名（不要放在记分、牌局、全屏页面）
   - `src/components/accounting/`: 活动算账图文指南（`AccountingGuide`，插图为 `public/guide/accounting/` 真实截图；`GuideVisuals` 仅剩锄大D引用的 `MiniAvatar`）、详情页三步进度（`ActivitySteps`）、公开分享页署名（`PublicShareCredit`）
   - `scripts/capture-dou-dizhu-guide.cjs`: 生成斗地主指南截图到 `public/guide/dou-dizhu/`（用法同下；示例牌局积分直接调用 `server/dou-dizhu.js` 的 `buildSummary`）。改动斗地主页面 UI 后重新运行
+  - `scripts/capture-dou-dizhu-online-guide.cjs`: 生成斗地主指南「线上对局」标签的截图 `public/guide/dou-dizhu/online-*.jpg`：临时库进程内启动真实后端和 Vite（默认 5182），固定发牌让“我”先叫，真实点击建局、加电脑、叫分、提示出牌、投降按钮、托管打完一把；牌桌上的 `data-guide`（`bottom`、`counter`、`actions`、`hand`、`surrender`）是它的定位点。不读写开发库，改动线上牌桌 UI 后重新运行
   - `src/components/billiards/`: 桌球指南（`GuideParts` 共用版式与可放大截图，`EightBallGuide`、`ChaseScoreGuide` 内容）；`ChineseEightBallFormFields` / `ChaseScoreFormFields` 的 `collapsible` 属性用于建局弹窗的默认规则卡 + 高级设置折叠（编辑弹窗不传，保持全部展开）；规则说明文案来自 `utils/chineseEightBallForm.js`、`utils/chaseScoreForm.js` 的 `describe*Rules`。指南折叠状态存于 localStorage `scorehub.chineseEightBall.guideCollapsed`、`scorehub.chaseScore.guideCollapsed`（读写在 `utils/guidePref.js`）
   - `scripts/capture-billiards-guide.cjs`: 生成桌球指南截图到 `public/guide/billiards/`（需先启动 Vite，`GUIDE_BASE_URL` 指向它；拦截 API、不写库；示例比分调用 `server/chinese-eight-ball.js`、`server/chase-score.js` 的 `buildSummary`；全屏记分台按 844×390 横屏截图，并模拟 iPhone Safari 不支持元素全屏）。改动桌球页面 UI 后重新运行
   - `scripts/capture-accounting-guide.cjs`: 生成活动算账指南截图到 `public/guide/accounting/`（需先 `npm run dev`；用 `NODE_PATH` 指向含 `playwright-core` 的 node_modules；拦截 API、不写库）。改动算账页面 UI 后重新运行
