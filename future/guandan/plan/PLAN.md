@@ -6,7 +6,7 @@ Gemini 工作区：`/root/.gemini/antigravity/worktrees/Activities/create_worktr
 schema：占用 **v21**（master 最新 v20 `texas_holdem_short_deck`）
 协作方式：见 `future/guandan/PROTOCOL.md`；消息在 `HANDOFF-cc.md`（Claude 写）与 `HANDOFF-gemini.md`（Gemini 写）
 
-状态：第 1、2 轮已通过 review；第 3 轮（电脑）已交给 Gemini（2026-12-12）
+状态：第 1-3 轮已通过 review；第 4 轮（migration + 接口）已交给 Gemini（2026-12-12）
 
 ## 目标
 
