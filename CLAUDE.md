@@ -77,7 +77,8 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 - 功能改变使用方式或接口行为时，同步更新 `README.md`、`docs/USER.md`、`docs/DEVELOPER.md`，必要时更新本文件。
 - 改后端源码后必须重建开发后端容器，否则容器可能继续运行旧镜像。
 - 整屏高度一律用 `client/src/utils/viewport.js` 的 `fullViewportHeight()`（`100dvh`，旧浏览器回退 `100vh`），不要直接写 `100vh`：iOS Safari 的 `100vh` 比可见区域高，会把顶部导航栏和返回按钮顶出屏幕。
-- 新手指南、功能讲解采用“一句话 + 一张真实页面截图”：截图由脚本生成并高亮关键控件（如 `client/scripts/capture-accounting-guide.cjs`、`capture-dou-dizhu-guide.cjs`），文案引用页面上的真实按钮名；不要用自绘的风格化示意图。UI 改动后重新截图。
+- 新手指南、功能讲解采用“一句话 + 一张真实页面截图”：截图由脚本生成并高亮关键控件（如 `client/scripts/capture-accounting-guide.cjs`、`capture-dou-dizhu-guide.cjs`），文案引用页面上的真实按钮名；不要用自绘的风格化示意图。
+- 任何游戏或功能的 UI 变化（按钮名、布局、流程、新增或删除功能）都必须在同一轮任务内更新对应的指南：重跑该模块的截图脚本（如 `capture-big-two-guide.cjs`、`capture-texas-holdem-guide.cjs`），同步指南文案和 `docs/USER.md`；还没有截图脚本的模块先补脚本。指南没更新，不算完成，也不能合并到 master。
 
 ## 认证与权限
 
