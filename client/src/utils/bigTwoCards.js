@@ -8,8 +8,28 @@ export const RANK_LABELS = {
 };
 const SUITS = ["♦", "♣", "♥", "♠"];
 
-// 牌面宽度（px），与 PlayingCard 的尺寸一致，用于计算手牌叠放
-export const CARD_WIDTH = { xs: 24, sm: 32, md: 44, lg: 52 };
+/* ---------------- 牌面图片 ---------------- */
+
+// 牌面图片与斗地主共用 public/cards/poker/<编号>.webp（384×564），素材花色顺序是 ♠♥♣♦，
+// 锄大D是 ♦♣♥♠：素材编号 = (点数 - 3) * 4 + (3 - 锄大D花色) = id + 3 - 2 * (id % 4)。
+export const CARD_RATIO = 564 / 384;
+export const cardImageId = (id) => id + 3 - 2 * (id % 4);
+export const cardImageUrl = (id) => `${import.meta.env.BASE_URL}cards/poker/${cardImageId(id)}.webp`;
+const PRESET_WIDTHS = { xs: 30, sm: 38, md: 48, lg: 60 };
+// size 可以是预设名，也可以直接是牌宽（px）
+export const cardWidthOf = (size) => (typeof size === "number" ? size : PRESET_WIDTHS[size] || PRESET_WIDTHS.sm);
+
+// 进牌桌时预载并解码 52 张牌面，图片对象一直留着：之后同一张牌直接从内存显示，不会先闪白再出图
+const preloadedImages = [];
+export function preloadCardImages() {
+    if (preloadedImages.length || typeof window === "undefined") return;
+    for (let card = 0; card < 52; card += 1) {
+        const image = new window.Image();
+        image.src = cardImageUrl(card);
+        image.decode?.().catch(() => { /* 解码失败时仍按普通加载显示 */ });
+        preloadedImages.push(image);
+    }
+}
 
 export const BOT_LEVEL_LABELS = { easy: "简单", normal: "普通", hard: "困难" };
 
@@ -68,4 +88,13 @@ export function unseenByRank(myCards = [], history = []) {
         rank,
         [3, 2, 1, 0].map(suit => (rank - 3) * 4 + suit).filter(card => !seen.has(card)),
     ]));
+}
+
+// 电脑头像：三张立绘头像（国风男、旗袍女、熊猫），按电脑座位号从小到大依次分配，同一桌不重复
+export const BOT_FACES = ["guofeng-man", "qipao-woman", "panda"];
+export function withBotFaces(players = []) {
+    const botSeats = players.filter(player => player.is_bot).map(player => player.seat_index).sort((a, b) => a - b);
+    return players.map(player => (player.is_bot
+        ? { ...player, avatar_url: `${import.meta.env.BASE_URL}avatars/bots/${BOT_FACES[botSeats.indexOf(player.seat_index) % BOT_FACES.length]}.webp` }
+        : player));
 }

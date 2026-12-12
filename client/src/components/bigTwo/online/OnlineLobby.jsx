@@ -6,12 +6,13 @@ import MenuBookOutlinedIcon from "@mui/icons-material/MenuBookOutlined";
 import PersonAddAltIcon from "@mui/icons-material/PersonAddAlt";
 import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import { BOT_LEVEL_LABELS } from "../../../utils/bigTwoCards";
+import { BOT_LEVEL_LABELS, withBotFaces } from "../../../utils/bigTwoCards";
 
 const SEATS = [0, 1, 2, 3];
 
 export default function OnlineLobby({ snapshot, inviteUrl, onCommand, onRotateInvite, onSit, onExplain, onRules, busy }) {
-    const { game, players, viewer } = snapshot;
+    const { game, viewer } = snapshot;
+    const players = withBotFaces(snapshot.players);
     const canManage = viewer.can_manage;
     const [levels, setLevels] = useState({ 1: "normal", 2: "normal", 3: "normal" });
     const [copied, setCopied] = useState(false);
@@ -51,7 +52,7 @@ export default function OnlineLobby({ snapshot, inviteUrl, onCommand, onRotateIn
                     return <Paper key={seatIndex} elevation={0} sx={{ p: 1.3, borderRadius: "10px", bgcolor: player ? "#fff" : "rgba(255,255,255,.1)", border: player ? "1px solid #f1d6ce" : "1px dashed rgba(255,255,255,.45)" }}>
                         <Stack direction="row" alignItems="center" spacing={1.2}>
                             <Box sx={{ width: 36, height: 36, flex: "0 0 auto", borderRadius: "50%", display: "grid", placeItems: "center", bgcolor: player ? (player.is_bot ? "#fff0ec" : "#e04f36") : "transparent", color: player ? (player.is_bot ? "#b33d2a" : "#fff") : "#fff", fontWeight: 900, border: player ? 0 : "1px dashed rgba(255,255,255,.5)" }}>
-                                {player ? (player.is_bot ? <SmartToyOutlinedIcon fontSize="small" /> : Array.from(player.name)[0]) : seatIndex + 1}
+                                {player ? (player.avatar_url ? <Box component="img" src={player.avatar_url} alt="" sx={{ width: 36, height: 36, borderRadius: "50%", objectFit: "cover", display: "block" }} /> : player.is_bot ? <SmartToyOutlinedIcon fontSize="small" /> : Array.from(player.name)[0]) : seatIndex + 1}
                             </Box>
                             <Box sx={{ flex: 1, minWidth: 0 }}>
                                 {player ? <>
