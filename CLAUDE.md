@@ -20,7 +20,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 当前状态（2026-12-11 核对）：
 
 - 开发代码数据库最新 schema 为 v20（`texas_holdem_short_deck`，短牌德州；v19 为 `invite_code_registration`，邀请码注册；v18 为 `big_two_online_play`，线上锄大D；v17 为 `dou_dizhu_online_play`，线上斗地主），以 `server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
-- 生产已完成 release `20261212063143-de094668bdbf`（commit `de09466`），生产数据库为 v20；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
+- 生产已完成 release `20261212064932-874b9ee66e89`（commit `874b9ee`），生产数据库为 v20；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
 - 生产状态以 `bash release-sh/deploy-prod.sh status` 的实时输出为准，不要凭本文件或记忆假设。
 
 ## 技术栈
@@ -202,9 +202,9 @@ bash release-sh/deploy-prod.sh rollback
 - 生产备份：`/var/backups/scorehub/`
 - 生产数据库：`server/db-data/accounting.db`
 
-已完成的最近生产发布：release `20261212063143-de094668bdbf`，commit `de094668bdbf`，schema v20 不变、无 migration。上线手机端登录/注册页可滚动修复（注册表单高于屏幕时无法下滑）。这是第一次在 WAL 模式下走发布：备份前 checkpoint 正常（busy 0），备份位于 `/var/backups/scorehub/20261212063143-de094668bdbf/`；维护已解除，完整性 ok、外键问题 0，首页、`/register` 与 `/api/auth/status` 为 HTTP 200，匿名访问 `/api/me/invites` 与 `/api/dashboard/in-progress` 为 HTTP 401，线上 JS 已包含修复。
+已完成的最近生产发布：release `20261212064932-874b9ee66e89`，commit `874b9ee66e89`，schema v20 不变、无 migration。上线手机端登录/注册页键盘跟随（`client/src/utils/useKeyboardAwareScroll.js`：键盘弹起时把聚焦输入框滚到键盘上方）。备份位于 `/var/backups/scorehub/20261212064932-874b9ee66e89/`；维护已解除，完整性 ok、外键问题 0，首页、`/register` 与 `/api/auth/status` 为 HTTP 200，匿名访问 `/api/me/invites` 与 `/api/dashboard/in-progress` 为 HTTP 401，线上 JS 已包含修复。
 
-上一次生产发布：release `20261212054044-c7dd23de58bf`，commit `c7dd23de58bf`，schema v19 → v20（migration `texas_holdem_short_deck`），上线线上德扑沉浸式牌桌与短牌德州、线上斗地主/锄大D牌桌优化、斗地主地主投降及 SQLite WAL；备份位于 `/var/backups/scorehub/20261212054044-c7dd23de58bf/`（发布记录由 manifest 补录）。
+更早的发布：release `20261212063143-de094668bdbf`（登录/注册页可滚动修复，首次在 WAL 模式下发布，备份前 checkpoint 正常）；release `20261212054044-c7dd23de58bf`，schema v19 → v20（migration `texas_holdem_short_deck`），上线线上德扑沉浸式牌桌与短牌德州、线上斗地主/锄大D牌桌优化、斗地主地主投降及 SQLite WAL（发布记录由 manifest 补录）。
 
 ## 单人本地开发到生产工作流
 
