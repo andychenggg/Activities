@@ -79,3 +79,18 @@ export function EightBallIcon(props) {
         </GameIcon>
     );
 }
+
+// 掼蛋：两副叠牌，正面印红心象征逢人配级牌。
+export function GuandanIcon(props) {
+    return (
+        <GameIcon {...props}>
+            <rect x="3.2" y="5.4" width="10.4" height="14.8" rx="1.8" transform="rotate(-10 8.4 12.8)" />
+            <rect x="9.2" y="3.6" width="11.2" height="15.6" rx="1.8" fill="var(--icon-card-fill, #fff)" />
+            <path
+                d="M14.8 14.3s-2.9-1.9-2.9-3.9a1.65 1.65 0 0 1 2.9-1.05 1.65 1.65 0 0 1 2.9 1.05c0 2-2.9 3.9-2.9 3.9Z"
+                fill="currentColor"
+                stroke="none"
+            />
+        </GameIcon>
+    );
+}

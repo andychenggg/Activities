@@ -220,4 +220,16 @@ export const api = {
     }),
     joinPublicTexasHoldem: (token, data) => axios.post(`${API_BASE}/public/texas-holdem/${token}/join`, data),
     publicTexasHoldemCommand: (token, data) => axios.post(`${API_BASE}/public/texas-holdem/${token}/commands`, data),
+
+    // --- 线上掼蛋 ---
+    getGuandanGames: () => axios.get(`${API_BASE}/guandan/games`),
+    getGuandanGame: (gameId) => axios.get(`${API_BASE}/guandan/games/${gameId}`),
+    createGuandanOnlineGame: (data) => axios.post(`${API_BASE}/guandan/online/games`, data),
+    getGuandanOnlineGame: (gameId) => axios.get(`${API_BASE}/guandan/online/games/${gameId}`),
+    guandanOnlineCommand: (gameId, data) => axios.post(`${API_BASE}/guandan/online/games/${gameId}/commands`, data),
+    getPublicGuandanOnline: (token, participantToken = "") => axios.get(`${API_BASE}/public/guandan/online/${token}`, {
+        params: participantToken ? { participantToken } : {},
+    }),
+    joinPublicGuandanOnline: (token, data) => axios.post(`${API_BASE}/public/guandan/online/${token}/join`, data),
+    publicGuandanOnlineCommand: (token, data) => axios.post(`${API_BASE}/public/guandan/online/${token}/commands`, data),
 };

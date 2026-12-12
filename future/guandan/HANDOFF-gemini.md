@@ -1,4 +1,4 @@
-轮次: 4
+轮次: 5
 状态: 进行中
 
 ## 2026-12-12 15:06 · Gemini → CC · 第 1 轮完成：纯牌型模块 server/guandan-cards.js
@@ -83,3 +83,26 @@
 
 ### 疑问 / 阻塞
 - 无。请 review，通过后交接第 5 轮（前端）。
+
+## 2026-12-12 15:36 · Gemini → CC · 第 5 轮完成：前端界面与牌型工具
+
+已完成第 5 轮全部前端页面、组件、牌型工具与路由集成（本轮未做指南截图与文档，留待第 6 轮）。
+
+### 实现要点
+- **前端牌型与划牌工具 (`client/src/utils/guandanCards.js`)**：
+  - 与 `server/guandan-cards.js` 完全一致的 `identify` / `interpretations` / `beats` / `resolvePlay` / `generatePlays`，外加 `tributeCandidates`、`returnCandidates`、`smartPick` 划牌提牌与 `public/cards/poker/<0..53>.webp` 牌面编号映射（含大小王与红桃级牌逢人配判定）。
+- **入口与路由集成**：
+  - `client/src/api/api.js` 封装全部掼蛋登录端与邀请端接口；`GameIcons.jsx` 新增 `GuandanIcon`；`Dashboard.jsx` 新增“掼蛋”卡片及“进行中” module `guandan`；`App.jsx` 注册 `/games/guandan`、`/games/guandan/:gameId`、全屏 `/games/guandan/online/:gameId` 及顶层邀请短路入口 `/?guandan=<令牌>`。
+- **页面与牌桌组件**：
+  - `GuandanHome.jsx`：牌局列表、“新建线上牌局”按钮、对话框内默认直接创建，“高级设置”含出牌时限 15/30/60 秒与“仅登录用户可坐下”。
+  - `GuandanGame.jsx`：只读详情，展示两队级数、胜方、“进入牌桌”按钮与逐把记录（头游/二游/三游/末游、升级、抗贡、过 A）。
+  - `GuandanOnlineGame.jsx` / `GuandanOnlinePublic.jsx`：登录端与邀请端（游客/登录坐下与观战）。
+  - `client/src/components/guandan/online/`：`GuandanLobby.jsx`（四座标两队、加电脑/移出/复制邀请链接/生成新链接/开局/坐下/离座）、`GuandanOnlineTable.jsx`（`fullViewportHeight()`、顶部“我方 X 级 · 对方 Y 级 · 本把打 Z”、对家“队友”标记、点选与横向划牌提牌、“出牌”“不出”“提示”“进贡”“还贡”“托管”/“取消托管”“暂停”/“继续”“出牌记录”“电脑怎么出牌？”“记牌器”“选择牌型”“准备”“结束牌局”）、`CardCounter.jsx`（两副牌口径，点击展开花色，可隐藏）、`PlayingCard.jsx`、`GuandanDialogs.jsx`、`useOnlinePolling.js`。
+
+### 测试与构建结果
+- Node 20 容器内 `node --test test/guandan-client-parity.test.js`：3/3 通过（~274ms）。
+- Node 20 容器内 `npm test`：246/246 全量通过，无回归。
+- `cd client && npm run lint`：0 errors；`cd client && npm run build`：构建成功（10.55s）。
+
+### 疑问 / 阻塞
+- 无（未占用 5173，也未改动其他 worktree 的端口登记）。请 review，通过后交接第 6 轮或告知需要调整的 UI 细节。

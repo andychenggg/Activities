@@ -21,7 +21,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/api";
 import SiteFooter from "../components/SiteFooter";
-import { BigTwoIcon, DouDizhuIcon, EightBallIcon, MahjongIcon, PokerChipIcon } from "../components/GameIcons";
+import { BigTwoIcon, DouDizhuIcon, EightBallIcon, GuandanIcon, MahjongIcon, PokerChipIcon } from "../components/GameIcons";
 
 // 功能中心按用途分组；新增游戏挂到对应分组，并在 modes 里标出支持的模式（线下记分 / 线上对战）。
 const SECTIONS = [
@@ -59,6 +59,16 @@ const SECTIONS = [
                 accent: "#2563eb",
                 tint: "#eaf2ff",
                 icon: PokerChipIcon,
+            },
+            {
+                id: "guandan",
+                name: "掼蛋",
+                description: "4 人两队线上对战，两副牌逢人配、进贡还贡接风，从打 2 升级打过 A。",
+                path: "/games/guandan",
+                modes: ["线上对战"],
+                accent: "#b45309",
+                tint: "#fef3c7",
+                icon: GuandanIcon,
             },
             {
                 id: "mahjong",
@@ -132,6 +142,7 @@ const IN_PROGRESS_MODULES = {
     "big-two": { label: "锄大D", icon: BigTwoIcon, accent: "#e04f36", tint: "#fff0ec", path: (id) => `/games/big-two/${id}` },
     "dou-dizhu": { label: "斗地主", icon: DouDizhuIcon, accent: "#0d9488", tint: "#e7f8f5", path: (id) => `/games/dou-dizhu/${id}` },
     "texas-holdem": { label: "德州扑克", icon: PokerChipIcon, accent: "#2563eb", tint: "#eaf2ff", path: (id) => `/games/texas-holdem/${id}` },
+    "guandan": { label: "掼蛋", icon: GuandanIcon, accent: "#b45309", tint: "#fef3c7", path: (id) => `/games/guandan/${id}` },
     "chinese-eight-ball": { label: "中式八球", icon: EightBallIcon, accent: "#087463", tint: "#e6f6f0", path: (id) => `/games/billiards/chinese-eight-ball/${id}` },
     "chase-score": { label: "追分", icon: EightBallIcon, accent: "#3155a6", tint: "#eef2fb", path: (id) => `/games/billiards/chase-score/${id}` },
 };

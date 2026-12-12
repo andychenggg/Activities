@@ -51,6 +51,10 @@ import DouDizhuHome from "./pages/DouDizhuHome";
 import DouDizhuOnlineGame from "./pages/DouDizhuOnlineGame";
 import DouDizhuOnlinePublic from "./pages/DouDizhuOnlinePublic";
 import DouDizhuSummary from "./pages/DouDizhuSummary";
+import GuandanGame from "./pages/GuandanGame";
+import GuandanHome from "./pages/GuandanHome";
+import GuandanOnlineGame from "./pages/GuandanOnlineGame";
+import GuandanOnlinePublic from "./pages/GuandanOnlinePublic";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
 import Notifications from "./pages/Notifications";
@@ -127,6 +131,7 @@ function AuthenticatedLayout({ userInfo, unreadCount, onLogout }) {
         || location.pathname.startsWith("/games/dou-dizhu")
         || location.pathname.startsWith("/games/billiards")
         || location.pathname.startsWith("/games/texas-holdem")
+        || location.pathname.startsWith("/games/guandan")
         || location.pathname.startsWith("/investments/stock-cost");
     const homePath = userInfo?.role === "admin" ? "/admin" : "/";
     const memberActive = userInfo?.role !== "admin" && isActiveMember(userInfo?.membership);
@@ -378,6 +383,7 @@ export default function App() {
     const texasHoldemInviteToken = new URLSearchParams(location.search).get("texas");
     const bigTwoInviteToken = new URLSearchParams(location.search).get("bigtwo");
     const douDizhuInviteToken = new URLSearchParams(location.search).get("doudizhu");
+    const guandanInviteToken = new URLSearchParams(location.search).get("guandan");
 
     useEffect(() => {
         if (shareToken || texasHoldemInviteToken) return undefined;
@@ -521,6 +527,15 @@ export default function App() {
         );
     }
 
+    if (guandanInviteToken) {
+        return (
+            <ThemeProvider theme={theme}>
+                <CssBaseline />
+                <GuandanOnlinePublic token={guandanInviteToken} />
+            </ThemeProvider>
+        );
+    }
+
     if (texasHoldemInviteToken) {
         return (
             <ThemeProvider theme={theme}>
@@ -574,6 +589,7 @@ export default function App() {
                     <Route path="/games/big-two/online/:gameId" element={<BigTwoOnlineGame />} />
                     <Route path="/games/dou-dizhu/online/:gameId" element={<DouDizhuOnlineGame />} />
                     <Route path="/games/texas-holdem/online/:gameId" element={<TexasHoldemOnlineGame />} />
+                    <Route path="/games/guandan/online/:gameId" element={<GuandanOnlineGame />} />
                     <Route
                         element={(
                             <AuthenticatedLayout
@@ -650,6 +666,8 @@ export default function App() {
                         />
                         <Route path="/games/texas-holdem" element={<TexasHoldemHome />} />
                         <Route path="/games/texas-holdem/:gameId" element={<TexasHoldemGame />} />
+                        <Route path="/games/guandan" element={<GuandanHome />} />
+                        <Route path="/games/guandan/:gameId" element={<GuandanGame />} />
                         <Route path="/investments/stock-cost" element={<StockCostHome />} />
                         <Route path="/investments/stock-cost/:bookId" element={<StockCostBook />} />
                         <Route

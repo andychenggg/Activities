@@ -1,6 +1,6 @@
 # 掼蛋：线上对局 — 执行记录
 
-- 状态：第 4 轮完成，等待 CC review 与第 5 轮交接
+- 状态：第 5 轮完成，等待 CC review 与第 6 轮交接
 - 计划：`future/guandan/plan/PLAN.md`
 - 协作协议：`future/guandan/PROTOCOL.md`
 - 实现分支：`create_worktree_initial`（`/root/.gemini/antigravity/worktrees/Activities/create_worktree_initial`）
@@ -11,8 +11,8 @@
 2. 第 2 轮：规则模块 `server/guandan-rules.js` + 单把状态机 `server/guandan-online.js`（已完成）
 3. 第 3 轮：三档电脑 `server/guandan-bot.js`（已完成）
 4. 第 4 轮：schema v21 migration + 路由与 API（已完成）
-5. 第 5 轮：前端牌桌、创建入口、邀请页、Dashboard、记牌器、划牌（待 CC 交接）
-6. 第 6 轮：指南截图脚本与文档（待定）
+5. 第 5 轮：前端牌桌、创建入口、邀请页、Dashboard、记牌器、划牌（已完成）
+6. 第 6 轮：指南截图脚本与文档（待 CC 交接）
 
 ## 已完成
 
@@ -36,22 +36,32 @@
   - `server/guandan-online-routes.js`：实现 `createOnlineService` 与 `registerGuandanOnlineRoutes`，含登录端/邀请端全套路由、事务与 `revision` 乐观锁（`set_auto`/`pause`/`resume` 免校验）、惰性推进（`GUANDAN_BOT_DELAY_MS`/`GUANDAN_RESULT_DELAY_MS`）、超时托管、暂停冻结计时、过 A 自动完结、逐把记录写入与 `buildSeatView` 唯一视图裁剪。
   - `server/app.js` 注册路由；`server/dashboard-routes.js` 的 `IN_PROGRESS_SQL` 加入 `guandan`；`server/server.Dockerfile` 增加 5 个掼蛋后端文件的 COPY。
 
+- 第 5 轮（2026-12-12）：实现前端完整界面与牌型工具
+  - `client/src/utils/guandanCards.js`：ESM 牌型识别、合法出牌枚举、进贡/还贡候选、划牌提牌 `smartPick` 与 `public/cards/poker/*.webp` 牌面编号映射（含大小王与逢人配角标）。
+  - `client/src/components/guandan/online/`：`useOnlinePolling.js`、`PlayingCard.jsx`、`CardCounter.jsx`（两副牌口径可折叠/展开花色）、`GuandanLobby.jsx`（四座两队、加电脑/移出/换链接/开局/坐下/离座）、`GuandanDialogs.jsx`（出牌记录、电脑怎么出牌、选择牌型）、`GuandanOnlineTable.jsx`（全屏 `fullViewportHeight()`、顶部级数条、对家队友标识、点选与横向划牌提牌、逢人配多解释弹窗、进贡/还贡高亮、托管/暂停/倒计时/每把结果与准备）。
+  - `client/src/pages/`：`GuandanHome.jsx`（牌局列表 + 新建线上牌局 + 高级设置 15/30/60 秒与仅登录可坐下）、`GuandanGame.jsx`（只读详情与逐把记录）、`GuandanOnlineGame.jsx`、`GuandanOnlinePublic.jsx`（邀请链接 `/?guandan=` 游客/登录坐下与观战）。
+  - 集成：`client/src/api/api.js`、`client/src/components/GameIcons.jsx`（`GuandanIcon`）、`client/src/pages/Dashboard.jsx`（功能中心卡片与进行中）、`client/src/App.jsx`（路由与顶层邀请短路入口）。
+
 ## 待办
 
-- 等待 CC review 第 4 轮并合入第 5 轮前端要求。
+- 等待 CC review 第 5 轮并合入第 6 轮（指南截图与文档）要求。
 
 ## 涉及文件
 
-- 新增：`server/guandan-cards.js`、`server/guandan-rules.js`、`server/guandan-online.js`、`server/guandan-bot.js`、`server/guandan-online-routes.js`
-- 修改：`server/schema.sql`、`server/migrations/index.js`、`server/app.js`、`server/dashboard-routes.js`、`server/server.Dockerfile`
+- 后端新增：`server/guandan-cards.js`、`server/guandan-rules.js`、`server/guandan-online.js`、`server/guandan-bot.js`、`server/guandan-online-routes.js`
+- 后端修改：`server/schema.sql`、`server/migrations/index.js`、`server/app.js`、`server/dashboard-routes.js`、`server/server.Dockerfile`
+- 前端新增：`client/src/utils/guandanCards.js`、`client/src/pages/GuandanHome.jsx`、`client/src/pages/GuandanGame.jsx`、`client/src/pages/GuandanOnlineGame.jsx`、`client/src/pages/GuandanOnlinePublic.jsx`、`client/src/components/guandan/online/*`
+- 前端修改：`client/src/api/api.js`、`client/src/components/GameIcons.jsx`、`client/src/pages/Dashboard.jsx`、`client/src/App.jsx`
 - 文档：`execution/guandan/EXECUTION.md`、`future/guandan/HANDOFF-gemini.md`
 
 ## 验证结果
 
 - Node 20 开发容器（`activities-dev-server`，Node `v20.19.6`，只读挂载工作区）：
-  - `node -c app.js db.js guandan-online-routes.js dashboard-routes.js`：语法检查通过。
-  - `node --test test/guandan-online-api.test.js test/migrations.test.js`：16/16 通过（~2.99s）。
-  - `npm test`：243/243 全量后端测试通过，无回归。
+  - `node --test test/guandan-client-parity.test.js`：3/3 通过（~274ms）。
+  - `npm test`：246/246 全量后端测试通过，无回归。
+- 前端构建检查：
+  - `cd client && npm run lint`：0 errors（仅有已有文件 `PersonTable.jsx` 的 1 条 warning）。
+  - `cd client && npm run build`：构建成功（10.55s）。
 
 ## 阻塞点
 
