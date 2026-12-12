@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-    Alert, Box, Button, IconButton, ListItemIcon, Menu, MenuItem, Stack, Typography, useMediaQuery,
+    Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, ListItemIcon, Menu, MenuItem, Stack, Typography, useMediaQuery,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import BarChartIcon from "@mui/icons-material/BarChart";
@@ -15,6 +15,7 @@ import PauseIcon from "@mui/icons-material/Pause";
 import PersonRemoveOutlinedIcon from "@mui/icons-material/PersonRemoveOutlined";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import RestartAltOutlinedIcon from "@mui/icons-material/RestartAltOutlined";
+import SavingsOutlinedIcon from "@mui/icons-material/SavingsOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
 import StopCircleOutlinedIcon from "@mui/icons-material/StopCircleOutlined";
@@ -26,7 +27,7 @@ import TexasSeat from "./TexasSeat";
 import { ActionButtons, MyHoleCards } from "./TexasActionDock";
 import { EndDialog, HistoryDrawer, LastHandDialog, SettingsDialog, StatsDialog } from "./TexasTableDialogs";
 import { seatPositions } from "./seatLayout";
-import { BOT_LEVEL_HINTS, BOT_LEVEL_LABELS, STREET_LABELS, numberText, signedText } from "./texasOnlineText";
+import { BOT_LEVEL_HINTS, BOT_LEVEL_LABELS, STREET_LABELS, isShortDeck, numberText, signedText, stakesText } from "./texasOnlineText";
 
 function useServerClock(serverNowMs) {
     const [now, setNow] = useState(() => Date.now());
@@ -140,6 +141,7 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
     const canCancelSitOut = !readOnly && game.status === "active" && actor?.status === "seated" && Boolean(actor.leave_requested);
     const canPause = canManage && !readOnly && game.status === "active";
     const manageSeats = canManage && !readOnly && !settled;
+    const canEndGame = canManage && !readOnly && game.status === "active";
 
     const send = async (command, payload = {}, successText = "") => {
         if (busy) return false;
@@ -201,9 +203,16 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
     };
     const lastActionOf = (seat) => {
         if (!hand) return null;
-        const actions = hand.actions.filter(action => action.seat_id === seat.id && action.street === hand.street && action.type !== "uncalled_return");
+        // 短牌前注人人都交，不占座位气泡（底池里已含）
+        const actions = hand.actions.filter(action => action.seat_id === seat.id && action.street === hand.street && !["uncalled_return", "ante"].includes(action.type));
         return actions[actions.length - 1] || null;
     };
+    // 输光的电脑留在座位上（不上桌），由创建者选择补码或移走
+    const isBustedBot = (seat) => seat.is_bot && seat.status === "left" && Number(seat.current_stack) === 0 && !seat.leave_requested;
+    const rebuyBot = (seat) => send("rebuy_bot", { seatId: seat.id }, `${seat.name} 已补码 ${numberText(game.initial_stack)}，下一手上桌。`);
+    // 有输光的电脑时服务端不发下一手，必须由创建者先选补码或移走
+    const bustedBots = !settled ? snapshot.seats.filter(isBustedBot) : [];
+    const pendingBotDecision = manageSeats && bustedBots.length > 0;
     const seatOptions = (seat) => {
         if (seat.status === "empty") {
             const options = [];
@@ -212,6 +221,10 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
             return options;
         }
         if (!manageSeats) return [];
+        if (isBustedBot(seat)) return [
+            { key: "rebuy", label: `补码 ${numberText(game.initial_stack)}，接着打`, icon: <SavingsOutlinedIcon fontSize="small" />, run: () => rebuyBot(seat) },
+            { key: "remove", label: "移走电脑", icon: <PersonRemoveOutlinedIcon fontSize="small" />, run: () => send("remove_bot", { seatId: seat.id }, "电脑已离开。") },
+        ];
         if (seat.is_bot && !seat.leave_requested) {
             const inHand = Boolean(hand?.players?.some(player => player.seat_id === seat.id));
             return [{ key: "remove", label: inHand ? "这手打完后移除电脑" : "移除电脑", icon: <PersonRemoveOutlinedIcon fontSize="small" />, run: () => send("remove_bot", { seatId: seat.id }, inHand ? "这手打完后电脑离开。" : "电脑已离开。") }];
@@ -235,13 +248,36 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
     else if (hand) {
         const name = currentSeat ? seatNames.get(currentSeat.id) : "";
         statusLine = myTurn ? "轮到你了" : currentSeat ? (currentSeat.is_bot ? `${name} 思考中…` : `等 ${name} 行动`) : "发牌中…";
-    } else if (online.waiting_reason === "need_players") statusLine = "至少需要两名可上桌的玩家";
+    } else if (online.waiting_reason === "bot_decision") statusLine = manageSeats ? "先决定输光的电脑补码还是移走" : "等创建者处理输光的电脑";
+    else if (online.waiting_reason === "need_players") statusLine = "至少需要两名可上桌的玩家";
     else if (online.waiting_reason === "need_human") statusLine = "每桌至少需要一名真人在座";
     else if (nextHandIn != null && !showingResult) statusLine = nextHandIn > 0 ? `下一手 ${nextHandIn} 秒后开始` : "正在发下一手…";
+    // 输光后补码：本手已结束就把底部换成补码面板（否则结果一直显示、按钮出不来）
+    const showRebuyPanel = !hand && Boolean(canRequestRebuy || myRebuyRequest);
+    const otherHumans = snapshot.seats.filter(seat => seat.id !== actorSeatId && !seat.is_bot && seat.participant_id && ["seated", "waiting"].includes(seat.status)).length;
+    // 发不了下一手时，结果框说明原因，不再写“正在发下一手…”
+    const blockedText = hand || !online.waiting_reason ? ""
+        : showRebuyPanel ? "你的筹码输光了，补码后接着打"
+        : online.waiting_reason === "bot_decision" ? (manageSeats ? "先决定输光的电脑补码还是移走，才发下一手" : `等创建者决定 ${bustedBots.map(seat => seatNames.get(seat.id)).join("、")} 补码还是移走`)
+        : online.waiting_reason === "need_human" ? "每桌至少需要一名真人在座，有人坐下才发下一手"
+        : "至少需要两名有筹码的玩家，才发下一手";
+    // 结果框底部：下一手倒计时（或等待原因）+ 创建者的“结束本场”。横屏时结果框会碰到自己的座位，挪到底部操作区
+    // 创建者可随时点「下一手」提前开始；有开局障碍（如电脑输光待处理）或暂停时不显示
+    const canDealNow = canEndGame && showingResult && !blockedText && !paused;
+    const resultButtonSx = { flexShrink: 0, minWidth: 0, height: 26, px: 1.2, py: 0, fontSize: 12.5, fontWeight: 900, lineHeight: 1, whiteSpace: "nowrap" };
+    const resultFooter = <Stack direction={landscape ? "row" : "column"} spacing={landscape ? 1.25 : 0.6} alignItems="center" justifyContent="center" sx={{ mt: 0.2 }}>
+        {blockedText ? <Typography sx={{ color: "#fde68a", fontSize: 11.5, fontWeight: 800 }}>{blockedText}</Typography>
+            : nextHandIn != null && <Typography sx={{ color: "rgba(255,255,255,.7)", fontSize: 11.5 }}>{paused ? "已暂停，继续后再发下一手" : nextHandIn > 0 ? `${nextHandIn} 秒后自动下一手` : "正在发下一手…"}</Typography>}
+        {canEndGame && <Stack direction="row" spacing={0.75}>
+            {canDealNow && <Button size="small" variant="contained" color="warning" startIcon={<PlayArrowIcon sx={{ fontSize: "17px !important" }} />} onClick={() => send("deal_next_hand")} disabled={busy} data-guide="result-next-hand" sx={{ ...resultButtonSx, "& .MuiButton-startIcon": { mr: 0.3 } }}>下一手</Button>}
+            <Button size="small" variant="outlined" startIcon={<StopCircleOutlinedIcon sx={{ fontSize: "15px !important" }} />} onClick={() => setDialog("end")} disabled={busy} data-guide="result-end-game" sx={{ ...resultButtonSx, "& .MuiButton-startIcon": { mr: 0.4 }, color: "#fecaca", borderColor: "rgba(254,202,202,.55)", "&:hover": { borderColor: "#fecaca", bgcolor: "rgba(254,202,202,.08)" } }}>结束本场</Button>
+        </Stack>}
+    </Stack>;
 
-    const subtitle = [`盲注 ${numberText(game.small_blind)}/${numberText(game.big_blind)}`, tableView ? `第 ${tableView.hand_number} 手` : null, hand ? STREET_LABELS[hand.street] : null].filter(Boolean).join(" · ");
+    const shortDeck = isShortDeck(game);
+    const subtitle = [shortDeck ? "短牌" : null, stakesText(game), tableView ? `第 ${tableView.hand_number} 手` : null, hand ? STREET_LABELS[hand.street] : null].filter(Boolean).join(" · ");
     const myCards = myPlayer?.hole || null;
-    const myHandName = myCards && !myPlayer.folded ? currentHandName([...myCards, ...(tableView?.board || [])]) : "";
+    const myHandName = myCards && !myPlayer.folded ? currentHandName([...myCards, ...(tableView?.board || [])], game.game_variant) : "";
     const myChange = myPlayer && result ? Number(myPlayer.stack) - Number(myPlayer.starting_stack) : null;
     const boardSize = landscape ? "sm" : "md";
     const dockCardSize = landscape ? "md" : dockRow ? "xl" : "lg";
@@ -251,6 +287,15 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
     const panelWidth = landscape ? 340 : 236;
     const winners = result ? Object.entries(result.payouts || {}).filter(([, amount]) => amount > 0) : [];
     const winningCards = new Set(winners.flatMap(([seatId]) => result.hands?.[seatId]?.cards || []));
+    // 结果框按赢家合并：同一人赢主池和边池只写一行；只有自己有资格的边池（退回）不算
+    const resultPots = result ? result.pots.filter(pot => pot.winners.length && !(pot.eligible_seat_ids.length === 1 && !result.uncontested)) : [];
+    const resultWinners = [];
+    resultPots.forEach(pot => pot.winners.forEach(winner => {
+        const found = resultWinners.find(item => item.seatId === winner.seat_id);
+        if (found) found.amount += winner.amount;
+        else resultWinners.push({ seatId: winner.seat_id, amount: winner.amount });
+    }));
+    const resultPotTotal = resultPots.reduce((sum, pot) => sum + pot.amount, 0);
 
     const menuItems = [
         { key: "history", label: "行动记录", icon: <HistoryIcon fontSize="small" />, run: () => setDialog("history") },
@@ -264,7 +309,7 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
         canCancelSitOut && { key: "cancel_leave", label: "取消暂离", icon: <EventSeatOutlinedIcon fontSize="small" />, run: () => send("cancel_leave", {}, "已取消暂离。") },
         canSitOut && { key: "leave", label: "暂离", icon: <PauseIcon fontSize="small" />, run: () => send("leave", {}, inCurrentHand ? "本手结束后暂离，轮到你时自动过牌/弃牌。" : "已暂离，座位和筹码保留。") },
         canStand && { key: "stand", label: "站起观战", icon: <LogoutIcon fontSize="small" />, run: () => send("stand_up") },
-        canManage && !readOnly && game.status === "active" && { key: "end", label: "结束牌局", icon: <StopCircleOutlinedIcon fontSize="small" sx={{ color: "#c2410c" }} />, run: () => setDialog("end"), danger: true },
+        canEndGame && { key: "end", label: "结束牌局", icon: <StopCircleOutlinedIcon fontSize="small" sx={{ color: "#c2410c" }} />, run: () => setDialog("end"), danger: true },
     ].filter(Boolean);
 
     return <Box data-guide="online-table" sx={{
@@ -298,7 +343,7 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
                 boxShadow: "inset 0 0 0 2px rgba(255,255,255,.08), inset 0 0 40px rgba(0,0,0,.45), 0 10px 30px rgba(0,0,0,.55), 0 0 0 2px #2b1a0e",
                 background: "radial-gradient(ellipse at 50% 42%, #1c9a80 0%, #12715f 55%, #0c5446 100%)",
             }}>
-                <Typography sx={{ position: "absolute", left: 0, right: 0, bottom: wide ? "14%" : "20%", textAlign: "center", color: "rgba(255,255,255,.12)", fontWeight: 900, letterSpacing: 4 * scale, fontSize: (landscape ? 12 : 13) * scale }}>SCOREHUB HOLD'EM</Typography>
+                <Typography sx={{ position: "absolute", left: 0, right: 0, bottom: wide ? "14%" : "20%", textAlign: "center", color: "rgba(255,255,255,.12)", fontWeight: 900, letterSpacing: 4 * scale, fontSize: (landscape ? 12 : 13) * scale }}>{shortDeck ? "SCOREHUB SHORT DECK" : "SCOREHUB HOLD'EM"}</Typography>
             </Box>
 
             {/* 桌心：底池、公共牌、状态、结果 */}
@@ -323,12 +368,13 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
                         })}
                     </Stack>
                     {result ? <Box data-guide="online-result" sx={{ textAlign: "center", px: 1.1, py: 0.6, borderRadius: "12px", bgcolor: "rgba(0,0,0,.4)", maxWidth: panelWidth }}>
-                        {result.pots.filter(pot => pot.winners.length && !(pot.eligible_seat_ids.length === 1 && !result.uncontested)).map(pot => <Typography key={pot.pot_index} sx={{ color: "#fff", fontSize: 12.5, fontWeight: 800, lineHeight: 1.5 }}>
-                            {result.pots.length > 1 ? (pot.pot_index === 0 ? "主池" : `边池 ${pot.pot_index}`) : "底池"} {numberText(pot.amount)}：{pot.winners.map(winner => `${seatNames.get(winner.seat_id)} +${numberText(winner.amount)}`).join("、")}{pot.hand_name ? `（${pot.hand_name}）` : ""}
+                        <Typography sx={{ color: "rgba(255,255,255,.75)", fontSize: 11.5 }}>底池 {numberText(resultPotTotal)}{resultPots.length > 1 ? `（含主池和 ${resultPots.length - 1} 个边池）` : ""}</Typography>
+                        {resultWinners.map(winner => <Typography key={winner.seatId} sx={{ color: "#fff", fontSize: 12.5, fontWeight: 800, lineHeight: 1.5 }}>
+                            {seatNames.get(winner.seatId)} 赢 {numberText(winner.amount)}{result.hands?.[winner.seatId]?.name ? `（${result.hands[winner.seatId].name}）` : ""}
                         </Typography>)}
                         {result.uncontested && <Typography sx={{ color: "rgba(255,255,255,.75)", fontSize: 11.5 }}>其他人都弃牌，赢家不用亮牌</Typography>}
                         {myChange !== null && <Typography sx={{ mt: 0.2, fontSize: 13, fontWeight: 900, color: myChange > 0 ? "#86efac" : myChange < 0 ? "#fca5a5" : "rgba(255,255,255,.85)" }}>你本手 {signedText(myChange)}，剩 {numberText(myPlayer.stack)}</Typography>}
-                        {showingResult && nextHandIn != null && <Typography sx={{ color: "rgba(255,255,255,.7)", fontSize: 11.5 }}>{nextHandIn > 0 ? `${nextHandIn} 秒后下一手` : "正在发下一手…"}</Typography>}
+                        {showingResult && !landscape && resultFooter}
                     </Box> : statusLine && <Typography data-guide="online-status" sx={{ px: 1, borderRadius: "10px", color: myTurn ? "#fde68a" : "rgba(255,255,255,.9)", fontWeight: 900, fontSize: landscape ? 12.5 : 13.5, textAlign: "center", textShadow: "0 1px 2px rgba(0,0,0,.5)" }}>
                         {statusLine}{hand && remaining != null && !paused && !currentSeat?.is_bot ? ` · ${Math.ceil(remaining / 1000)}s` : ""}
                     </Typography>}
@@ -404,14 +450,14 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
             bgcolor: "rgba(0,0,0,.35)", borderTop: "2px solid", borderTopColor: myTurn ? "#fbbf24" : "rgba(255,255,255,.08)",
             boxShadow: myTurn ? "0 -6px 24px rgba(251,191,36,.25)" : "none", transition: "box-shadow .3s, border-color .3s",
         }}>
-            {myPlayer ? <Stack direction={dockRow ? "row" : "column"} spacing={dockRow ? 2 : 1} alignItems={dockRow ? "center" : "stretch"} sx={{ width: "100%", maxWidth: dockRow ? 920 : 520, mx: "auto" }}>
+            {myPlayer && !showRebuyPanel ? <Stack direction={dockRow ? "row" : "column"} spacing={dockRow ? 2 : 1} alignItems={dockRow ? "center" : "stretch"} sx={{ width: "100%", maxWidth: dockRow ? 920 : 520, mx: "auto" }}>
                 <Stack direction="row" spacing={1.2} alignItems="center" sx={{ flex: dockRow ? "0 1 auto" : undefined, minWidth: dockRow ? 260 : 0 }}>
                     <MyHoleCards cards={myCards} folded={myPlayer.folded} handId={tableView?.hand_id} size={dockCardSize} />
                     <Box sx={{ minWidth: 0, flex: 1 }}>
                         <Typography noWrap sx={{ color: "#fde68a", fontWeight: 900, fontSize: landscape ? 14 : 16, minHeight: landscape ? 20 : 24 }}>{myHandName}</Typography>
                         <Typography noWrap sx={{ color: "rgba(255,255,255,.85)", fontSize: 12.5 }}>筹码 <Box component="span" sx={{ color: "#fcd34d", fontWeight: 900 }}>{numberText(myPlayer.stack)}</Box>{myPlayer.bet ? ` · 本街 ${numberText(myPlayer.bet)}` : ""}</Typography>
                         <Typography noWrap sx={{ color: "rgba(255,255,255,.6)", fontSize: 11.5 }}>
-                            {myPlayer.folded ? "已弃牌，等下一手" : myPlayer.all_in ? "已全下，等待比牌" : result ? "本手结束" : myTurn ? `轮到你 · 剩 ${Math.ceil((remaining ?? 0) / 1000)} 秒` : actor?.leave_requested ? "本手后暂离，轮到你时自动过牌/弃牌" : "等其他人行动"}
+                            {result ? "本手结束" : myPlayer.folded ? "已弃牌，等下一手" : myPlayer.all_in ? "已全下，等待比牌" : myTurn ? `轮到你 · 剩 ${Math.ceil((remaining ?? 0) / 1000)} 秒` : actor?.leave_requested ? "本手后暂离，轮到你时自动过牌/弃牌" : "等其他人行动"}
                         </Typography>
                     </Box>
                     {canCancelSitOut && <Button size="small" variant="outlined" onClick={() => send("cancel_leave", {}, "已取消暂离。")} disabled={busy} sx={{ color: "#fde68a", borderColor: "rgba(253,230,138,.6)", whiteSpace: "nowrap" }}>取消暂离</Button>}
@@ -421,14 +467,14 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
                     {myTurn
                         ? <ActionButtons legal={legal} hand={hand} disabled={busy || paused} onAct={act} landscape={landscape} />
                         : <Box sx={{ height: 46, borderRadius: "12px", border: "1px dashed rgba(255,255,255,.16)", display: "grid", placeItems: "center", color: "rgba(255,255,255,.55)", fontSize: 13, fontWeight: 800 }}>
-                            {result ? "本手结束" : myPlayer.folded ? "已弃牌" : myPlayer.all_in ? "已全下" : statusLine || "等其他人行动"}
+                            {result ? (landscape && showingResult ? resultFooter : "本手结束") : myPlayer.folded ? "已弃牌" : myPlayer.all_in ? "已全下" : statusLine || "等其他人行动"}
                         </Box>}
                 </Box>
             </Stack> : <Stack direction="row" spacing={1} alignItems="center" justifyContent="center" useFlexGap flexWrap="wrap">
                 <Typography sx={{ color: "rgba(255,255,255,.82)", fontSize: 13, textAlign: "center" }}>
                     {settled ? "牌局已结束" : !actor ? (canSit ? "观战中：点空座位「+」坐下，下一手发牌；观战时看不到任何人的底牌" : "观战中（本桌仅允许登录用户坐下），看不到任何人的底牌")
                         : myRebuyRequest ? `已申请补码 ${numberText(myRebuyRequest.amount)}，等其他玩家同意（${myRebuyRequest.approved_seat_ids.length}/${myRebuyRequest.voter_seat_ids.length}）`
-                        : canRequestRebuy ? `筹码输光了。补码 ${numberText(game.initial_stack)} 需要其他玩家全部同意`
+                        : canRequestRebuy ? (otherHumans ? `筹码输光了。补码 ${numberText(game.initial_stack)} 需要桌上其他 ${otherHumans} 位真人全部同意` : `筹码输光了。点「申请补码」再拿 ${numberText(game.initial_stack)} 筹码接着打`)
                         : actor.status === "left" ? "暂离中，座位和筹码保留"
                         : game.status === "waiting" ? "已入座，等待开局"
                         : "已入座，下一手开始发牌"}
@@ -482,6 +528,24 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
         <LastHandDialog open={dialog === "last"} onClose={() => setDialog("")} last={last} seatNames={seatNames} actorSeatId={actorSeatId} />
         {canManage && <SettingsDialog open={dialog === "settings"} onClose={() => setDialog("")} game={game} online={online} onSend={(command, payload) => send(command, payload)} />}
         <EndDialog open={dialog === "end"} busy={busy} onClose={() => setDialog("")} onConfirm={async () => { if (await send("end_game")) setDialog(""); }} />
-        <TexasHoldemOnlineHelpDialog open={help.open} tab={help.tab} onTabChange={tab => setHelp(current => ({ ...current, tab }))} onClose={() => setHelp(current => ({ ...current, open: false }))} onOpenGuide={onOpenGuide} />
+        {/* 电脑输光：创建者必须先选补码或移走，才发下一手（不能点外面关掉） */}
+        <Dialog open={pendingBotDecision} fullWidth maxWidth="xs" disableEscapeKeyDown PaperProps={{ sx: { borderRadius: "14px" } }}>
+            <DialogTitle sx={{ fontWeight: 900, display: "flex", alignItems: "center", gap: 1 }}><SmartToyOutlinedIcon color="primary" />{bustedBots.length > 1 ? `${bustedBots.length} 台电脑输光了` : "电脑输光了"}</DialogTitle>
+            <DialogContent sx={{ pb: 1 }}>
+                <Typography sx={{ color: "#33445a", fontSize: 14, lineHeight: 1.7 }}>补码就再给它 {numberText(game.initial_stack)} 筹码（计入它的买入）接着打；移走则空出座位。决定后才会发下一手。</Typography>
+                <Stack spacing={1} sx={{ mt: 1.5 }}>
+                    {bustedBots.map(seat => <Stack key={seat.id} direction="row" alignItems="center" spacing={1} sx={{ p: 1, borderRadius: "10px", bgcolor: "#f3f6fa" }}>
+                        <Typography sx={{ flex: 1, minWidth: 0, fontWeight: 900, fontSize: 15 }} noWrap>{seatNames.get(seat.id)}</Typography>
+                        <Button variant="outlined" color="inherit" disabled={busy} onClick={() => send("remove_bot", { seatId: seat.id }, `${seat.name} 已离开。`)}>移走</Button>
+                        <Button variant="contained" disabled={busy} onClick={() => rebuyBot(seat)} sx={{ fontWeight: 900, whiteSpace: "nowrap" }}>补码 {numberText(game.initial_stack)}</Button>
+                    </Stack>)}
+                </Stack>
+            </DialogContent>
+            <DialogActions sx={{ px: 3, pb: 2, justifyContent: "space-between" }}>
+                {last?.result ? <Button size="small" onClick={() => setDialog("last")}>先看上一手</Button> : <span />}
+                {canEndGame && <Button size="small" color="error" onClick={() => setDialog("end")} disabled={busy}>不打了，结束本场</Button>}
+            </DialogActions>
+        </Dialog>
+        <TexasHoldemOnlineHelpDialog open={help.open} tab={help.tab} variant={game.game_variant} onTabChange={tab => setHelp(current => ({ ...current, tab }))} onClose={() => setHelp(current => ({ ...current, open: false }))} onOpenGuide={onOpenGuide} />
     </Box>;
 }

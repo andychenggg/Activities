@@ -41,7 +41,13 @@ import TexasModeBadge, { TexasModeIcon } from "../components/texasHoldem/TexasMo
 import { texasMode } from "../components/texasHoldem/texasModes";
 
 const GUIDE_STORAGE_KEY = "scorehub:texas-holdem:guide-open";
-const DEFAULT_FORM = { name: "德州扑克现金桌", seatCount: 6, initialStack: 1000, smallBlind: 10, bigBlind: 20, playMode: "offline", actionTimeoutSeconds: 30, guestCanSit: true };
+// 短牌（gameVariant = short_deck，只限线上）：smallBlind 字段当“前注”、bigBlind 当“按钮盲”，按钮盲默认是前注的 2 倍
+const DEFAULT_FORM = { name: "德州扑克现金桌", seatCount: 6, initialStack: 1000, smallBlind: 10, bigBlind: 20, playMode: "offline", gameVariant: "holdem", actionTimeoutSeconds: 30, guestCanSit: true };
+const SHORT_DECK_MAX_SEATS = 6;
+const GAME_VARIANTS = [
+    { value: "holdem", title: "标准", text: "52 张牌，小盲/大盲" },
+    { value: "short_deck", title: "短牌", text: "去掉 2-5 共 36 张，前注 + 按钮盲，同花大于葫芦" },
+];
 const DEFAULT_NAMES = { offline: "德州扑克现金桌", online: "德州扑克线上桌" };
 const PLAY_MODES = [
     { value: "offline", title: "线下记分", text: "大家有实体扑克牌，手机只当筹码", Icon: StyleOutlinedIcon },
@@ -126,11 +132,27 @@ export default function TexasHoldemHome() {
         setOpen(true);
     };
     const isOnline = form.playMode === "online";
+    const isShortDeck = isOnline && form.gameVariant === "short_deck";
+    const stakesLabel = isShortDeck ? `前注 ${form.smallBlind || 0}、按钮盲 ${form.bigBlind || 0}` : `盲注 ${form.smallBlind || 0}/${form.bigBlind || 0}`;
+    const chooseVariant = (gameVariant) => setForm(current => ({
+        ...current,
+        gameVariant,
+        // 短牌最多 6 人
+        seatCount: gameVariant === "short_deck" ? Math.min(Number(current.seatCount), SHORT_DECK_MAX_SEATS) : current.seatCount,
+    }));
+    // 改前注时，按钮盲若还是原来的 2 倍就跟着变
+    const changeAnte = (value) => setForm(current => ({
+        ...current,
+        smallBlind: value,
+        bigBlind: Number(current.bigBlind) === Number(current.smallBlind) * 2 && Number(value) > 0 ? Number(value) * 2 : current.bigBlind,
+    }));
     const isDefaultStack = Number(form.initialStack) === DEFAULT_FORM.initialStack && Number(form.smallBlind) === DEFAULT_FORM.smallBlind && Number(form.bigBlind) === DEFAULT_FORM.bigBlind;
     const isDefaultRules = isDefaultStack && (!isOnline || (Number(form.actionTimeoutSeconds) === DEFAULT_FORM.actionTimeoutSeconds && form.guestCanSit === DEFAULT_FORM.guestCanSit));
     const chooseMode = (playMode) => setForm(current => ({
         ...current,
         playMode,
+        // 线下记分不分玩法
+        gameVariant: playMode === "online" ? current.gameVariant : "holdem",
         // 名称还是另一模式的默认名时跟着切换
         name: Object.values(DEFAULT_NAMES).includes(current.name) ? DEFAULT_NAMES[playMode] : current.name,
     }));
@@ -145,8 +167,9 @@ export default function TexasHoldemHome() {
                 name: form.name,
                 seatCount: Number(form.seatCount),
                 initialStack: Number(form.initialStack),
-                smallBlind: Number(form.smallBlind),
-                bigBlind: Number(form.bigBlind),
+                ...(isShortDeck
+                    ? { gameVariant: "short_deck", ante: Number(form.smallBlind), buttonBlind: Number(form.bigBlind) }
+                    : { smallBlind: Number(form.smallBlind), bigBlind: Number(form.bigBlind) }),
                 ...(isOnline ? { playMode: "online", actionTimeoutSeconds: Number(form.actionTimeoutSeconds), guestCanSit: Boolean(form.guestCanSit) } : {}),
             });
             navigate(`/games/texas-holdem/${isOnline ? "online/" : ""}${data.id}?invite=${encodeURIComponent(data.inviteToken)}`);
@@ -195,7 +218,7 @@ export default function TexasHoldemHome() {
                 {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
                 {loading ? <Box sx={{ minHeight: 260, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : games.length === 0 ? <Paper elevation={0} sx={{ p: 8, textAlign: "center", border: "1px dashed #c8d4e2", borderRadius: "8px" }}><PokerChipIcon sx={{ fontSize: 42, color: "#2563eb" }} /><Typography sx={{ mt: 1.5, fontWeight: 900 }}>还没有现金桌牌局</Typography><Typography sx={{ mt: 0.75, color: "#66758a" }}>创建一局，把邀请链接发到群里，朋友用手机打开就能入座。</Typography><Button variant="contained" startIcon={<AddIcon />} onClick={() => openCreate()} sx={{ mt: 2 }}>创建新牌局</Button></Paper> : visibleGames.length === 0 ? <Paper elevation={0} sx={{ p: 5, textAlign: "center", border: "1px dashed #c8d4e2", borderRadius: "8px", color: "#66758a" }}>没有{texasMode(modeFilter).label}的牌局。</Paper> : <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>{visibleGames.map(game => {
                     const mode = texasMode(game.play_mode);
-                    return <Paper key={game.id} elevation={0} sx={{ border: "1px solid #dfe7f0", borderLeft: `5px solid ${mode.color}`, borderRadius: "8px", bgcolor: "#fff", overflow: "hidden", "&:hover": { borderColor: mode.color, boxShadow: "0 12px 28px rgba(16,32,51,0.10)" } }}><Stack direction="row" alignItems="stretch"><Button variant="text" color="inherit" onClick={() => navigate(`/games/texas-holdem/${game.play_mode === "online" ? "online/" : ""}${game.id}`)} sx={{ flex: 1, minWidth: 0, p: 2.25, textAlign: "left", justifyContent: "flex-start", borderRadius: 0, font: "inherit" }}><Box sx={{ width: "100%" }}><Stack direction="row" spacing={1.25} alignItems="flex-start"><TexasModeIcon playMode={game.play_mode} /><Box sx={{ flex: 1, minWidth: 0 }}><Stack direction="row" justifyContent="space-between" spacing={1}><Typography noWrap sx={{ fontWeight: 900, fontSize: 18 }}>{game.name}</Typography><Chip size="small" label={game.status === "waiting" ? "等待开始" : game.status === "settled" ? "已结束" : "进行中"} color={game.status === "settled" ? "success" : "primary"} variant={game.status === "settled" ? "outlined" : "filled"} sx={{ flexShrink: 0 }} /></Stack><Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 0.5, minWidth: 0 }}><TexasModeBadge playMode={game.play_mode} size="small" /><Typography noWrap sx={{ color: "#8491a3", fontSize: 12 }}>{dateText(game.updated_at)} 更新</Typography></Stack></Box></Stack><Stack direction="row" spacing={0.75} sx={{ mt: 1.5, pl: { xs: 0, sm: 6.25 } }}><Chip size="small" label={`${game.seated_count}/${game.seat_count} 人`} sx={{ bgcolor: "#f3f6fa" }} /><Chip size="small" label={`盲注 ${game.small_blind}/${game.big_blind}`} sx={{ bgcolor: "#f3f6fa" }} /><Chip size="small" label={`${game.round_count || 0} 手`} sx={{ bgcolor: "#f3f6fa" }} /></Stack></Box></Button>{game.status === "settled" && <Tooltip title="删除牌局"><IconButton aria-label="删除牌局" onClick={event => { event.stopPropagation(); setDeleteError(""); setDeleteTarget(game); }} sx={{ alignSelf: "flex-start", m: 1, color: "#b42318" }}><DeleteOutlineOutlinedIcon /></IconButton></Tooltip>}</Stack></Paper>;
+                    return <Paper key={game.id} elevation={0} sx={{ border: "1px solid #dfe7f0", borderLeft: `5px solid ${mode.color}`, borderRadius: "8px", bgcolor: "#fff", overflow: "hidden", "&:hover": { borderColor: mode.color, boxShadow: "0 12px 28px rgba(16,32,51,0.10)" } }}><Stack direction="row" alignItems="stretch"><Button variant="text" color="inherit" onClick={() => navigate(`/games/texas-holdem/${game.play_mode === "online" ? "online/" : ""}${game.id}`)} sx={{ flex: 1, minWidth: 0, p: 2.25, textAlign: "left", justifyContent: "flex-start", borderRadius: 0, font: "inherit" }}><Box sx={{ width: "100%" }}><Stack direction="row" spacing={1.25} alignItems="flex-start"><TexasModeIcon playMode={game.play_mode} /><Box sx={{ flex: 1, minWidth: 0 }}><Stack direction="row" justifyContent="space-between" spacing={1}><Typography noWrap sx={{ fontWeight: 900, fontSize: 18 }}>{game.name}</Typography><Chip size="small" label={game.status === "waiting" ? "等待开始" : game.status === "settled" ? "已结束" : "进行中"} color={game.status === "settled" ? "success" : "primary"} variant={game.status === "settled" ? "outlined" : "filled"} sx={{ flexShrink: 0 }} /></Stack><Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 0.5, minWidth: 0 }}><TexasModeBadge playMode={game.play_mode} size="small" /><Typography noWrap sx={{ color: "#8491a3", fontSize: 12 }}>{dateText(game.updated_at)} 更新</Typography></Stack></Box></Stack><Stack direction="row" spacing={0.75} sx={{ mt: 1.5, pl: { xs: 0, sm: 6.25 } }}><Chip size="small" label={`${game.seated_count}/${game.seat_count} 人`} sx={{ bgcolor: "#f3f6fa" }} />{game.game_variant === "short_deck" && <Chip size="small" label="短牌" sx={{ bgcolor: "#fef3c7", color: "#92400e", fontWeight: 800 }} />}<Chip size="small" label={game.game_variant === "short_deck" ? `前注 ${game.small_blind}/按钮盲 ${game.big_blind}` : `盲注 ${game.small_blind}/${game.big_blind}`} sx={{ bgcolor: "#f3f6fa" }} /><Chip size="small" label={`${game.round_count || 0} 手`} sx={{ bgcolor: "#f3f6fa" }} /></Stack></Box></Button>{game.status === "settled" && <Tooltip title="删除牌局"><IconButton aria-label="删除牌局" onClick={event => { event.stopPropagation(); setDeleteError(""); setDeleteTarget(game); }} sx={{ alignSelf: "flex-start", m: 1, color: "#b42318" }}><DeleteOutlineOutlinedIcon /></IconButton></Tooltip>}</Stack></Paper>;
                 })}</Box>}
                 <SiteFooter sx={{ mt: 4 }} />
             </Container>
@@ -220,12 +243,23 @@ export default function TexasHoldemHome() {
                                 );
                             })}
                         </Box>
+                        {isOnline && <Box data-guide="game-variant">
+                            <Typography sx={{ fontSize: 13, fontWeight: 900, color: "#33445a", mb: 0.6 }}>玩法</Typography>
+                            <ToggleButtonGroup exclusive fullWidth size="small" value={form.gameVariant} onChange={(_, value) => value && chooseVariant(value)} aria-label="玩法">
+                                {GAME_VARIANTS.map(variant => <ToggleButton key={variant.value} value={variant.value} sx={{ flexDirection: "column", alignItems: "flex-start", textAlign: "left", textTransform: "none", py: 0.8, "&.Mui-selected": { bgcolor: "#eef6ff", color: "#1d4ed8" } }}>
+                                    <Typography sx={{ fontWeight: 900, fontSize: 14 }}>{variant.title}</Typography>
+                                    <Typography sx={{ fontSize: 11.5, opacity: 0.8, lineHeight: 1.4 }}>{variant.text}</Typography>
+                                </ToggleButton>)}
+                            </ToggleButtonGroup>
+                        </Box>}
                         <TextField label="牌局名称" value={form.name} onChange={event => setForm(current => ({ ...current, name: event.target.value }))} inputProps={{ maxLength: 50 }} autoFocus />
-                        <TextField select label="座位数量" value={form.seatCount} onChange={event => setForm(current => ({ ...current, seatCount: event.target.value }))} helperText="最多几个人一起玩；座位可以空着，人到了再坐">{Array.from({ length: 9 }, (_, index) => index + 2).map(value => <MenuItem key={value} value={value}>{value} 人</MenuItem>)}</TextField>
+                        <TextField select label="座位数量" value={form.seatCount} onChange={event => setForm(current => ({ ...current, seatCount: event.target.value }))} helperText={isShortDeck ? "短牌最多 6 人；座位可以空着，人到了再坐" : "最多几个人一起玩；座位可以空着，人到了再坐"}>{Array.from({ length: (isShortDeck ? SHORT_DECK_MAX_SEATS : 10) - 1 }, (_, index) => index + 2).map(value => <MenuItem key={value} value={value}>{value} 人</MenuItem>)}</TextField>
                         <Box sx={{ p: 1.5, borderRadius: "8px", bgcolor: isDefaultRules ? "#eef6ff" : "#fffaf0", border: `1px solid ${isDefaultRules ? "#d5e7ff" : "#f5d8a5"}` }}>
-                            <Typography sx={{ fontWeight: 900, fontSize: 14, color: "#102033" }}>{isDefaultRules ? "默认规则" : "已改用自定义规则"}：每人 {Number(form.initialStack || 0).toLocaleString("zh-CN")} 筹码，盲注 {form.smallBlind || 0}/{form.bigBlind || 0}</Typography>
+                            <Typography sx={{ fontWeight: 900, fontSize: 14, color: "#102033" }}>{isDefaultRules ? "默认规则" : "已改用自定义规则"}：每人 {Number(form.initialStack || 0).toLocaleString("zh-CN")} 筹码，{stakesLabel}</Typography>
                             <Typography sx={{ mt: 0.5, fontSize: 13, color: "#33445a", lineHeight: 1.7 }}>
-                                {isDefaultRules
+                                {isShortDeck
+                                    ? `短牌：只用 6 到 A 共 36 张。每手人人交前注，庄位再交按钮盲，翻牌前从庄位左边开始、庄位最后说话。同花大于葫芦，三条大于顺子，A-6-7-8-9 是最小的顺子。相当于每人${depth ? ` ${depth} 个` : "若干"}按钮盲。`
+                                    : isDefaultRules
                                     ? "相当于每人 50 个大盲，是朋友局最常见的深度：一晚上打两三个小时，不会几手就有人输光。按钮位和大小盲每手自动轮转，不收前注。"
                                     : `相当于每人${depth ? ` ${depth} 个` : "若干"}大盲。按钮位和大小盲每手自动轮转，不收前注。`}
                             </Typography>
@@ -244,8 +278,8 @@ export default function TexasHoldemHome() {
                                                 return (
                                                     <Button key={preset.label} variant={active ? "contained" : "outlined"} color={active ? "primary" : "inherit"} onClick={() => setForm(current => ({ ...current, initialStack: preset.initialStack, smallBlind: preset.smallBlind, bigBlind: preset.bigBlind }))} sx={{ justifyContent: "flex-start", textAlign: "left", borderColor: "#dfe7f0" }}>
                                                         <Box>
-                                                            <Typography sx={{ fontWeight: 900, fontSize: 13.5 }}>{preset.label} · 每人 {preset.initialStack.toLocaleString("zh-CN")}，盲注 {preset.smallBlind}/{preset.bigBlind}</Typography>
-                                                            <Typography sx={{ fontSize: 12, opacity: 0.8 }}>{preset.scene}</Typography>
+                                                            <Typography sx={{ fontWeight: 900, fontSize: 13.5 }}>{preset.label} · 每人 {preset.initialStack.toLocaleString("zh-CN")}，{isShortDeck ? `前注 ${preset.smallBlind}、按钮盲 ${preset.bigBlind}` : `盲注 ${preset.smallBlind}/${preset.bigBlind}`}</Typography>
+                                                            <Typography sx={{ fontSize: 12, opacity: 0.8 }}>{isShortDeck ? preset.scene.replace("大盲", "按钮盲") : preset.scene}</Typography>
                                                         </Box>
                                                     </Button>
                                                 );
@@ -255,10 +289,17 @@ export default function TexasHoldemHome() {
                                     <Typography sx={{ fontSize: 13, fontWeight: 900, color: "#33445a" }}>自定义</Typography>
                                     <TextField label="每人初始筹码" type="number" value={form.initialStack} onChange={event => setForm(current => ({ ...current, initialStack: event.target.value }))} inputProps={{ min: 1, step: 1 }} helperText="每人开局拿多少；输光后可以全员补码或向别人借" />
                                     <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 1.25 }}>
-                                        <TextField label="小盲" type="number" value={form.smallBlind} onChange={event => setForm(current => ({ ...current, smallBlind: event.target.value }))} inputProps={{ min: 1, step: 1 }} />
-                                        <TextField label="大盲" type="number" value={form.bigBlind} onChange={event => setForm(current => ({ ...current, bigBlind: event.target.value }))} inputProps={{ min: 1, step: 1 }} />
+                                        {isShortDeck ? <>
+                                            <TextField label="前注" type="number" value={form.smallBlind} onChange={event => changeAnte(event.target.value)} inputProps={{ min: 1, step: 1 }} />
+                                            <TextField label="按钮盲" type="number" value={form.bigBlind} onChange={event => setForm(current => ({ ...current, bigBlind: event.target.value }))} inputProps={{ min: 1, step: 1 }} />
+                                        </> : <>
+                                            <TextField label="小盲" type="number" value={form.smallBlind} onChange={event => setForm(current => ({ ...current, smallBlind: event.target.value }))} inputProps={{ min: 1, step: 1 }} />
+                                            <TextField label="大盲" type="number" value={form.bigBlind} onChange={event => setForm(current => ({ ...current, bigBlind: event.target.value }))} inputProps={{ min: 1, step: 1 }} />
+                                        </>}
                                     </Box>
-                                    <Typography sx={{ color: "#66758a", fontSize: 12 }}>盲注全程固定（不涨盲），暂不支持前注 ante。一般大盲是小盲的 2 倍，初始筹码是大盲的 50-100 倍。</Typography>
+                                    <Typography sx={{ color: "#66758a", fontSize: 12 }}>{isShortDeck
+                                        ? "前注每人每手都交，按钮盲只由庄位交，也是最小下注和加注的单位；按钮盲必须大于前注，默认是前注的 2 倍。全程固定不涨。"
+                                        : "盲注全程固定（不涨盲），暂不支持前注 ante。一般大盲是小盲的 2 倍，初始筹码是大盲的 50-100 倍。"}</Typography>
                                     {isOnline && <>
                                         <Typography sx={{ fontSize: 13, fontWeight: 900, color: "#33445a" }}>线上对局</Typography>
                                         <TextField select label="每步行动限时" value={form.actionTimeoutSeconds} onChange={event => setForm(current => ({ ...current, actionTimeoutSeconds: event.target.value }))} helperText="到时能过牌就过牌，否则弃牌；连续两手超时自动暂离">

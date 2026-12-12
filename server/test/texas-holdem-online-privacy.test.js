@@ -97,13 +97,13 @@ test('no viewer ever receives another player\'s unrevealed hole cards or undealt
         await h.hostCommand(alice, gameId, 'act', { action: 'bet', amount: 100 });
         await h.publicCommand(invite, bob, 'act', { action: 'call' });
 
-        // 摊牌：Alice 河牌下注先亮 AA 获胜；Bob 输了自动盖牌；弃牌的 Carol 永不公开
+        // 摊牌：打到摊牌的 Alice 与 Bob 同时亮牌（输家 Bob 也亮）；弃牌的 Carol 永不公开
         v = await views();
         assert.equal(v.alice.online.hand, null);
         assert.equal(v.alice.online.last_hand.result.payouts[v.alice.actor_seat_id] > 0, true);
         for (const viewer of ['alice', 'carol', 'dave', 'anonymous', 'forgedToken']) {
             assertVisible(v[viewer], ALICE, `${viewer} 摊牌后`);
-            assertHidden(v[viewer], BOB, `${viewer} 摊牌后`);
+            assertVisible(v[viewer], BOB, `${viewer} 摊牌后`);
         }
         for (const viewer of ['alice', 'bob', 'dave', 'anonymous', 'forgedToken']) {
             assertHidden(v[viewer], CAROL, `${viewer} 摊牌后`);
@@ -113,23 +113,24 @@ test('no viewer ever receives another player\'s unrevealed hole cards or undealt
         const deckAfterRiver = deck.slice(6 + 8);
         Object.entries(v).forEach(([viewer, snapshot]) => assertHidden(snapshot, deckAfterRiver, `${viewer} 剩余牌堆`));
 
-        // 换人坐进 Bob 的座位：新玩家看不到上一手 Bob 盖掉的牌
-        assert.equal((await h.publicCommand(invite, bob, 'stand_up')).status, 200);
+        // 换人坐进弃牌的 Carol 的座位：新玩家看不到上一手 Carol 弃掉的牌
+        assert.equal((await h.publicCommand(invite, carol, 'stand_up')).status, 200);
         const eve = (await h.joinGuest(invite, 'Eve')).data.participantToken;
-        assert.equal((await h.publicCommand(invite, eve, 'sit_down', { seatIndex: 1 })).status, 200);
+        assert.equal((await h.publicCommand(invite, eve, 'sit_down', { seatIndex: 2 })).status, 200);
         const eveView = await h.publicGet(invite, eve);
-        assert.equal(eveView.actor_seat_id, v.bob.actor_seat_id);
-        assertHidden(eveView, [...BOB, ...CAROL], 'eve 坐进旧座位');
-        // 站起成观众的 Bob 仍能看到自己上一手的牌
-        assertVisible(await h.publicGet(invite, bob), BOB, 'bob 观众');
+        assert.equal(eveView.actor_seat_id, v.carol.actor_seat_id);
+        assertHidden(eveView, CAROL, 'eve 坐进旧座位');
+        // 站起成观众的 Carol 仍能看到自己上一手的牌
+        assertVisible(await h.publicGet(invite, carol), CAROL, 'carol 观众');
 
         // 牌局结束后的只读页面同样遵守亮牌规则
         await h.hostCommand(alice, gameId, 'end_game');
         const readonly = await h.publicGet(invite);
         assert.equal(readonly.mode, 'readonly');
         assertVisible(readonly, ALICE, '只读页');
-        assertHidden(readonly, [...BOB, ...CAROL, ...deckAfterRiver], '只读页');
-        assertHidden(await h.hostGet(alice, gameId), [...BOB, ...CAROL], '创建者结束后');
+        assertVisible(readonly, BOB, '只读页');
+        assertHidden(readonly, [...CAROL, ...deckAfterRiver], '只读页');
+        assertHidden(await h.hostGet(alice, gameId), CAROL, '创建者结束后');
     } finally {
         await h.close();
     }

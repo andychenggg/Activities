@@ -193,9 +193,9 @@ test('side pot goes to a different winner than the main pot', () => {
     assert.equal(state.result.payouts[2], 150); // AA 拿主池 50×3
     assert.equal(state.result.payouts[3], 300); // KK 拿边池 150×2
     assert.equal(state.result.payouts[1] || 0, 0);
-    // 亮牌：无人下注时按钮左手第一位先亮；输家 QQ 自动盖牌
-    assert.equal(state.players.find(p => p.seat_id === 1).shown, false);
-    assert.ok(state.result.hands[2] && state.result.hands[3]);
+    // 亮牌：打到摊牌的所有人同时亮牌，输家 QQ 也亮
+    assert.equal(state.players.find(p => p.seat_id === 1).shown, true);
+    assert.ok(state.result.hands[1] && state.result.hands[2] && state.result.hands[3]);
 });
 
 test('split pot divides evenly and the odd chip goes left of the button', () => {
@@ -324,6 +324,6 @@ test('direct evaluator agrees with exhaustive 7-choose-5 evaluation', () => {
     }
     ['Ah 2h 3h 4h 5h 9c Js', 'Ah Kh Qh Jh Th 9c 2s', '2c 2d 2h 9s 9d 9c 7s', 'Ac 2d 3h 4s 5d 9c Js', '2c 2d 9h 9s Kd Kc 7s'].forEach(text => {
         const hand = text.split(' ');
-        assert.deepEqual(evaluateStrength(hand), (({ category, values }) => ({ category, values }))(evaluateHand(hand)), text);
+        assert.deepEqual(evaluateStrength(hand), (({ category, values, power }) => ({ category, values, power }))(evaluateHand(hand)), text);
     });
 });

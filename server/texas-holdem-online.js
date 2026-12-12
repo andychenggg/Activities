@@ -17,8 +17,9 @@ class TexasError extends Error {
 }
 
 // 结果展示时长：摊牌要留够时间看清各家亮出的牌；无人跟注直接收池的手可以快一些
-const SHOWDOWN_DISPLAY_MS = 8000;
-const UNCONTESTED_DISPLAY_MS = 4000;
+// 结果展示时长：倒计时只是提示，创建者可随时点「下一手」提前开始
+const SHOWDOWN_DISPLAY_MS = 10000;
+const UNCONTESTED_DISPLAY_MS = 10000;
 const BOT_MIN_DELAY_MS = 1000;
 const BOT_MAX_DELAY_MS = 2000;
 const TIMEOUT_SIT_OUT_STREAK = 2;
@@ -29,7 +30,7 @@ const BOT_LEVEL_LABELS = { easy: '简单', normal: '普通', hard: '困难' };
 // 时钟、随机源和牌堆可在测试中替换
 let clock = () => Date.now();
 let randomInt = crypto.randomInt;
-let deckFactory = () => engine.shuffleDeck(engine.createDeck());
+let deckFactory = variant => engine.shuffleDeck(engine.createDeck(variant));
 
 function nowMs() {
     return clock();
@@ -38,7 +39,7 @@ function nowMs() {
 function setTestHooks({ now, random, deck } = {}) {
     clock = now || (() => Date.now());
     randomInt = random || crypto.randomInt;
-    deckFactory = deck || (() => engine.shuffleDeck(engine.createDeck()));
+    deckFactory = deck || (variant => engine.shuffleDeck(engine.createDeck(variant)));
 }
 
 function isOnline(game) {
@@ -88,8 +89,14 @@ function playableSeats(seats) {
     return seats.filter(seat => seat.status === 'seated' && !seat.leave_requested && Number(seat.current_stack) > 0);
 }
 
-// 开一手的条件：至少两名可上桌玩家，且至少一名真人
+// 输光、还在座位上等创建者决定补码或移走的电脑
+function isBustedBot(seat) {
+    return Boolean(seat.is_bot) && Boolean(seat.participant_id) && seat.status === 'left' && !seat.leave_requested && Number(seat.current_stack) === 0;
+}
+
+// 开一手的条件：输光的电脑已由创建者处理（补码或移走），至少两名可上桌玩家，且至少一名真人
 function onlineStartBlocker(seats) {
+    if (seats.some(isBustedBot)) return 'bot_decision';
     const playable = playableSeats(seats);
     if (playable.length < 2) return 'need_players';
     if (!playable.some(seat => !seat.is_bot)) return 'need_human';
@@ -144,8 +151,12 @@ function persistState(db, game, handId, state) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     state.actions.filter(action => action.seq > lastSeq).forEach(action => {
+        // 短牌：行动表的 action 有 CHECK 约束（不含 ante/button_blind）。前注已作为强制投入记在逐街投入里，这里不落行；
+        // 按钮盲记为 big_blind（同为庄家方向的强制下注）。完整行动日志（含 ante/button_blind）在 state_json 里。
+        if (action.type === 'ante') return;
+        const type = action.type === 'button_blind' ? 'big_blind' : action.type;
         const player = state.players.find(item => item.seat_id === action.seat_id);
-        insertAction.run(game.id, handId, action.seq, action.street, action.seat_id, player?.participant_id || null, action.type, action.amount, action.to, action.auto || null);
+        insertAction.run(game.id, handId, action.seq, action.street, action.seat_id, player?.participant_id || null, type, action.amount, action.to, action.auto || null);
     });
 
     const currentSeat = state.current_seat_id ? getSeat(db, state.current_seat_id) : null;
@@ -182,7 +193,7 @@ function releaseSeat(db, seat) {
     db.prepare(`DELETE FROM texas_holdem_rebuy_approvals WHERE seat_id = ?`).run(seat.id);
 }
 
-const NON_VOLUNTARY = new Set(['small_blind', 'big_blind', 'uncalled_return']);
+const NON_VOLUNTARY = new Set(['small_blind', 'big_blind', 'ante', 'button_blind', 'uncalled_return']);
 
 // 手末：写 Take 结果、超时计数、站起留座、电脑补码/移除、等待者上桌、按钮轮转、排定下一手
 function finishHand(db, game, handId, state) {
@@ -204,8 +215,11 @@ function finishHand(db, game, handId, state) {
         const seat = getSeat(db, player.seat_id);
         if (!seat || seat.participant_id !== player.participant_id) return;
         if (seat.is_bot) {
-            // 电脑输光即离座（战绩保留在统计里），需要时由创建者重新加电脑；不自动补码
-            if (seat.leave_requested || Number(seat.current_stack) === 0) releaseSeat(db, seat);
+            // 创建者要求移走的电脑手末离座；输光的电脑留在座位上暂不上桌，由创建者选择「补码」或「移走」
+            if (seat.leave_requested) releaseSeat(db, seat);
+            else if (Number(seat.current_stack) === 0) {
+                db.prepare(`UPDATE texas_holdem_seats SET status = 'left', left_at = CURRENT_TIMESTAMP WHERE id = ?`).run(seat.id);
+            }
             return;
         }
         const voluntary = state.actions.some(action => action.seat_id === player.seat_id && !action.auto && !NON_VOLUNTARY.has(action.type));
@@ -247,7 +261,8 @@ function createOnlineHand(db, game) {
         buttonSeatIndex: buttonSeat,
         smallBlind: Number(game.small_blind),
         bigBlind: Number(game.big_blind),
-        deck: deckFactory(),
+        variant: game.game_variant || 'holdem',
+        deck: deckFactory(game.game_variant || 'holdem'),
     });
     db.prepare(`INSERT INTO texas_holdem_online_hands (hand_id, state_json) VALUES (?, '{}')`).run(handId);
     db.prepare(`UPDATE texas_holdem_games SET button_seat = ?, online_next_hand_at = NULL WHERE id = ?`).run(buttonSeat, game.id);
@@ -433,6 +448,16 @@ function removeBot(db, game, body) {
     return { seat_index: seat.seat_index, deferred: false };
 }
 
+// 输光的电脑由创建者一人决定补码（真人补码才需要全桌同意）；补一份初始筹码，计入买入
+function rebuyBot(db, game, body) {
+    const seatId = Number(body.seatId ?? body.seat_id);
+    const seat = Number.isInteger(seatId) ? getSeat(db, seatId) : null;
+    if (!seat || seat.game_id !== game.id || !seat.is_bot || !seat.participant_id) throw new TexasError(400, '该座位不是电脑玩家');
+    if (Number(seat.current_stack) > 0) throw new TexasError(409, '电脑还有筹码，输光后才能补码');
+    applyRebuy(db, game, seat);
+    return { seat_index: seat.seat_index, amount: Number(game.initial_stack) };
+}
+
 // ---- 补码：只有输光的真人能申请，其他在座真人全部同意后才入账 ----
 
 // 有表决权的人：除申请人外、当前在座（含等下一手）的真人
@@ -527,6 +552,19 @@ function listRebuyRequests(db, game, seats, viewerParticipantId) {
 }
 
 // ---- 暂停：创建者随时暂停；倒计时与下一手时间整体顺延 ----
+// 创建者在结果展示期间点「下一手」：不等倒计时，立即开下一手
+function dealNextHandNow(db, game) {
+    if (game.status !== 'active') throw new TexasError(409, '牌局进行中才能开下一手');
+    if (game.online_paused_at != null) throw new TexasError(409, '牌局已暂停，先点继续');
+    if (getCurrentHand(db, game.id)) throw new TexasError(409, '这一手还没打完');
+    const blocker = onlineStartBlocker(getSeats(db, game.id));
+    if (blocker === 'bot_decision') throw new TexasError(409, '先决定输光的电脑补码还是移走');
+    if (blocker === 'need_human') throw new TexasError(409, '每桌至少需要一名真人在座');
+    if (blocker) throw new TexasError(409, '至少需要两名有筹码的玩家');
+    const handId = createOnlineHand(db, game);
+    return { hand_id: handId };
+}
+
 function pauseGame(db, game) {
     if (game.status !== 'active') throw new TexasError(409, '牌局进行中才能暂停');
     if (game.online_paused_at != null) throw new TexasError(409, '牌局已经暂停');
@@ -630,7 +668,9 @@ module.exports = {
     restoreDeadlineIfCurrent,
     cancelRebuy,
     isOnline,
+    dealNextHandNow,
     pauseGame,
+    rebuyBot,
     removeBot,
     requestRebuy,
     respondRebuy,

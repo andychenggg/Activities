@@ -145,3 +145,41 @@ test('bots weigh their own stack: a playable hand calls a small raise but folds 
         assert.equal(shoveFolds, 20, `${level} T9s 面对全下整手筹码应弃牌`);
     }
 });
+
+test('short deck: Monte Carlo samples only the 36-card deck and hand ranking follows Triton order', () => {
+    const drawn = new Set();
+    const spy = max => { drawn.add(max); return crypto.randomInt(max); };
+    estimateEquity({ hole: ['As', 'Ah'], board: ['Kd', '7c', '6h'], opponents: 1, randomInt: spy, iterations: 30, variant: 'short_deck' });
+    // 未知牌 = 36 - 2 - 3 = 31
+    assert.equal(Math.max(...drawn), 31);
+    // 同花（短牌大于葫芦）的成牌强度高于葫芦
+    const flush = madeHandStrength(['Ah', 'Th'], ['9h', '7h', '6h', 'Kc', '9c'], 'short_deck');
+    const fullHouse = madeHandStrength(['Kd', 'Ks'], ['9h', '7h', '6h', 'Kc', '9c'], 'short_deck');
+    assert.ok(flush > fullHouse, `同花 ${flush} 葫芦 ${fullHouse}`);
+    // 标准德州相反
+    assert.ok(madeHandStrength(['Ah', 'Th'], ['9h', '7h', '6h', 'Kc', '9c']) < madeHandStrength(['Kd', 'Ks'], ['9h', '7h', '6h', 'Kc', '9c']));
+    // 起手牌：同花连张在短牌里加分更多，整体不低于 0.2
+    assert.ok(preflopStrength(['9s', '8s'], 'short_deck') > preflopStrength(['9s', '8s']));
+    assert.ok(preflopStrength(['7c', '6d'], 'short_deck') >= 0.2);
+    assert.ok(preflopStrength(['As', 'Ah'], 'short_deck') > preflopStrength(['Ks', 'Qs'], 'short_deck'));
+});
+
+test('short deck bots produce legal actions and conserve chips', () => {
+    for (let round = 0; round < 30; round += 1) {
+        const count = 2 + (round % 5);
+        const players = Array.from({ length: count }, (_, i) => seat(i + 1, i, 200 + ((round * 37 + i * 91) % 1500)));
+        const total = players.reduce((sum, player) => sum + player.stack, 0);
+        let state = engine.startHand({ players, buttonSeatIndex: round % count, smallBlind: 5, bigBlind: 10, deck: engine.shuffleDeck(engine.createDeck('short_deck')), variant: 'short_deck' });
+        let guard = 0;
+        while (state.street !== 'complete' && guard < 300) {
+            guard += 1;
+            const seatId = state.current_seat_id;
+            const view = engine.buildSeatView(state, seatId);
+            assert.equal(view.variant, 'short_deck');
+            const decision = decideBotAction({ view, level: BOT_LEVELS[(seatId + round) % 3], history: {} });
+            state = engine.applyAction(state, seatId, decision);
+        }
+        assert.equal(state.street, 'complete');
+        assert.equal(state.players.reduce((sum, player) => sum + player.stack, 0), total);
+    }
+});

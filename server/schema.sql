@@ -467,6 +467,8 @@ CREATE TABLE IF NOT EXISTS texas_holdem_games (
     guest_can_sit INTEGER NOT NULL DEFAULT 1 CHECK (guest_can_sit IN (0, 1)),
     online_next_hand_at INTEGER,
     online_paused_at INTEGER,
+    -- 玩法：holdem 标准；short_deck 短牌（仅线上，small_blind 存前注、big_blind 存按钮盲）
+    game_variant TEXT NOT NULL DEFAULT 'holdem' CHECK (game_variant IN ('holdem', 'short_deck')),
     FOREIGN KEY(owner_id) REFERENCES users(id) ON DELETE CASCADE
 );
 

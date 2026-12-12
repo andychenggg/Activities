@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const LATEST_SCHEMA_VERSION = 19;
+const LATEST_SCHEMA_VERSION = 20;
 
 function tableExists(db, tableName) {
     return Boolean(db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(tableName));
@@ -429,6 +429,21 @@ const migrations = [
                 CREATE INDEX IF NOT EXISTS idx_invite_codes_creator_created ON invite_codes(created_by_user_id, id DESC);
                 CREATE INDEX IF NOT EXISTS idx_invite_code_uses_code ON invite_code_uses(invite_code_id, id DESC);
             `);
+        },
+    },
+    {
+        version: 20,
+        name: 'texas_holdem_short_deck',
+        up(db) {
+            // 线上短牌德州：旧牌局一律为标准玩法
+            if (tableExists(db, 'texas_holdem_games')) {
+                addColumnIfMissing(
+                    db,
+                    'texas_holdem_games',
+                    'game_variant',
+                    "TEXT NOT NULL DEFAULT 'holdem' CHECK (game_variant IN ('holdem', 'short_deck'))"
+                );
+            }
         },
     },
 ];
