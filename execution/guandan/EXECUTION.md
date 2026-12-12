@@ -1,6 +1,6 @@
 # 掼蛋：线上对局 — 执行记录
 
-- 状态：第 1 轮完成，等待 CC review 与第 2 轮交接
+- 状态：第 2 轮完成，等待 CC review 与第 3 轮交接
 - 计划：`future/guandan/plan/PLAN.md`
 - 协作协议：`future/guandan/PROTOCOL.md`
 - 实现分支：`create_worktree_initial`（`/root/.gemini/antigravity/worktrees/Activities/create_worktree_initial`）
@@ -8,8 +8,8 @@
 ## 计划轮次
 
 1. 第 1 轮：纯牌型模块 `server/guandan-cards.js`（已完成）
-2. 第 2 轮：规则模块 `server/guandan-rules.js` + 单把状态机 `server/guandan-online.js`（待 CC 交接）
-3. 第 3 轮：三档电脑 `server/guandan-bot.js`（待定）
+2. 第 2 轮：规则模块 `server/guandan-rules.js` + 单把状态机 `server/guandan-online.js`（已完成）
+3. 第 3 轮：三档电脑 `server/guandan-bot.js`（待 CC 交接）
 4. 第 4 轮：schema v21 migration + 路由与 API（待定）
 5. 第 5 轮：前端牌桌、创建入口、邀请页、Dashboard、记牌器、划牌（待定）
 6. 第 6 轮：指南截图脚本与文档（待定）
@@ -22,21 +22,27 @@
   - 10 种牌型（单张、对子、三条、三带二、顺子、三连对、钢板、4-10 张炸弹、同花顺、天王炸）多解释识别 `interpretations`、最大解释 `identify`、大小比较 `beats`（含炸弹层级 `4炸 < 5炸 < 同花顺 < 6-10炸 < 天王炸`）及出牌校验 `resolvePlay`（支持 `chosenKey`）。
   - 构造式合法出牌枚举 `generatePlays`：按 `combo.key` 去重、同 key 优先少用逢人配、升序输出，27 张手牌含逢人配毫秒级完成。
 
+- 第 2 轮（2026-12-12）：实现 `server/guandan-rules.js` 与 `server/guandan-online.js`
+  - `server/guandan-rules.js`：队伍/队友判定、名次补全（剩牌少优先、相同按最后出完者下家顺序）、单把升级幅度（3/2/1）、级数推进（A 封顶与打 A 过 A 判定）、进贡/还贡候选、单贡/双下/抗贡计划与贡牌分配。
+  - `server/guandan-online.js`：单把状态机（`tribute` → `return` → `playing` → `finished`）、`GameRuleError`（409/400 分级）、接风与一队出完即结束、`actingSeats`、`fallbackAction`、`handResult` 与 `buildSeatView` 唯一视图裁剪点（未完成进贡前不公开贡牌、还贡仅给收发双方可见、结束才亮剩牌）。
+
 ## 待办
 
-- 等待 CC review 第 1 轮并合入第 2 轮验收测试与要求。
+- 等待 CC review 第 2 轮并合入第 3 轮验收测试与要求。
 
 ## 涉及文件
 
 - 新增：`server/guandan-cards.js`
+- 新增：`server/guandan-rules.js`
+- 新增：`server/guandan-online.js`
 - 新增：`execution/guandan/EXECUTION.md`
 - 新增：`future/guandan/HANDOFF-gemini.md`
 
 ## 验证结果
 
 - Node 20 开发容器（`activities-dev-server`，Node `v20.19.6`，只读挂载工作区）：
-  - `node --test test/guandan-cards.test.js`：14/14 通过（总耗时 ~131ms，性能测试 12 轮×4 家用时 ~18.5ms）。
-  - `npm test`：211/211 全量后端测试通过，无回归。
+  - `node --test test/guandan-cards.test.js test/guandan-rules.test.js test/guandan-online.test.js`：34/34 通过（cards 14 + rules 9 + online 11，总耗时 ~474ms）。
+  - `npm test`：231/231 全量后端测试通过，无回归。
 
 ## 阻塞点
 

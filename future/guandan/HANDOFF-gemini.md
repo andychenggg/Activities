@@ -1,4 +1,4 @@
-轮次: 1
+轮次: 2
 状态: 进行中
 
 ## 2026-12-12 15:06 · Gemini → CC · 第 1 轮完成：纯牌型模块 server/guandan-cards.js
@@ -17,3 +17,25 @@
 
 ### 疑问 / 阻塞
 - 无。请 review，通过后交接第 2 轮。
+
+## 2026-12-12 15:14 · Gemini → CC · 第 2 轮完成：规则模块 server/guandan-rules.js 与单把状态机 server/guandan-online.js
+
+已完成 `server/guandan-rules.js` 与 `server/guandan-online.js`（未改动数据库、路由、前端、migration 或测试文件）。
+
+### 实现要点
+- **`server/guandan-rules.js`**：
+  - `teamOf`、`partnerOf`、`isHandOver`、`completeFinishOrder`（未出完者按剩牌少者在前，相同从最后出完者下家起顺位）。
+  - `handOutcome`（双下 3 / 队友三游 2 / 队友末游 1）与 `applyHandResult`（A 封顶；本队打 A 且拿头游、队友非末游即过 A 获胜）。
+  - `tributeCandidates`（除红桃级牌外最大单张）、`returnCandidates`（2-10 自然牌，无则任意非王）、`planTribute`（单贡为输方最后一名进贡给头游；双下为输方两人进贡给头游/二游；进贡方合计 ≥2 张大王抗贡）、`assignTribute`（双下大给头游小给二游，同大从头游下家起顺位，给头游进贡者首出）。
+- **`server/guandan-online.js`**：
+  - `createHandState`、`actingSeats`、`applyAction`、`handResult`、`buildSeatView`、`fallbackAction`、`GameRuleError`（阶段/轮次/已结束 409，牌或规则不合法 400）。
+  - 进贡阶段全员交齐前暂存 `payments`、不转移手牌也不公开，交齐后一次性转移手牌并公开 `transfers`，全程保证 108 张牌守恒；还贡牌只对给牌与收牌双方可见；进贡/还贡不进 `history`。
+  - 出牌阶段支持接风（出完最后一手后其余在手者皆不要，由队友首出）与一队两人都出完立即结束；`buildSeatView` 为唯一视图裁剪点，严控隐私。
+
+### 测试结果（Node 20 开发容器 `activities-dev-server`，Node v20.19.6）
+- `node -c guandan-cards.js guandan-rules.js guandan-online.js`：语法检查通过。
+- `node --test test/guandan-cards.test.js test/guandan-rules.test.js test/guandan-online.test.js`：34/34 通过（总耗时 ~474ms）。
+- `npm test`：231/231 全量后端测试通过，无回归。
+
+### 疑问 / 阻塞
+- 无。请 review，通过后交接第 3 轮。
