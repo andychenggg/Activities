@@ -1,6 +1,6 @@
 # 线上斗地主电脑策略进阶（三档难度）
 
-负责：Claude（2026-12-11 用户确认“按计划开始”，执行中）
+负责：Claude（2026-12-11 用户确认“按计划开始”；2026-12-12 已合并到 master，未发布生产）
 工作区：`.claude/worktrees/dou-dizhu-ui-optimization-6ed8bc`（分支 `claude/dou-dizhu-ui-optimization-6ed8bc`，与牌桌界面改动同一工作区，提交时分开）
 计划改动的主要文件：`server/dou-dizhu-bot.js`、`server/test/dou-dizhu-bot.test.js`、新增 `server/scripts/dou-dizhu-bot-bench.js`（对局模拟基准）；文案同步 `client/src/utils/douDizhuCards.js` 的 `BOT_EXPLANATION`、`docs/USER.md`、`docs/DEVELOPER.md`
 schema：不涉及（不占用版本号）
