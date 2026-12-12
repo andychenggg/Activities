@@ -340,7 +340,8 @@ function createOnlineService(db) {
     }
 
     // 托管开关、暂停/继续、准备、结束牌局只表达意图，与当前局面无关，不做乐观锁比较
-    const INTENT_COMMANDS = new Set(['set_auto', 'pause', 'resume', 'ready', 'end_game']);
+    // 地主投降也一样：电脑刚出过牌不影响投降的意图，能否投降由引擎按当前局面判断
+    const INTENT_COMMANDS = new Set(['set_auto', 'pause', 'resume', 'ready', 'end_game', 'surrender']);
 
     function executeCommand(gameId, identityInput, body, now = Date.now()) {
         return db.transaction(() => {
@@ -471,6 +472,11 @@ function createOnlineService(db) {
                 const revision = bumpRevision(game);
                 tick(game, now);
                 return { revision: Math.max(revision, Number(game.revision)) };
+            }
+            if (command === 'surrender') {
+                if (Number(seat.is_bot)) throw new OnlineError(403, '电脑不能投降');
+                applyAndPersist(game, hand, state, seat.seat_index, { action: 'surrender' }, { actor: 'human' }, now);
+                return { revision: game.revision };
             }
             if (['bid', 'double', 'play', 'pass'].includes(command)) {
                 if (Number(seat.auto_play)) db.prepare(`UPDATE dou_dizhu_players SET auto_play = 0 WHERE id = ?`).run(seat.id);

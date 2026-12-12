@@ -454,3 +454,62 @@ test('pause, resume and cancel auto-play still work while bots keep moving; stal
         fs.rmSync(tempDir, { recursive: true, force: true });
     }
 });
+
+test('the landlord can surrender after the second play: farmers win, their held bombs are recorded, others are refused', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scorehub-ddz-surrender-'));
+    const db = new Database(path.join(tempDir, 'surrender.db'));
+    db.pragma('foreign_keys = ON');
+    db.transaction(() => initializeFreshDatabase(db))();
+    db.prepare(`INSERT INTO users (username, password, role, nickname) VALUES ('host', 'x', 'user', '房主')`).run();
+    db.prepare(`INSERT INTO users (username, password, role, nickname) VALUES ('friend', 'x', 'user', '朋友')`).run();
+    process.env.DOU_DIZHU_BOT_DELAY_MS = '600000';
+    const { createOnlineService } = require('../dou-dizhu-online-routes');
+    const service = createOnlineService(db);
+    try {
+        const host = { userId: 1 };
+        const friend = { userId: 2 };
+        const { id } = service.createGame({ userId: 1, nickname: '房主' }, {});
+        const now = 5_000_000;
+        service.join(service.getGame(id), { user: { userId: 2 }, seatIndex: 1 });
+        let snap = service.buildResponse(id, host, now);
+        service.executeCommand(id, host, { command: 'add_bot', seatIndex: 2, level: 'normal', expectedRevision: snap.game.revision }, now);
+        snap = service.buildResponse(id, host, now);
+        service.executeCommand(id, host, { command: 'start', expectedRevision: snap.game.revision }, now);
+
+        // 改写成确定的局面：房主（座位 0）是地主，已经出过两手，轮到朋友；朋友手里有 8888，电脑手里有王炸
+        const c = (rank, suit = 0) => (rank === 16 ? 52 : rank === 17 ? 53 : (rank - 3) * 4 + suit);
+        const hand = db.prepare(`SELECT id, state_json FROM dou_dizhu_online_hands WHERE game_id = ? ORDER BY id DESC LIMIT 1`).get(id);
+        const state = JSON.parse(hand.state_json);
+        Object.assign(state, {
+            status: 'playing', landlordSeat: 0, bidValue: 2, currentSeat: 1, doubles: [0, 0, 0], canDouble: [false, false, false],
+            hands: [[c(4), c(5), c(14), c(14, 1), c(14, 2), c(14, 3)], [c(8), c(8, 1), c(8, 2), c(8, 3), c(6)], [c(16), c(17), c(7)]],
+            lead: { seat_index: 0, cards: [c(3)], combo: { type: 'single', mainRank: 3, length: 1, size: 1, key: 'single:3:1', label: '3' } },
+            playCounts: [2, 0, 0], bombUnits: [0, 0, 0], passCount: 0,
+        });
+        db.prepare(`UPDATE dou_dizhu_online_hands SET status = 'playing', current_seat = 1, state_json = ? WHERE id = ?`).run(JSON.stringify(state), hand.id);
+        db.prepare(`UPDATE dou_dizhu_games SET revision = revision + 1 WHERE id = ?`).run(id);
+        snap = service.buildResponse(id, host, now);
+        const stale = snap.game.revision - 1;
+
+        assert.throws(() => service.executeCommand(id, friend, { command: 'surrender', expectedRevision: snap.game.revision }, now), /只有地主/);
+        // 旧 revision 也能投降（意图命令）
+        service.executeCommand(id, host, { command: 'surrender', expectedRevision: stale }, now);
+        snap = service.buildResponse(id, host, now);
+        assert.equal(snap.table.hand.status, 'finished');
+        assert.equal(snap.table.hand.winner_camp, 'farmers');
+        assert.deepEqual(snap.table.hand.surrender, { seat_index: 0, held_bomb_units: [0, 1, 1] });
+        const round = db.prepare(`SELECT id, winner_camp, spring_type, base_score FROM dou_dizhu_rounds WHERE game_id = ?`).get(id);
+        assert.equal(round.winner_camp, 'farmers');
+        assert.equal(round.spring_type, 'none');
+        const bombs = db.prepare(`
+            SELECT p.seat_index, b.bomb_count FROM dou_dizhu_round_bombs b JOIN dou_dizhu_players p ON p.id = b.player_id
+            WHERE b.round_id = ? ORDER BY p.seat_index
+        `).all(round.id).map(row => row.bomb_count);
+        assert.deepEqual(bombs, [0, 1, 1], '地主手里的 AAAA 不算，农民手里的 8888 和王炸算');
+        assert.throws(() => service.executeCommand(id, host, { command: 'surrender', expectedRevision: snap.game.revision }, now), /不是出牌阶段/);
+    } finally {
+        delete process.env.DOU_DIZHU_BOT_DELAY_MS;
+        db.close();
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+});

@@ -13,6 +13,7 @@ import BarChartIcon from "@mui/icons-material/BarChart";
 import PauseIcon from "@mui/icons-material/Pause";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import GridViewIcon from "@mui/icons-material/GridView";
+import FlagOutlinedIcon from "@mui/icons-material/FlagOutlined";
 import landlordImage from "../../../../../asset/dou-dizhu-online-landlord.webp";
 import farmerImage from "../../../../../asset/dou-dizhu-online-farmer.webp";
 import { fullViewportHeight } from "../../../utils/viewport";
@@ -196,6 +197,10 @@ function ResultBar({ snapshot, mySeat, now, onReady, busy, compact, dense = fals
     const myChange = me ? round?.results?.find(item => item.name === me.name)?.score_change : null;
     const nextIn = hand.next_hand_at_ms ? Math.max(0, Math.ceil((hand.next_hand_at_ms - now) / 1000)) : null;
     const spring = SPRING_LABELS[table.hand.spring_type];
+    // 地主投降：结果后面写明，农民手里算进倍数的炸弹也写出来
+    const surrender = table.hand.surrender;
+    const heldBombs = surrender ? surrender.held_bomb_units.reduce((total, value) => total + value, 0) : 0;
+    const outcome = `${winnerCamp === "landlord" ? "地主赢了" : "农民赢了"}${surrender ? " · 地主投降" : ""}${spring ? ` · ${spring}` : ""}`;
     const ui = Math.min(1.5, useContext(UiScale));
     const big = Math.round((compact ? 20 : 24) * ui);
     // dense：放在我的操作区（和一排按钮一样高）：一行输赢 + 一行“准备”和倒计时
@@ -203,7 +208,7 @@ function ResultBar({ snapshot, mySeat, now, onReady, busy, compact, dense = fals
         const line = Math.round(18 * ui);
         return <Stack alignItems="center" justifyContent="center" spacing={0.5} sx={{ width: "100%" }}>
             <Stack direction="row" alignItems="center" justifyContent="center" columnGap={1} sx={{ maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden" }}>
-                <Typography sx={{ color: "#fff", fontSize: line, fontWeight: 900, lineHeight: 1.3, textShadow: "0 2px 6px rgba(0,0,0,.4)" }}>{winnerCamp === "landlord" ? "地主赢了" : "农民赢了"}{spring ? ` · ${spring}` : ""}</Typography>
+                <Typography sx={{ color: "#fff", fontSize: line, fontWeight: 900, lineHeight: 1.3, textShadow: "0 2px 6px rgba(0,0,0,.4)" }}>{outcome}</Typography>
                 {myChange !== null && myChange !== undefined && <Typography sx={{ color: iWon ? "#fde047" : "#fca5a5", fontSize: line, fontWeight: 900, lineHeight: 1.3, textShadow: "0 2px 6px rgba(0,0,0,.4)" }}>{iWon ? "你赢了" : "你输了"} {signed(myChange)}</Typography>}
             </Stack>
             {game.status === "active" && <Stack direction="row" alignItems="center" spacing={1.5} sx={{ height: 46 }}>
@@ -216,10 +221,10 @@ function ResultBar({ snapshot, mySeat, now, onReady, busy, compact, dense = fals
     return <Stack direction={compact ? "row" : "column"} alignItems="center" justifyContent="center" spacing={compact ? 2 : 0.7} sx={{ width: "100%" }}>
         <Stack direction="row" alignItems="center" justifyContent="center" columnGap={1} useFlexGap flexWrap="wrap">
             <Box component="img" src={winnerCamp === "landlord" ? landlordImage : farmerImage} alt="" sx={{ width: big + 12, height: big + 12 }} />
-            <Typography sx={{ color: "#fff", fontSize: big, fontWeight: 900, textShadow: "0 2px 6px rgba(0,0,0,.4)" }}>{winnerCamp === "landlord" ? "地主赢了" : "农民赢了"}{spring ? ` · ${spring}` : ""}</Typography>
+            <Typography sx={{ color: "#fff", fontSize: big, fontWeight: 900, textShadow: "0 2px 6px rgba(0,0,0,.4)" }}>{outcome}</Typography>
             {myChange !== null && myChange !== undefined && <Typography sx={{ color: iWon ? "#fde047" : "#fca5a5", fontSize: big, fontWeight: 900, textShadow: "0 2px 6px rgba(0,0,0,.4)" }}>{iWon ? "你赢了" : "你输了"} {signed(myChange)}</Typography>}
         </Stack>
-        {round && !compact && <Typography sx={{ color: "rgba(255,255,255,.8)", fontSize: 13 }}>底分 {round.base_score}（叫 {table.hand.bid_value} 分）· 炸弹 {round.bomb_total} 次 · 单价 {round.unit_score}</Typography>}
+        {round && !compact && <Typography sx={{ color: "rgba(255,255,255,.8)", fontSize: 13 }}>底分 {round.base_score}（叫 {table.hand.bid_value} 分）· 炸弹 {round.bomb_total} 次{heldBombs ? `（含农民手里没出的 ${heldBombs} 次）` : ""} · 单价 {round.unit_score}</Typography>}
         {game.status === "active" && <Stack direction="row" alignItems="center" spacing={1.5}>
             {me && !me.auto_play && <Button variant="contained" color="warning" disabled={busy || me.ready} onClick={onReady}
                 sx={{ minWidth: 120, height: compact ? 46 : 52, fontSize: compact ? 19 : 21, fontWeight: 900, letterSpacing: 1, borderRadius: "999px", boxShadow: "0 3px 8px rgba(0,0,0,.28)", "&.Mui-disabled": { color: "rgba(255,255,255,.7)", bgcolor: "rgba(71,85,105,.7)" } }}>{me.ready ? "等其他人" : "准备"}</Button>}
@@ -298,6 +303,7 @@ function HandFan({ cards, selected, onToggle, onSwipe, wildRank, cardWidth, disa
     };
     return <Box
         ref={ref}
+        data-guide="hand"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={() => finish(false)}
@@ -333,7 +339,7 @@ function CardCounter({ table, myCards, compact }) {
     const cell = Math.round(22 * ui);
     const counts = outstandingCounts(myCards, table?.hand.history || []);
     // 固定格宽，不随页面变宽；窄屏放不下时整体缩到可用宽度
-    return <Box sx={{ display: "flex", alignItems: "stretch", gap: "2px", width: "fit-content", maxWidth: "100%", px: 0.6, py: 0.3, borderRadius: "8px", bgcolor: "rgba(0,0,0,.3)" }}>
+    return <Box data-guide="counter" sx={{ display: "flex", alignItems: "stretch", gap: "2px", width: "fit-content", maxWidth: "100%", px: 0.6, py: 0.3, borderRadius: "8px", bgcolor: "rgba(0,0,0,.3)" }}>
         <Box sx={{ display: "grid", placeItems: "center", width: "1.1em", color: "#fde68a", fontSize: Math.round(10.5 * ui), fontWeight: 900, lineHeight: 1.15, textAlign: "center" }}>记牌</Box>
         {COUNTER_RANKS.map(rank => {
             const value = counts[rank];
@@ -376,6 +382,7 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
     const [explainOpen, setExplainOpen] = useState(false);
     const [menuAnchor, setMenuAnchor] = useState(null);
     const [confirmEnd, setConfirmEnd] = useState(false);
+    const [confirmSurrender, setConfirmSurrender] = useState(false);
     const [showCounter, setShowCounter] = useState(() => {
         try { return window.localStorage.getItem(COUNTER_STORAGE_KEY) !== "off"; } catch { return true; }
     });
@@ -522,6 +529,8 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
         setSelected(new Set(preferCards(smartPick(cards, { lead: myTurn && lead ? lead.combo : null, hints }), cards, myBottom)));
     };
     const canPause = game.status === "active" && game.online_status === "playing" && me && !me.is_bot;
+    // 地主投降：出过第二手之后随时可以（不必轮到自己），电脑不投降
+    const canSurrender = Boolean(canPause && !game.paused && status === "playing" && mySeat !== null && table?.hand.landlord_seat === mySeat && table?.seats[mySeat]?.play_count >= 2);
     const applyHint = () => {
         if (!hints?.length) { setMessage("没有能大过上家的牌，只能不出"); return; }
         const hint = hints[hintIndex % hints.length];
@@ -601,7 +610,7 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
 
         {/* 顶部：底牌（置顶）+ 癞子/叫分 + 记牌器 */}
         {table && <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "center", columnGap: 1.5, rowGap: 0.5, px: 1, py: compact ? 0.4 : 0.7, bgcolor: "rgba(0,0,0,.14)" }}>
-            <Stack direction="row" spacing={0.8} alignItems="center">
+            <Stack direction="row" spacing={0.8} alignItems="center" data-guide="bottom">
                 <Typography sx={{ width: "1.1em", color: "rgba(255,255,255,.75)", fontSize: 11.5, fontWeight: 800, lineHeight: 1.15, textAlign: "center" }}>底牌</Typography>
                 {table.hand.bottom_cards
                     ? <CardRow cards={table.hand.bottom_cards} wildRank={wildRank} size={topCardWidth} overlap={-0.08} dimmed={playedCards} />
@@ -638,7 +647,11 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
         {/* 我的区域（固定高度）：轮到我时显示闹钟和按钮，一把结束时显示输赢和“准备”，其余时候只有一行提示；下面是手牌 */}
         <Box sx={{ px: 1, pb: compact ? 0.4 : 0.8, bgcolor: "rgba(0,0,0,.18)" }}>
             <Box sx={{ display: "grid", gridTemplateColumns: landscape ? `${myColumn}px minmax(0, 1fr) ${myColumn}px` : `${myColumn}px minmax(0, 1fr)`, alignItems: "end", columnGap: 0.5, pt: compact ? 0.4 : 0.8 }}>
-                <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", alignSelf: "end" }}>
+                <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", alignSelf: "end", position: "relative" }}>
+                    {/* 投降按钮放在地主（我）头像正上方的桌面角落：浮在桌面上，不占按钮栏高度，出现时牌桌不跳动 */}
+                    {canSurrender && <Button data-guide="surrender" size="small" variant="contained" startIcon={<FlagOutlinedIcon />} onClick={() => setConfirmSurrender(true)}
+                        sx={{ position: "absolute", bottom: "100%", left: 0, mb: 0.8, zIndex: 5, minWidth: 0, px: 1.3, height: Math.round(32 * buttonUi), fontSize: Math.round(14 * buttonUi), fontWeight: 900, whiteSpace: "nowrap",
+                            borderRadius: "999px", bgcolor: "rgba(15,23,42,.72)", color: "#fff", border: "1px solid rgba(255,255,255,.4)", boxShadow: "0 3px 8px rgba(0,0,0,.28)", "&:hover": { bgcolor: "rgba(15,23,42,.88)" } }}>投降</Button>}
                     {mySeat !== null && <>
                         {table?.seats[mySeat].role
                             ? <Avatar player={me} role={table.seats[mySeat].role} figure active={myTurn} size={Math.round((compact ? 54 : 64) * ui)} />
@@ -646,7 +659,7 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
                         <Typography noWrap sx={{ mt: 0.3, maxWidth: myColumn, color: "rgba(255,255,255,.85)", fontSize: Math.round(12 * ui), fontWeight: 800 }}>{scoreOf(mySeat) !== null ? `${signed(scoreOf(mySeat))}分` : `${myCards.length}张`}</Typography>
                     </>}
                 </Box>
-                <Stack alignItems="center" justifyContent="flex-end" spacing={0.6} ref={actionAreaRef} sx={{ minWidth: 0, height: myAreaHeight, position: "relative" }}>
+                <Stack alignItems="center" justifyContent="flex-end" spacing={0.6} ref={actionAreaRef} data-guide="actions" sx={{ minWidth: 0, height: myAreaHeight, position: "relative" }}>
                     {/* 出牌提示（压不过、先选牌、牌型不对等）浮在按钮正上方，几秒后自动消失，不挤动牌桌 */}
                     {message && <Box role="alert" onClick={() => setMessage("")} sx={{ position: "absolute", bottom: "100%", left: bubbleX ?? "50%", transform: "translateX(-50%)", mb: 1, zIndex: 30, maxWidth: "min(92%, 420px)", width: "max-content", px: 1.6, py: 0.8, borderRadius: 2, bgcolor: "rgba(17,24,39,.92)", color: "#fde68a", border: "1px solid rgba(253,230,138,.55)", boxShadow: "0 6px 18px rgba(0,0,0,.35)", fontSize: Math.round((compact ? 13.5 : 15) * buttonUi), fontWeight: 900, lineHeight: 1.35, textAlign: "center", cursor: "pointer",
                         "&::after": { content: '""', position: "absolute", top: "100%", left: "50%", transform: "translateX(-50%)", border: "7px solid transparent", borderTopColor: "rgba(17,24,39,.92)" } }}>{message}</Box>}
@@ -671,8 +684,11 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
         <BotExplainDialog open={explainOpen} onClose={() => setExplainOpen(false)} />
         <ChoiceDialog choices={choices?.list} onClose={() => setChoices(null)} onPick={key => { setChoices(null); playSelected(key); }} />
         <TableMenu anchor={menuAnchor} onClose={() => setMenuAnchor(null)} snapshot={snapshot} inviteUrl={inviteUrl} onLog={() => setLogOpen(true)} onExplain={() => setExplainOpen(true)} onEnd={() => setConfirmEnd(true)} summaryPath={summaryPath} onNavigate={onNavigate} onAuto={me && game.status === "active" ? () => toggleAuto(!autoOn) : null} autoOn={autoOn}
-            counterOn={showCounter} onToggleCounter={table ? toggleCounter : null} onPause={canPause && !game.paused ? () => run("pause") : null} />
+            counterOn={showCounter} onToggleCounter={table ? toggleCounter : null} onPause={canPause && !game.paused ? () => run("pause") : null}
+            onSurrender={canSurrender ? () => setConfirmSurrender(true) : null} />
         <EndDialog open={confirmEnd} onClose={() => setConfirmEnd(false)} onConfirm={() => { setConfirmEnd(false); run("end_game"); }} />
+        <SurrenderDialog open={confirmSurrender && canSurrender} onClose={() => setConfirmSurrender(false)}
+            onConfirm={() => { setConfirmSurrender(false); setSelected(new Set()); run("surrender"); }} />
         {game.status === "active" && game.paused && <Box sx={{ position: "absolute", left: 0, right: 0, bottom: 0, top: compact ? 40 : 50, zIndex: 24, bgcolor: "rgba(4,30,28,.7)", display: "grid", placeItems: "center", p: 2 }}>
             <Box sx={{ p: 2.5, borderRadius: "12px", bgcolor: "#fff", textAlign: "center", maxWidth: 340 }}>
                 <PauseIcon sx={{ fontSize: 36, color: "#0d9488" }} />
@@ -770,7 +786,7 @@ function TableShell({ snapshot, onBack, onMenu, onPause, compact, children }) {
     </Box>;
 }
 
-function TableMenu({ anchor, onClose, snapshot, inviteUrl, onLog, onExplain, onEnd, summaryPath, onNavigate, onAuto, autoOn, counterOn, onToggleCounter, onPause }) {
+function TableMenu({ anchor, onClose, snapshot, inviteUrl, onLog, onExplain, onEnd, summaryPath, onNavigate, onAuto, autoOn, counterOn, onToggleCounter, onPause, onSurrender }) {
     const close = (action) => () => { onClose(); action?.(); };
     const copy = async () => {
         try { await navigator.clipboard.writeText(inviteUrl); } catch { window.prompt("复制邀请链接", inviteUrl); }
@@ -780,11 +796,22 @@ function TableMenu({ anchor, onClose, snapshot, inviteUrl, onLog, onExplain, onE
         <MenuItem onClick={close(onExplain)}><ListItemIcon><SmartToyOutlinedIcon fontSize="small" /></ListItemIcon>电脑怎么出牌？</MenuItem>
         {onPause && <MenuItem onClick={close(onPause)}><ListItemIcon><PauseIcon fontSize="small" /></ListItemIcon>暂停牌局</MenuItem>}
         {onToggleCounter && <MenuItem onClick={close(onToggleCounter)}><ListItemIcon><GridViewIcon fontSize="small" /></ListItemIcon>{counterOn ? "隐藏记牌器" : "显示记牌器"}</MenuItem>}
+        {onSurrender && <MenuItem onClick={close(onSurrender)}><ListItemIcon><FlagOutlinedIcon fontSize="small" /></ListItemIcon>投降（这一把判农民赢）</MenuItem>}
         {onAuto && <MenuItem onClick={close(onAuto)}><ListItemIcon><SmartToyOutlinedIcon fontSize="small" /></ListItemIcon>{autoOn ? "取消托管" : "托管（电脑代打）"}</MenuItem>}
         {inviteUrl && snapshot.game.status === "active" && <MenuItem onClick={close(copy)}><ListItemIcon><ContentCopyIcon fontSize="small" /></ListItemIcon>复制邀请链接</MenuItem>}
         {summaryPath && <MenuItem onClick={close(() => onNavigate(summaryPath))}><ListItemIcon><BarChartIcon fontSize="small" /></ListItemIcon>查看战绩</MenuItem>}
         {snapshot.viewer.can_manage && snapshot.game.status === "active" && <MenuItem onClick={close(onEnd)} sx={{ color: "#c2410c" }}><ListItemIcon><StopCircleOutlinedIcon fontSize="small" sx={{ color: "#c2410c" }} /></ListItemIcon>结束牌局</MenuItem>}
     </Menu>;
+}
+
+function SurrenderDialog({ open, onClose, onConfirm }) {
+    return <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
+        <DialogTitle sx={{ fontWeight: 900 }}>投降，这一把判农民赢？</DialogTitle>
+        <DialogContent><Typography color="text.secondary">
+            倍数算上已经出过的炸弹，再加上两个农民手里还没出的炸弹；你手里没出的炸弹不算。投降后不能撤回。
+        </Typography></DialogContent>
+        <DialogActions><Button onClick={onClose}>继续打</Button><Button color="error" variant="contained" onClick={onConfirm}>投降</Button></DialogActions>
+    </Dialog>;
 }
 
 function EndDialog({ open, onClose, onConfirm }) {

@@ -205,3 +205,47 @@ test('fallback action is always legal', () => {
     assert.equal(follow.action, 'pass');
     engine.applyAction(state, 1, follow);
 });
+
+test('landlord surrender: only the landlord, only after the second play, farmers win and their held bombs count', () => {
+    const quad = rank => [c(rank), c(rank, 1), c(rank, 2), c(rank, 3)];
+    const state = fixedState({
+        status: 'playing', landlordSeat: 0, currentSeat: 0, bidValue: 2,
+        // 地主手里有一个炸弹（7777，不算）；农民一手里有 8888 和王炸，农民二手里有 9999
+        hands: [[c(3), c(4), ...quad(7)], [...quad(8), c(16), c(17), c(5)], [...quad(9), c(6)]],
+    });
+    assert.throws(() => engine.applyAction(state, 0, { action: 'surrender' }), /出过第二手/);
+    engine.applyAction(state, 0, { action: 'play', cards: [c(3)] });
+    assert.throws(() => engine.applyAction(state, 0, { action: 'surrender' }), /出过第二手/, '只出过一手不能投降');
+    engine.applyAction(state, 1, { action: 'pass' });
+    engine.applyAction(state, 2, { action: 'pass' });
+    engine.applyAction(state, 0, { action: 'play', cards: [c(4)] });
+    assert.throws(() => engine.applyAction(state, 1, { action: 'surrender' }), /只有地主/);
+    // 不必轮到自己：现在轮到座位 1，地主照样能投降
+    engine.applyAction(state, 0, { action: 'surrender' });
+    assert.equal(state.status, 'finished');
+    assert.equal(state.winnerCamp, 'farmers');
+    assert.equal(state.winnerSeat, null);
+    assert.deepEqual(state.bombUnits, [0, 2, 1]);
+    assert.equal(state.springType, 'none', '出过两手才能投降，不会是反春天');
+    assert.equal(engine.currentMultiplier(state), 2 ** 3);
+    assert.equal(state.history.at(-1).action, 'surrender');
+    assert.deepEqual(engine.settlementInput(state).bombUnits, [0, 2, 1]);
+    const view = engine.buildSeatView(state, 1);
+    assert.deepEqual(view.hand.surrender, { seat_index: 0, held_bomb_units: [0, 2, 1] });
+    assert.throws(() => engine.applyAction(state, 0, { action: 'surrender' }), /不是出牌阶段/);
+
+    // 癞子玩法里农民手里的硬炸、王炸各记 2 次，不用癞子凑软炸
+    const laizi = fixedState({
+        variant: 'laizi', wildRank: 9, status: 'playing', landlordSeat: 0, currentSeat: 0, bidValue: 1,
+        hands: [[c(3), c(4), c(5)], [...quad(10), c(11), c(11, 1), c(11, 2), c(9), c(6)], [c(16), c(17), c(7), c(12)]],
+    });
+    engine.applyAction(laizi, 0, { action: 'play', cards: [c(3)] });
+    engine.applyAction(laizi, 1, { action: 'pass' });
+    engine.applyAction(laizi, 2, { action: 'pass' });
+    engine.applyAction(laizi, 0, { action: 'play', cards: [c(4)] });
+    engine.applyAction(laizi, 0, { action: 'surrender' });
+    assert.deepEqual(laizi.bombUnits, [0, 2, 2]);
+    assert.equal(laizi.springType, 'none');
+    assert.equal(engine.buildSeatView(laizi, null).hand.surrender.seat_index, 0);
+    assert.equal(engine.buildSeatView(fixedState(), 0).hand.surrender, null);
+});
