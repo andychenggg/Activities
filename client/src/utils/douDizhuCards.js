@@ -46,6 +46,10 @@ export function describeAction(entry) {
     if (entry.action === "pass") return "不出";
     if (entry.action === "timeout") return "超时，进入托管";
     if (entry.action === "play") return entry.combo?.label || "出牌";
+    if (entry.action === "surrender") {
+        const held = (entry.held_bomb_units || []).reduce((total, value) => total + value, 0);
+        return held ? `投降（农民手里没出的炸弹算 ${held} 次翻倍）` : "投降";
+    }
     return entry.action;
 }
 

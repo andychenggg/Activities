@@ -2,7 +2,10 @@
 // 不访问数据库；状态是可 JSON 序列化的普通对象，持久化与计时由路由层负责。
 // buildSeatView 是唯一的视图裁剪入口：真人客户端和电脑决策拿到的都是它的输出。
 const {
+    BIG_JOKER,
     BOMB_TIER,
+    SMALL_JOKER,
+    cardRank,
     deal,
     identify,
     isValidCardId,
@@ -78,11 +81,28 @@ function bombUnitsFor(combo, variant) {
     return combo.bombTier === BOMB_TIER.soft ? 1 : 2;
 }
 
-function finishHand(state, winnerSeat) {
+// 手里还没出的炸弹折合几次翻倍（地主投降时把农民手里的炸弹算进倍数）。
+// 只数天然的四张同点和王炸，不用癞子凑软炸；癞子玩法里它们是硬炸/四癞子/王炸，各记 2 次。
+function heldBombUnits(cards, variant, wildRank) {
+    const groups = new Map();
+    cards.filter(card => card !== SMALL_JOKER && card !== BIG_JOKER).forEach(card => {
+        const rank = cardRank(card);
+        groups.set(rank, (groups.get(rank) || []).concat(card));
+    });
+    const candidates = [...groups.values()].filter(group => group.length === 4);
+    if (cards.includes(SMALL_JOKER) && cards.includes(BIG_JOKER)) candidates.push([SMALL_JOKER, BIG_JOKER]);
+    return candidates.reduce((total, group) => {
+        const bombs = identify(group, wildRank).filter(combo => combo.type === 'bomb' || combo.type === 'rocket');
+        return total + (bombs.length ? Math.max(...bombs.map(combo => bombUnitsFor(combo, variant))) : 0);
+    }, 0);
+}
+
+// winnerCamp 只在地主投降时传入（没有人出完牌）。
+function finishHand(state, winnerSeat, winnerCamp = null) {
     state.status = 'finished';
     state.currentSeat = null;
     state.winnerSeat = winnerSeat;
-    state.winnerCamp = winnerSeat === state.landlordSeat ? 'landlord' : 'farmers';
+    state.winnerCamp = winnerCamp || (winnerSeat === state.landlordSeat ? 'landlord' : 'farmers');
     const farmerPlays = [0, 1, 2].filter(seat => seat !== state.landlordSeat)
         .reduce((total, seat) => total + state.playCounts[seat], 0);
     if (state.winnerCamp === 'landlord' && farmerPlays === 0) state.springType = 'spring';
@@ -178,6 +198,20 @@ function applyAction(state, seat, action, { randomInt, actor = 'human', reason =
         return state;
     }
 
+    if (type === 'surrender') {
+        // 地主投降：出过第二手后随时可以（不必轮到自己），按农民胜结束；农民手里没出的炸弹也算进倍数，地主手里的不算。
+        // 只出过一手时不许投降（那就是反春天，得打完），所以投降局不会是春天或反春天。
+        if (state.status !== 'playing') throw new GameRuleError('现在不是出牌阶段', 409);
+        if (seat !== state.landlordSeat) throw new GameRuleError('只有地主可以投降', 403);
+        if (state.playCounts[seat] < 2) throw new GameRuleError('出过第二手牌后才能投降', 409);
+        const held = [0, 1, 2].map(item => (item === seat ? 0 : heldBombUnits(state.hands[item], state.variant, state.wildRank)));
+        held.forEach((units, item) => { state.bombUnits[item] += units; });
+        state.surrender = { seat_index: seat, held_bomb_units: held };
+        pushHistory(state, { ...base, action: 'surrender', held_bomb_units: held });
+        finishHand(state, null, 'farmers');
+        return state;
+    }
+
     throw new GameRuleError('未知动作');
 }
 
@@ -236,6 +270,7 @@ function buildSeatView(state, viewerSeat = null) {
             winner_seat: finished ? state.winnerSeat : null,
             winner_camp: finished ? state.winnerCamp : null,
             spring_type: finished ? state.springType : null,
+            surrender: finished && state.surrender ? { ...state.surrender, held_bomb_units: state.surrender.held_bomb_units.slice() } : null,
         },
     };
 }

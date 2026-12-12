@@ -101,6 +101,7 @@ export default function DouDizhuHome() {
     const [createMode, setCreateMode] = useState("offline");
     const [onlineForm, setOnlineForm] = useState(defaultOnlineForm);
     const [guidePref, setGuidePref] = useState(readGuidePref);
+    const [guideTab, setGuideTab] = useState("offline");
 
     const loadGames = useCallback(async (search = "") => {
         try {
@@ -182,7 +183,7 @@ export default function DouDizhuHome() {
                 <Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={openCreate} sx={{ py: 1.1 }}>创建新局</Button>
             </Stack>
             {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>{error}</Alert>}
-            <DouDizhuGuide open={guideOpen} onToggle={toggleGuide} onCreate={openCreate} />
+            <DouDizhuGuide open={guideOpen} onToggle={toggleGuide} tab={guideTab} onTabChange={setGuideTab} onCreate={mode => { openCreate(); setCreateMode(mode === "online" ? "online" : "offline"); }} />
             <Paper elevation={0} sx={{ mb: 2.5, overflow: "hidden", border: "1px solid #d6e8e4", borderTop: "3px solid #0d9488", borderRadius: "8px" }}>
                 <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>{[["全部牌局", stats.total, <DouDizhuIcon />, "#0d9488"], ["进行中", stats.active, <LocalFireDepartmentOutlinedIcon />, "#e04f36"], ["已结算", stats.settled, <TaskAltOutlinedIcon />, "#197444"], ["累计把数", stats.rounds, <GroupsOutlinedIcon />, "#177dff"]].map(([label, value, icon, color], index) => <Box key={label} sx={{ py: 1.3, px: 0.6, textAlign: "center", borderRight: index < 3 ? "1px solid #edf1f5" : 0, color }}><Box sx={{ height: 21, "& svg": { fontSize: { xs: 18, sm: 21 } } }}>{icon}</Box><Typography sx={{ fontSize: { xs: 17, sm: 20 }, lineHeight: 1.2, fontWeight: 900, color: "#102033" }}>{value}</Typography><Typography noWrap sx={{ color: "#8491a3", fontSize: { xs: 9, sm: 11 } }}>{label}</Typography></Box>)}</Box>
                 <Box sx={{ px: 1.5, py: 1.25, bgcolor: "#fbfdfd", borderTop: "1px solid #edf1f5" }}><TextField fullWidth size="small" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索牌局名称" slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }} /></Box>

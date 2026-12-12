@@ -1,4 +1,4 @@
-import { Box, Button, Collapse, Link, Paper, Stack, Typography } from "@mui/material";
+import { Box, Button, Collapse, Link, Paper, Stack, Tab, Tabs, Typography } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import AutoStoriesOutlinedIcon from "@mui/icons-material/AutoStoriesOutlined";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
@@ -10,8 +10,10 @@ import ContactEmail from "../ContactEmail";
 
 const TEAL = "#0d9488";
 
-// 指南插图全部是真实页面截图，由 client/scripts/capture-dou-dizhu-guide.cjs 生成：
+// 指南插图全部是真实页面截图。线下记分由 client/scripts/capture-dou-dizhu-guide.cjs 生成：
 // 示例数据经 server/dou-dizhu.js 计算，图上的按钮、数字与真实使用完全一致。
+// 线上对局（online-*.jpg）由 client/scripts/capture-dou-dizhu-online-guide.cjs 生成：
+// 脚本用临时库启动真实后端，真实点击建局、补电脑、叫分、出牌、托管打完一把后截图，电脑按真实策略出牌。
 const shot = (name) => `/guide/dou-dizhu/${name}.jpg`;
 
 const INTRO_LINES = [
@@ -98,6 +100,49 @@ const FEATURES = [
     },
 ];
 
+// 两种玩法分开讲：选上面的标签切换
+const MODE_TABS = [
+    { value: "offline", label: "线下记分", sub: "有纸牌" },
+    { value: "online", label: "线上对局", sub: "没带纸牌" },
+];
+
+const ONLINE_INTRO = [
+    "朋友不在一起，或者手边没有纸牌？",
+    "系统洗牌发牌，每人手机上只看得到自己的牌",
+    "叫分、出牌、比大小、记分全自动",
+    "人不够就让电脑补位，三档难度",
+];
+
+const ONLINE_STEPS = [
+    { title: "建局时选「线上对局」", text: "玩法默认经典（也有癞子、不洗牌），规则和线下一样，其余不用改，点「创建线上牌桌」。", image: "online-create" },
+    { title: "把链接发给朋友，人不够让电脑补", text: "大厅里点「复制」把邀请链接发到群里，朋友打开挑空座位坐下，不用注册；不想等就在空座位点「加电脑」。", image: "online-lobby" },
+    { title: "坐满 3 人，点「开始游戏」", text: "电脑的难度在座位右边改，开局前随时能换。", image: "online-start" },
+    { title: "叫分：叫得最高的当地主", text: "轮流叫 1-3 分，叫 3 分直接当地主；三家都不叫就重新发牌。叫的分就是这把的底分倍数。", image: "online-bid" },
+    { title: "轮到你：点牌，再点「出牌」", text: "三张底牌归地主，手里带小圆圈的就是底牌。点一张提起一张，也可以按住横向划过一串自动挑出牌型；不会挑就点「提示」，压不过点「不出」。", image: "online-turn" },
+    { title: "一把打完，桌上直接摊牌", text: "每家亮出剩下的牌和本把得失，按钮区写着谁赢、你得失几分；8 秒后或全员「准备」后自动开下一把。", image: "online-result" },
+];
+
+const ONLINE_RULES = [
+    ["玩法", "经典、癞子、不洗牌三选一", "癞子玩法叫完地主随机翻一个点数当癞子；不洗牌的牌成团发下来，炸弹更多。"],
+    ["记分", "和线下记分同一套规则", "叫的分 × 默认底分是这把底分，炸弹、王炸、春天各翻一倍，每把自动记进逐把记录。"],
+    ["每步限时", "默认 15 秒，可选 30/60 秒", "超时自动托管：不叫分、不加倍，有能压过的就出最小的一手，压不过就不出。"],
+    ["地主投降", "地主出过两手后", "这把直接判农民赢；已出的炸弹加上两个农民手里没出的炸弹都算倍数，地主手里的不算。"],
+];
+
+const ONLINE_FEATURES = [
+    { title: "记牌器：外面还剩几张", text: "顶部一排是每个点数外面还剩几张（一副牌减去你的手牌和出过的牌）；底牌出掉后顶部那张会变暗。不想看可在菜单里隐藏。", where: "牌桌顶部；右上角菜单 → 隐藏记牌器", image: "online-table" },
+    { title: "牌太差：地主可以投降", text: "地主出过两手后，头像上方出现「投降」，不必轮到自己也能点；确认后这把判农民赢，比硬打到底输得少。", where: "地主头像上方；右上角菜单 → 投降", image: "online-surrender" },
+    { title: "临时走开：托管", text: "托管时按最简单的规则代打；按钮区变成「取消托管」，点一下立刻收回。", where: "右上角菜单 → 托管（电脑代打）", image: "online-auto" },
+    { title: "电脑会偷看牌吗？不会", text: "电脑拿到的和你一样：自己的手牌、出过的牌、各家剩几张。三档难度各自怎么想，菜单里写得清清楚楚。", where: "右上角菜单 → 电脑怎么出牌？", image: "online-bot-help" },
+];
+
+const ONLINE_NOTES = [
+    ["要暂停：点标题栏的暂停键", "暂停期间不计时、电脑不出牌，桌上任何真人点「继续」恢复。"],
+    ["看每一步：菜单里「出牌记录」", "每个人出了什么、电脑为什么这么出，都写在里面。"],
+    ["散场：菜单里「结束牌局」", "打完的每一把都保留，结束后可以「查看战绩」、保存战绩图。"],
+    ["只想让登录用户上桌", "建局时在高级设置里打开「仅登录用户可坐下」，游客就只能观战。"],
+];
+
 const MORE_GAMES = [
     { label: "锄大D记分", path: "/games/big-two" },
     { label: "德州扑克现金桌", path: "/games/texas-holdem" },
@@ -133,22 +178,9 @@ const Shot = ({ name, alt, maxWidth = 390 }) => (
     />
 );
 
-export default function DouDizhuGuide({ open, onToggle, onCreate }) {
-    const navigate = useNavigate();
+function OfflineGuide({ onCreate }) {
     return (
-        <Paper elevation={0} sx={{ mb: 2.5, borderRadius: "12px", border: "1px solid #dfe7f0", overflow: "hidden", bgcolor: "#fff" }}>
-            <Stack direction="row" alignItems="center" spacing={1.25} sx={{ px: { xs: 2, md: 3 }, py: 1.75, borderBottom: open ? "1px solid #e1efec" : 0, bgcolor: "#f4fbf9" }}>
-                <AutoStoriesOutlinedIcon sx={{ color: TEAL }} />
-                <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography sx={{ fontWeight: 900, color: "#102033" }}>斗地主记分指南</Typography>
-                    {!open && <Typography sx={{ fontSize: 12.5, color: "#8491a3" }} noWrap>适合什么场景、怎么记、算分规则、好用的功能</Typography>}
-                </Box>
-                <Button size="small" color="secondary" onClick={onToggle} endIcon={open ? <ExpandLessIcon /> : <ExpandMoreIcon />} sx={{ flexShrink: 0 }}>
-                    {open ? "收起" : "展开指南"}
-                </Button>
-            </Stack>
-            <Collapse in={open} unmountOnExit>
-                <Box sx={{ px: { xs: 2, md: 3 }, py: { xs: 2.5, md: 3 }, maxWidth: 860, mx: "auto" }}>
+        <>
                     {/* 开头：作者自述 + 一图看懂 */}
                     <Stack spacing={0.5} alignItems="center" sx={{ mb: 2, textAlign: "center" }}>
                         {INTRO_LINES.map(line => <Typography key={line} sx={{ fontSize: 14, color: "#33445a" }}>{line}</Typography>)}
@@ -162,7 +194,7 @@ export default function DouDizhuGuide({ open, onToggle, onCreate }) {
                         </Box>
                         <Box sx={{ p: 1.25, borderRadius: 2, bgcolor: "#f7f9fc" }}>
                             <Typography sx={{ fontWeight: 900, fontSize: 13.5, color: "#66758a" }}>暂时不适合</Typography>
-                            <Typography sx={{ mt: 0.5, fontSize: 13, color: "#66758a", lineHeight: 1.7 }}>手边没有纸牌：新建时选“线上对局”，在手机上发牌出牌，人不够由电脑补位；四人斗地主等其他玩法暂不支持。</Typography>
+                            <Typography sx={{ mt: 0.5, fontSize: 13, color: "#66758a", lineHeight: 1.7 }}>手边没有纸牌：看上面的「线上对局」，在手机上发牌出牌，人不够由电脑补位；四人斗地主等其他玩法暂不支持。</Typography>
                         </Box>
                     </Box>
 
@@ -180,7 +212,7 @@ export default function DouDizhuGuide({ open, onToggle, onCreate }) {
                                 </Box>
                             ))}
                         </Box>
-                        {onCreate && <Box sx={{ mt: 2, textAlign: "center" }}><Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={onCreate}>现在就建一局</Button></Box>}
+                        {onCreate && <Box sx={{ mt: 2, textAlign: "center" }}><Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={() => onCreate("offline")}>现在就建一局</Button></Box>}
                     </Box>
 
                     <Box sx={{ mt: 4 }}>
@@ -240,9 +272,110 @@ export default function DouDizhuGuide({ open, onToggle, onCreate }) {
                         </Box>
                     </Box>
 
+        </>
+    );
+}
+
+function OnlineGuide({ onCreate }) {
+    return (
+        <>
+            <Stack spacing={0.5} alignItems="center" sx={{ mb: 2, textAlign: "center" }}>
+                {ONLINE_INTRO.map(line => <Typography key={line} sx={{ fontSize: 14, color: "#33445a" }}>{line}</Typography>)}
+                <Typography sx={{ pt: 0.5, fontSize: 12.5, color: "#a3afbf" }}>下面的图都是真实页面截图，电脑也是真实出牌</Typography>
+            </Stack>
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 1 }}>
+                <Box sx={{ p: 1.25, borderRadius: 2, bgcolor: "#effaf4" }}>
+                    <Typography sx={{ fontWeight: 900, fontSize: 13.5, color: "#197444" }}>适合你，如果……</Typography>
+                    <Typography sx={{ mt: 0.5, fontSize: 13, color: "#33445a", lineHeight: 1.7 }}>想打斗地主但不在一起、或者没带纸牌；凑不齐 3 个人也行，空位让电脑补。每人用自己的手机。</Typography>
+                </Box>
+                <Box sx={{ p: 1.25, borderRadius: 2, bgcolor: "#f7f9fc" }}>
+                    <Typography sx={{ fontWeight: 900, fontSize: 13.5, color: "#66758a" }}>暂时不适合</Typography>
+                    <Typography sx={{ mt: 0.5, fontSize: 13, color: "#66758a", lineHeight: 1.7 }}>四人斗地主（线上固定 3 人）；全是电脑的单机练习（至少要一名真人）。有纸牌面对面打，请看「线下记分」。</Typography>
+                </Box>
+            </Box>
+
+            <Box sx={{ mt: 4 }}>
+                <SectionTitle>六步上手</SectionTitle>
+                <Stack spacing={3}>
+                    {ONLINE_STEPS.map((step, index) => (
+                        <Box key={step.title}>
+                            <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
+                                <Box sx={{ width: 24, height: 24, flexShrink: 0, borderRadius: "50%", bgcolor: TEAL, color: "#fff", display: "grid", placeItems: "center", fontSize: 13, fontWeight: 900 }}>{index + 1}</Box>
+                                <Typography sx={{ fontWeight: 900, color: "#102033", fontSize: 14.5 }}>{step.title}</Typography>
+                            </Stack>
+                            <Typography sx={{ mb: 1, fontSize: 13, color: "#66758a" }}>{step.text}</Typography>
+                            <Shot name={step.image} alt={step.title} />
+                        </Box>
+                    ))}
+                </Stack>
+                {onCreate && <Box sx={{ mt: 2.5, textAlign: "center" }}><Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={() => onCreate("online")}>建一局线上对局</Button></Box>}
+            </Box>
+
+            <Box sx={{ mt: 4 }}>
+                <SectionTitle>规则简介</SectionTitle>
+                <Stack spacing={0.4}>
+                    {ONLINE_RULES.map(([name, scene, text]) => (
+                        <Typography key={name} sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>
+                            ·<Box component="b" sx={{ fontWeight: 900, color: "#102033" }}>{name}（{scene}）</Box>：{text}
+                        </Typography>
+                    ))}
+                </Stack>
+                <Note>积分怎么算和「线下记分」标签里的规则完全一样，建局时的高级设置也能改。</Note>
+            </Box>
+
+            <Box sx={{ mt: 4 }}>
+                <SectionTitle>打到一半会遇到的事</SectionTitle>
+                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 1.5 }}>
+                    {ONLINE_FEATURES.map(feature => (
+                        <Box key={feature.title} sx={{ p: 1.5, borderRadius: 2, border: "1px solid #e1efec" }}>
+                            <Typography sx={{ fontWeight: 900, color: "#102033", fontSize: 14.5 }}>{feature.title}</Typography>
+                            <Typography sx={{ mt: 0.25, mb: 1, fontSize: 13, color: "#66758a" }}>{feature.text}</Typography>
+                            <Shot name={feature.image} alt={feature.title} />
+                            <Typography sx={{ mt: 0.75, fontSize: 11.5, color: TEAL, fontWeight: 800 }}>在哪：{feature.where}</Typography>
+                        </Box>
+                    ))}
+                </Box>
+                <Stack spacing={1} sx={{ mt: 1.5 }}>
+                    {ONLINE_NOTES.map(([title, text]) => (
+                        <Typography key={title} sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>
+                            ·<Box component="b" sx={{ fontWeight: 900, color: "#102033" }}>{title}</Box>：{text}
+                        </Typography>
+                    ))}
+                </Stack>
+            </Box>
+        </>
+    );
+}
+
+export default function DouDizhuGuide({ open, onToggle, tab = "offline", onTabChange, onCreate }) {
+    const navigate = useNavigate();
+    return (
+        <Paper elevation={0} sx={{ mb: 2.5, borderRadius: "12px", border: "1px solid #dfe7f0", overflow: "hidden", bgcolor: "#fff" }}>
+            <Stack direction="row" alignItems="center" spacing={1.25} sx={{ px: { xs: 2, md: 3 }, py: 1.75, borderBottom: open ? "1px solid #e1efec" : 0, bgcolor: "#f4fbf9" }}>
+                <AutoStoriesOutlinedIcon sx={{ color: TEAL }} />
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography sx={{ fontWeight: 900, color: "#102033" }}>斗地主记分指南</Typography>
+                    {!open && <Typography sx={{ fontSize: 12.5, color: "#8491a3" }} noWrap>线下记分（有纸牌）和线上对局（没带纸牌）分别怎么玩</Typography>}
+                </Box>
+                <Button size="small" color="secondary" onClick={onToggle} endIcon={open ? <ExpandLessIcon /> : <ExpandMoreIcon />} sx={{ flexShrink: 0 }}>
+                    {open ? "收起" : "展开指南"}
+                </Button>
+            </Stack>
+            <Collapse in={open} unmountOnExit>
+                <Tabs value={tab} onChange={(_, value) => onTabChange?.(value)} variant="fullWidth"
+                    sx={{ borderBottom: "1px solid #e1efec", "& .MuiTabs-indicator": { bgcolor: TEAL, height: 3 } }}>
+                    {MODE_TABS.map(item => (
+                        <Tab key={item.value} value={item.value}
+                            label={<Box sx={{ lineHeight: 1.25 }}><Box component="span" sx={{ display: "block", fontWeight: 900, fontSize: 14 }}>{item.label}</Box><Box component="span" sx={{ display: "block", fontSize: 11.5, opacity: 0.8 }}>{item.sub}</Box></Box>}
+                            sx={{ minHeight: 54, textTransform: "none", color: "#66758a", "&.Mui-selected": { color: TEAL, bgcolor: "#f1faf8" } }} />
+                    ))}
+                </Tabs>
+                <Box sx={{ px: { xs: 2, md: 3 }, py: { xs: 2.5, md: 3 }, maxWidth: 860, mx: "auto" }}>
+                    {tab === "online" ? <OnlineGuide onCreate={onCreate} /> : <OfflineGuide onCreate={onCreate} />}
+
                     {/* 结尾：号召 + 网址 + 关注作者 + 更多玩法 */}
                     <Stack alignItems="center" spacing={0.6} sx={{ mt: 4, pt: 3, borderTop: "1px dashed #cfe6e1", textAlign: "center" }}>
-                        <Typography sx={{ fontSize: 15, fontWeight: 900, color: "#102033" }}>叫上牌友，下次斗地主就用它记分吧</Typography>
+                        <Typography sx={{ fontSize: 15, fontWeight: 900, color: "#102033" }}>{tab === "online" ? "叫上朋友，没带牌也能开一桌" : "叫上牌友，下次斗地主就用它记分吧"}</Typography>
                         <Typography sx={{ fontSize: 13, color: "#66758a" }}>记住网址，手机浏览器打开就能用</Typography>
                         <Typography sx={{ fontSize: 14, fontWeight: 900, color: TEAL }}>{siteInfo.siteUrl}</Typography>
                         <Typography sx={{ pt: 1, fontSize: 13, color: "#66758a" }}>觉得好用？关注作者、提建议，就是对我最好的鼓励～</Typography>
