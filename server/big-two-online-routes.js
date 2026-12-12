@@ -173,9 +173,9 @@ function createOnlineService(db) {
     // 电脑（或托管）为该座位做决定：输入只有 buildSeatView 的输出。
     function automatedMove(game, hand, state, seat, now, actor) {
         const view = engine.buildSeatView(state, seat.seat_index);
-        const level = Number(seat.is_bot) ? seat.bot_level || 'normal' : 'normal';
+        // 电脑按档位出牌；真人托管只按最简单的规则：能压过就出最小的，压不过就不要
         try {
-            const { reason, ...action } = bot.decide(view, level);
+            const { reason, ...action } = Number(seat.is_bot) ? bot.decide(view, seat.bot_level || 'normal') : bot.autoPlay(view);
             applyAndPersist(game, hand, state, seat.seat_index, action, { actor, reason }, now);
         } catch (error) {
             if (!(error instanceof engine.GameRuleError)) throw error;

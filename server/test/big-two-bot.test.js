@@ -191,8 +191,59 @@ test('hard counts cards: plays what nobody can beat to keep control', () => {
     const hard = bot.decide(view, 'hard');
     assert.deepEqual(hard.cards, [c('h2')], hard.reason);
     assert.match(hard.reason, /记牌/);
-    const normal = bot.decide(view, 'normal');
-    assert.notDeepEqual(normal.cards, [c('h2')], '普通档不记牌，先出三条');
+    // 普通档也记出过的 2，同样知道 ♥2 明大
+    assert.deepEqual(bot.decide(view, 'normal').cards, [c('h2')]);
+    // 只有记 A 才知道对 K 明大：四张 2 和三张 A 都出过，困难先打对 K，普通不记 A 不敢
+    const aces = [{ seq: 1, seat_index: 1, action: 'play', cards: hand('d2 c2 h2 s2 dA cA hA') }];
+    const kings = viewOf({ mine: hand('hK sK d4 c4'), history: aces, counts: [4, 8, 8, 8] });
+    const hardKings = bot.decide(kings, 'hard');
+    assert.deepEqual(hardKings.cards.slice().sort((a, b) => a - b), hand('hK sK').sort((a, b) => a - b), hardKings.reason);
+    assert.notDeepEqual(bot.decide(kings, 'normal').cards.slice().sort((a, b) => a - b), hand('hK sK').sort((a, b) => a - b));
+});
+
+test('倒推收尾：明大先打、最小的一手留到最后', () => {
+    ['normal', 'hard'].forEach(level => {
+        // 剩 22 33，另外两张 2 已出：先出对 2，不出对 3
+        const twosOut = [{ seq: 1, seat_index: 1, action: 'play', cards: hand('h2 s2') }];
+        const pairs = viewOf({ mine: hand('d2 c2 d3 c3'), history: twosOut, counts: [4, 6, 7, 8] });
+        const first = bot.decide(pairs, level);
+        assert.deepEqual(first.cards.slice().sort((a, b) => a - b), hand('d2 c2').sort((a, b) => a - b), `${level}: ${first.reason}`);
+        assert.match(first.reason, /倒推/);
+        // ♠2 ♥2 3 4：先空打 ♠2，再打 4，♥2 留作回手，3 最后走
+        const split = viewOf({ mine: hand('s2 h2 d3 c4'), counts: [4, 6, 7, 8] });
+        assert.deepEqual(bot.decide(split, level).cards, [c('s2')], level);
+        const next = viewOf({ mine: hand('h2 d3 c4'), counts: [3, 6, 7, 8], history: [{ seq: 1, seat_index: 0, action: 'play', cards: [c('s2')] }] });
+        const second = bot.decide(next, level);
+        assert.deepEqual(second.cards, [c('c4')], level);
+        assert.match(second.reason, /♥2收回/);
+        // 跟牌时用明大压住、剩下能一路出完
+        const follow = viewOf({ mine: hand('s2 d3 c3'), counts: [3, 6, 7, 8], lead: { seat: 2, cards: [c('hK')] } });
+        assert.deepEqual(bot.decide(follow, level).cards, [c('s2')], level);
+    });
+    // 简单档不倒推：照旧出最小的
+    const twosOut = [{ seq: 1, seat_index: 1, action: 'play', cards: hand('h2 s2') }];
+    const easy = bot.decide(viewOf({ mine: hand('d2 c2 d3 c3'), history: twosOut, counts: [4, 6, 7, 8] }), 'easy');
+    assert.deepEqual(easy.cards.slice().sort((a, b) => a - b), hand('d3 c3').sort((a, b) => a - b));
+});
+
+test('顶牌：上家空打 ♠2 后只剩 3 张再出小单，困难用最大的单张顶，普通在 2 张以内才顶', () => {
+    const history = [
+        { seq: 1, seat_index: 1, action: 'play', cards: [c('s2')] },
+        { seq: 2, seat_index: 2, action: 'pass' },
+        { seq: 3, seat_index: 3, action: 'pass' },
+        { seq: 4, seat_index: 0, action: 'pass' },
+        { seq: 5, seat_index: 1, action: 'play', cards: [c('c4')] },
+    ];
+    const mine = hand('d5 h7 c9 dJ hQ sK dA c6 h6');
+    const view = viewOf({ mine, seat: 2, counts: [9, 3, 9, 9], lead: { seat: 1, cards: [c('c4')] }, history });
+    const hard = bot.decide(view, 'hard');
+    assertLegal(view, hard);
+    assert.deepEqual(hard.cards, [c('dA')], hard.reason);
+    assert.match(hard.reason, /顶住/);
+    assert.notDeepEqual(bot.decide(view, 'normal').cards, [c('dA')]);
+    // 只剩 2 张时普通也顶
+    const two = viewOf({ mine, seat: 2, counts: [9, 2, 9, 9], lead: { seat: 1, cards: [c('c4')] }, history });
+    assert.deepEqual(bot.decide(two, 'normal').cards, [c('dA')]);
 });
 
 test('endgame release: 下家报单, I hold few cards and the other two hold many, so let him go', () => {
@@ -246,4 +297,29 @@ test('no endgame when nobody is close to finishing, and easy never uses it', () 
     assert.equal(bot.endgamePlan(viewOf({ mine, counts: [0, 6, 10, 11] })), null);
     const easy = bot.decide(viewOf({ mine, counts: [0, 1, 10, 11], lead: { seat: 3, cards: [c('h4')] } }), 'easy');
     assert.equal(easy.action, 'play');
+});
+
+test('托管只按最简单的规则：首出最小单张、跟牌出能压过的最小一手、压不过就不要', () => {
+    const mine = hand('d3 c5 h5 s7 d9 c9 hJ sK h2');
+    // 首把首出：必须带 ♦3，出单张 ♦3
+    let view = viewOf({ mine, required: c('d3') });
+    assert.deepEqual(bot.autoPlay(view).cards, [c('d3')]);
+    // 自由首出：出最小的单张，不出对子
+    view = viewOf({ mine: hand('c5 h5 s7 d9 c9 hJ sK h2') });
+    assert.deepEqual(bot.autoPlay(view).cards, [c('c5')]);
+    // 跟单张 8：能压过的最小是 ♦9（不会出 2）
+    view = viewOf({ mine, lead: { seat: 3, cards: hand('h8') } });
+    let decision = bot.autoPlay(view);
+    assertLegal(view, decision);
+    assert.deepEqual(decision.cards, [c('d9')]);
+    // 跟对子 4：出最小的对子 5
+    view = viewOf({ mine, lead: { seat: 3, cards: hand('d4 c4') } });
+    decision = bot.autoPlay(view);
+    assertLegal(view, decision);
+    assert.deepEqual([...decision.cards].sort((a, b) => a - b), hand('c5 h5').sort((a, b) => a - b));
+    // 压不过就不要
+    view = viewOf({ mine, lead: { seat: 3, cards: hand('dA cA hA d6 c6') } });
+    assert.equal(bot.autoPlay(view).action, 'pass');
+    view = viewOf({ mine, lead: { seat: 3, cards: hand('s2') } });
+    assert.equal(bot.autoPlay(view).action, 'pass');
 });
