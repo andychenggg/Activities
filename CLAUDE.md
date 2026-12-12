@@ -20,7 +20,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 当前状态（2026-12-11 核对）：
 
 - 开发代码数据库最新 schema 为 v20（`texas_holdem_short_deck`，短牌德州；v19 为 `invite_code_registration`，邀请码注册；v18 为 `big_two_online_play`，线上锄大D；v17 为 `dou_dizhu_online_play`，线上斗地主），以 `server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
-- 生产已完成 release `20261211033123-55542b657dea`（commit `55542b6`），生产数据库为 v19；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
+- 生产已完成 release `20261211033123-55542b657dea`（commit `55542b6`），生产数据库为 v19。master 之后已合并线上德扑沉浸式牌桌与短牌德州（含 migration v20 `texas_holdem_short_deck`），尚未发布；下次发布需输入 `MIGRATE PROD 20`。禁止用开发数据库覆盖生产。
 - 生产状态以 `bash release-sh/deploy-prod.sh status` 的实时输出为准，不要凭本文件或记忆假设。
 
 ## 技术栈
