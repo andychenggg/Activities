@@ -1,6 +1,6 @@
 # 执行记录：线上锄大D牌桌界面优化
 
-状态：实现完成，待用户验收（2026-12-11），未提交
+状态：已合并到 master（2026-12-12，合并提交 8f56fa9），未 push、未发布；无 migration，前后端都有改动（后端 `big-two-bot.js`、`big-two-online-routes.js`）
 计划：`future/big-two-online-table-ui/plan/PLAN.md`
 
 ## 已完成
@@ -52,3 +52,10 @@
 - 实现：`BigTwoGuide.jsx` 加“线下记分 / 线上对局”标签（仿德扑指南），线上标签六步上手 + 规则简介 + 记牌器/托管/电脑怎么出牌 + 暂停/散场/仅登录用户说明，每步一张真实截图；`BigTwoHome` 管理标签并支持“建一局线上对局”直接打开线上建局。
 - 截图脚本 `client/scripts/capture-big-two-guide.cjs`：临时库、进程内后端、5181 端口 Vite，固定发牌种子，真实点击建局→补电脑→开局→提示→理牌→出牌→托管打完一把→电脑怎么出牌，共 9 张；不碰开发库。牌桌组件加了 `data-guide` 定位属性。
 - 验证：5177 上 390×844 打开指南线上标签整页截图，图片全部加载、无控制台错误；eslint 通过。
+
+
+## 合并（2026-12-12）
+
+- worktree 分支 `claude/poker-image-assets-00cabf` 分四个提交（牌桌界面、电脑策略、指南、文档记录），`--no-ff` 合并到 master（8f56fa9），无冲突。
+- 合并后 master 上：后端 `npm test` 182/182 通过；前端 lint 0 错误（1 个原有警告）、build 通过。
+- 未 push、未发布；共享开发后端 3002 未重建，仍跑合并前的代码。
