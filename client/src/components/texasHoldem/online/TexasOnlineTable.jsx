@@ -141,6 +141,7 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
     const canCancelSitOut = !readOnly && game.status === "active" && actor?.status === "seated" && Boolean(actor.leave_requested);
     const canPause = canManage && !readOnly && game.status === "active";
     const manageSeats = canManage && !readOnly && !settled;
+    const canEndGame = canManage && !readOnly && game.status === "active";
 
     const send = async (command, payload = {}, successText = "") => {
         if (busy) return false;
@@ -260,6 +261,18 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
         : online.waiting_reason === "bot_decision" ? (manageSeats ? "先决定输光的电脑补码还是移走，才发下一手" : `等创建者决定 ${bustedBots.map(seat => seatNames.get(seat.id)).join("、")} 补码还是移走`)
         : online.waiting_reason === "need_human" ? "每桌至少需要一名真人在座，有人坐下才发下一手"
         : "至少需要两名有筹码的玩家，才发下一手";
+    // 结果框底部：下一手倒计时（或等待原因）+ 创建者的“结束本场”。横屏时结果框会碰到自己的座位，挪到底部操作区
+    // 创建者可随时点「下一手」提前开始；有开局障碍（如电脑输光待处理）或暂停时不显示
+    const canDealNow = canEndGame && showingResult && !blockedText && !paused;
+    const resultButtonSx = { flexShrink: 0, minWidth: 0, height: 26, px: 1.2, py: 0, fontSize: 12.5, fontWeight: 900, lineHeight: 1, whiteSpace: "nowrap" };
+    const resultFooter = <Stack direction={landscape ? "row" : "column"} spacing={landscape ? 1.25 : 0.6} alignItems="center" justifyContent="center" sx={{ mt: 0.2 }}>
+        {blockedText ? <Typography sx={{ color: "#fde68a", fontSize: 11.5, fontWeight: 800 }}>{blockedText}</Typography>
+            : nextHandIn != null && <Typography sx={{ color: "rgba(255,255,255,.7)", fontSize: 11.5 }}>{paused ? "已暂停，继续后再发下一手" : nextHandIn > 0 ? `${nextHandIn} 秒后自动下一手` : "正在发下一手…"}</Typography>}
+        {canEndGame && <Stack direction="row" spacing={0.75}>
+            {canDealNow && <Button size="small" variant="contained" color="warning" startIcon={<PlayArrowIcon sx={{ fontSize: "17px !important" }} />} onClick={() => send("deal_next_hand")} disabled={busy} data-guide="result-next-hand" sx={{ ...resultButtonSx, "& .MuiButton-startIcon": { mr: 0.3 } }}>下一手</Button>}
+            <Button size="small" variant="outlined" startIcon={<StopCircleOutlinedIcon sx={{ fontSize: "15px !important" }} />} onClick={() => setDialog("end")} disabled={busy} data-guide="result-end-game" sx={{ ...resultButtonSx, "& .MuiButton-startIcon": { mr: 0.4 }, color: "#fecaca", borderColor: "rgba(254,202,202,.55)", "&:hover": { borderColor: "#fecaca", bgcolor: "rgba(254,202,202,.08)" } }}>结束本场</Button>
+        </Stack>}
+    </Stack>;
 
     const shortDeck = isShortDeck(game);
     const subtitle = [shortDeck ? "短牌" : null, stakesText(game), tableView ? `第 ${tableView.hand_number} 手` : null, hand ? STREET_LABELS[hand.street] : null].filter(Boolean).join(" · ");
@@ -296,7 +309,7 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
         canCancelSitOut && { key: "cancel_leave", label: "取消暂离", icon: <EventSeatOutlinedIcon fontSize="small" />, run: () => send("cancel_leave", {}, "已取消暂离。") },
         canSitOut && { key: "leave", label: "暂离", icon: <PauseIcon fontSize="small" />, run: () => send("leave", {}, inCurrentHand ? "本手结束后暂离，轮到你时自动过牌/弃牌。" : "已暂离，座位和筹码保留。") },
         canStand && { key: "stand", label: "站起观战", icon: <LogoutIcon fontSize="small" />, run: () => send("stand_up") },
-        canManage && !readOnly && game.status === "active" && { key: "end", label: "结束牌局", icon: <StopCircleOutlinedIcon fontSize="small" sx={{ color: "#c2410c" }} />, run: () => setDialog("end"), danger: true },
+        canEndGame && { key: "end", label: "结束牌局", icon: <StopCircleOutlinedIcon fontSize="small" sx={{ color: "#c2410c" }} />, run: () => setDialog("end"), danger: true },
     ].filter(Boolean);
 
     return <Box data-guide="online-table" sx={{
@@ -361,8 +374,7 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
                         </Typography>)}
                         {result.uncontested && <Typography sx={{ color: "rgba(255,255,255,.75)", fontSize: 11.5 }}>其他人都弃牌，赢家不用亮牌</Typography>}
                         {myChange !== null && <Typography sx={{ mt: 0.2, fontSize: 13, fontWeight: 900, color: myChange > 0 ? "#86efac" : myChange < 0 ? "#fca5a5" : "rgba(255,255,255,.85)" }}>你本手 {signedText(myChange)}，剩 {numberText(myPlayer.stack)}</Typography>}
-                        {showingResult && blockedText && <Typography sx={{ color: "#fde68a", fontSize: 11.5, fontWeight: 800 }}>{blockedText}</Typography>}
-                        {showingResult && !blockedText && nextHandIn != null && <Typography sx={{ color: "rgba(255,255,255,.7)", fontSize: 11.5 }}>{nextHandIn > 0 ? `${nextHandIn} 秒后下一手` : "正在发下一手…"}</Typography>}
+                        {showingResult && !landscape && resultFooter}
                     </Box> : statusLine && <Typography data-guide="online-status" sx={{ px: 1, borderRadius: "10px", color: myTurn ? "#fde68a" : "rgba(255,255,255,.9)", fontWeight: 900, fontSize: landscape ? 12.5 : 13.5, textAlign: "center", textShadow: "0 1px 2px rgba(0,0,0,.5)" }}>
                         {statusLine}{hand && remaining != null && !paused && !currentSeat?.is_bot ? ` · ${Math.ceil(remaining / 1000)}s` : ""}
                     </Typography>}
@@ -455,7 +467,7 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
                     {myTurn
                         ? <ActionButtons legal={legal} hand={hand} disabled={busy || paused} onAct={act} landscape={landscape} />
                         : <Box sx={{ height: 46, borderRadius: "12px", border: "1px dashed rgba(255,255,255,.16)", display: "grid", placeItems: "center", color: "rgba(255,255,255,.55)", fontSize: 13, fontWeight: 800 }}>
-                            {result ? "本手结束" : myPlayer.folded ? "已弃牌" : myPlayer.all_in ? "已全下" : statusLine || "等其他人行动"}
+                            {result ? (landscape && showingResult ? resultFooter : "本手结束") : myPlayer.folded ? "已弃牌" : myPlayer.all_in ? "已全下" : statusLine || "等其他人行动"}
                         </Box>}
                 </Box>
             </Stack> : <Stack direction="row" spacing={1} alignItems="center" justifyContent="center" useFlexGap flexWrap="wrap">
@@ -529,9 +541,10 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
                     </Stack>)}
                 </Stack>
             </DialogContent>
-            {last?.result && <DialogActions sx={{ px: 3, pb: 2, justifyContent: "flex-start" }}>
-                <Button size="small" onClick={() => setDialog("last")}>先看上一手</Button>
-            </DialogActions>}
+            <DialogActions sx={{ px: 3, pb: 2, justifyContent: "space-between" }}>
+                {last?.result ? <Button size="small" onClick={() => setDialog("last")}>先看上一手</Button> : <span />}
+                {canEndGame && <Button size="small" color="error" onClick={() => setDialog("end")} disabled={busy}>不打了，结束本场</Button>}
+            </DialogActions>
         </Dialog>
         <TexasHoldemOnlineHelpDialog open={help.open} tab={help.tab} variant={game.game_variant} onTabChange={tab => setHelp(current => ({ ...current, tab }))} onClose={() => setHelp(current => ({ ...current, open: false }))} onOpenGuide={onOpenGuide} />
     </Box>;

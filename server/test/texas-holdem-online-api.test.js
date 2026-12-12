@@ -84,13 +84,16 @@ test('online heads-up: auto blinds, turn order, 409s, showdown, next hand, timeo
         assert.equal(bobStats.wins, 1);
         assert.equal(bobStats.net_result, 160);
         assert.equal(snapshot.stats.find(item => item.name === 'Alice').net_result, -160);
-        // 摊牌结果展示 8 秒，留够时间看清亮出的牌
-        assert.equal(snapshot.online.next_hand_at_ms, h.clock.now + 8000);
+        // 结果展示 10 秒，留够时间看清亮出的牌（倒计时只是提示）
+        assert.equal(snapshot.online.next_hand_at_ms, h.clock.now + 10000);
 
-        // 结果展示期间不开下一手；到时后轮询自动开第 2 手，按钮轮到 Bob
+        // 结果展示期间不自动开下一手；创建者点「下一手」立即开第 2 手（游客无权），按钮轮到 Bob
         h.tick(7000);
         assert.equal((await h.hostGet(cookie, gameId)).online.hand, null);
-        h.tick(1000);
+        assert.equal((await h.publicCommand(invite, bob, 'deal_next_hand')).status, 403);
+        const dealt = await h.hostCommand(cookie, gameId, 'deal_next_hand');
+        assert.equal(dealt.status, 200, dealt.text);
+        assert.equal((await h.hostCommand(cookie, gameId, 'deal_next_hand')).status, 409); // 这一手还没打完
         snapshot = await h.hostGet(cookie, gameId);
         hand = snapshot.online.hand;
         assert.equal(hand.hand_number, 2);
@@ -109,7 +112,7 @@ test('online heads-up: auto blinds, turn order, 409s, showdown, next hand, timeo
         assert.equal(snapshot.seats.find(seat => seat.id === bobSeat).status, 'seated');
 
         // 第 3 手：Bob 再次超时（能过牌则过牌），连续两手超时后本手剩余自动处理、手末站起留座
-        h.tick(5000);
+        h.tick(11_000); // 结果展示 10 秒
         snapshot = await h.hostGet(cookie, gameId);
         assert.equal(snapshot.online.hand.hand_number, 3);
         assert.equal((await h.hostCommand(cookie, gameId, 'act', { action: 'call' })).status, 200);
@@ -132,7 +135,7 @@ test('online heads-up: auto blinds, turn order, 409s, showdown, next hand, timeo
         assert.equal(snapshot.online.last_hand.actions.filter(action => action.auto).length >= 3, true);
 
         // 只剩一人可上桌：不开新手，回到座位后自动继续
-        h.tick(10_000);
+        h.tick(16_000);
         snapshot = await h.hostGet(cookie, gameId);
         assert.equal(snapshot.online.hand, null);
         assert.equal(snapshot.online.waiting_reason, 'need_players');
@@ -342,7 +345,7 @@ test('online rebuy needs every other seated player to agree; busted players sit 
         snapshot = await h.hostGet(cookie, gameId);
         assert.equal(snapshot.online.rebuy_requests.length, 0);
         assert.equal(mySeat(snapshot).current_stack, 0);
-        h.tick(10_000);
+        h.tick(16_000); // 结果展示 10 秒
         assert.equal((await h.hostGet(cookie, gameId)).online.waiting_reason, 'need_players');
 
         // 再申请，Bob 同意后入账并自动开下一手
@@ -395,7 +398,7 @@ test('busted bots stay seated until the host removes them; pause freezes the clo
 
         // Bob 坐下，开第 2 手后测试暂停
         assert.equal((await h.publicCommand(invite, bob, 'sit_down', { seatIndex: 2 })).status, 200);
-        h.tick(8000);
+        h.tick(16000);
         snapshot = await h.hostGet(cookie, gameId);
         assert.equal(snapshot.online.hand.hand_number, 2);
         const current = snapshot.online.hand.current_seat_id;
@@ -491,7 +494,7 @@ test('button moves clockwise every hand, even when the button player leaves the 
                     h.tick(2000);
                 }
             }
-            h.tick(8000);
+            h.tick(16000);
         };
         await playHand();
         await playHand();

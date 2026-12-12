@@ -17,8 +17,9 @@ class TexasError extends Error {
 }
 
 // 结果展示时长：摊牌要留够时间看清各家亮出的牌；无人跟注直接收池的手可以快一些
-const SHOWDOWN_DISPLAY_MS = 8000;
-const UNCONTESTED_DISPLAY_MS = 4000;
+// 结果展示时长：倒计时只是提示，创建者可随时点「下一手」提前开始
+const SHOWDOWN_DISPLAY_MS = 10000;
+const UNCONTESTED_DISPLAY_MS = 10000;
 const BOT_MIN_DELAY_MS = 1000;
 const BOT_MAX_DELAY_MS = 2000;
 const TIMEOUT_SIT_OUT_STREAK = 2;
@@ -551,6 +552,19 @@ function listRebuyRequests(db, game, seats, viewerParticipantId) {
 }
 
 // ---- 暂停：创建者随时暂停；倒计时与下一手时间整体顺延 ----
+// 创建者在结果展示期间点「下一手」：不等倒计时，立即开下一手
+function dealNextHandNow(db, game) {
+    if (game.status !== 'active') throw new TexasError(409, '牌局进行中才能开下一手');
+    if (game.online_paused_at != null) throw new TexasError(409, '牌局已暂停，先点继续');
+    if (getCurrentHand(db, game.id)) throw new TexasError(409, '这一手还没打完');
+    const blocker = onlineStartBlocker(getSeats(db, game.id));
+    if (blocker === 'bot_decision') throw new TexasError(409, '先决定输光的电脑补码还是移走');
+    if (blocker === 'need_human') throw new TexasError(409, '每桌至少需要一名真人在座');
+    if (blocker) throw new TexasError(409, '至少需要两名有筹码的玩家');
+    const handId = createOnlineHand(db, game);
+    return { hand_id: handId };
+}
+
 function pauseGame(db, game) {
     if (game.status !== 'active') throw new TexasError(409, '牌局进行中才能暂停');
     if (game.online_paused_at != null) throw new TexasError(409, '牌局已经暂停');
@@ -654,6 +668,7 @@ module.exports = {
     restoreDeadlineIfCurrent,
     cancelRebuy,
     isOnline,
+    dealNextHandNow,
     pauseGame,
     rebuyBot,
     removeBot,
