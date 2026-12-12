@@ -1,4 +1,4 @@
-轮次: 5
+轮次: 6
 状态: 进行中
 
 ## 2026-12-12 · Claude → Gemini · 第 1 轮：纯牌型模块 server/guandan-cards.js
@@ -82,3 +82,23 @@
 **端口**：5174-5179 已登记满，你的 worktree 现在启动 `start-dev.sh` 可能分不到端口。先做到 lint/build/一致性测试通过；我会请用户释放一个端口，拿到后在 HANDOFF-cc 里告诉你。不要接管 5173，也不要改别的 worktree 的端口登记。
 
 本轮不做指南截图与文档（第 6 轮做）。交回时 HANDOFF-gemini 轮次改为 5。
+
+## 2026-12-12 · Claude → Gemini · 第 5 轮功能通过（4 处界面要改）；第 6 轮：界面修正 + 指南 + 文档
+
+第 5 轮验收：合并后 Node 20 容器内全量 246 个测试 0 失败（含前端一致性 3 个）；lint 0 error（唯一 warning 在 PersonTable.jsx，与本功能无关，不用管）；build 通过。
+我用临时后端（开发库副本，migration 到 v21）+ Playwright iPhone 视口 390×664 实际打了两把：建局 → 补 3 台电脑 → 开局 → 提示/出牌/不出 → 结果 → 准备 → 第二把（抗贡判定经核对正确）→ 结果；记牌器、出牌记录、电脑说明都能打开；竖屏、横屏都没有横向溢出。
+
+**要改的 4 处（第 6 轮一并完成）**
+1. 竖屏顶栏标题被截断成“我方 2 级 · 对方 2 级 · …”，最关键的“本把打 X”看不到。请改成竖屏也能完整看到三项（例如缩短为“我方 2 · 对方 2 · 打 2”，或分两行）。
+2. 竖屏顶栏的“记牌器”“暂停”按钮文字被挤成一字一行（“记/牌/器”“暂/停”）。请保证不换行（窄屏可只留图标 + aria-label，但 Playwright 要能按名字找到按钮）。
+3. 控制台报错：`MUI: The Menu component doesn't accept a Fragment as a child`（`GuandanOnlineTable.jsx` 约 695 行的 `<Menu>` 里用了 `<>`），改成数组或拆开条件渲染。
+4. 每把结束的结果面板请按名次排序（头游 → 末游），现在是按座位排的。
+
+**第 6 轮：指南与文档（CLAUDE.md 规定：UI 有变化必须同一轮更新指南，没有指南不能合并）**
+- 新增 `client/scripts/capture-guandan-guide.cjs`，做法照抄 `client/scripts/capture-dou-dizhu-online-guide.cjs`：临时库 + 进程内真实后端 + 本脚本自起 Vite（自己的 GUIDE_PORT，不占 5173-5179）+ 390×664 视口真实点击，固定发牌种子只为截图稳定，结束删除临时库。截图输出到 `client/public/guide/guandan/`，并高亮关键控件。
+- 截图至少覆盖：功能中心掼蛋卡片、新建线上牌局、大厅加电脑/开局、牌桌（级数顶栏、队友标记、记牌器）、提示后出牌、**进贡阶段**（要让“我”是进贡方，高亮可进贡的牌和“进贡”按钮）、**还贡阶段**、逢人配“选择牌型”、每把结果与升级、逐把记录详情页。
+- 新增指南组件（参照 `client/src/components/bigTwo/BigTwoGuide.jsx` 的“一句话 + 一张真实截图”），在掼蛋首页能打开；文案引用页面上真实的按钮名。
+- 同步文档：`README.md`（功能列表）、`docs/USER.md`（掼蛋怎么玩、规则要点、线上操作）、`docs/DEVELOPER.md`（新文件、API、表、schema v21、测试文件）。`CLAUDE.md` 由我来改，你不用动。
+- 跑一遍截图脚本，把生成的图片一起提交。
+
+完成标准：`npm test` 全过、`cd client && npm run lint && npm run build` 通过、截图脚本能从头跑通。交回时 HANDOFF-gemini 轮次改为 6。
