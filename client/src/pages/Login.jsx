@@ -142,11 +142,15 @@ export default function Login({ initialMode = "login", onLogin }) {
     return (
         <Box
             sx={{
-                ...fullViewportHeight("minHeight"),
+                // html/body/#root 全局 overflow: hidden，页面必须自己做滚动容器；
+                // 注册表单比手机屏幕高，只设 minHeight 会被裁掉、无法下滑。
+                ...fullViewportHeight("height"),
+                overflowY: "auto",
+                WebkitOverflowScrolling: "touch",
                 display: "flex",
-                justifyContent: "center",
-                alignItems: "center",
+                flexDirection: "column",
                 py: 3,
+                boxSizing: "border-box",
                 backgroundColor: "#eef5fc",
                 backgroundImage: "radial-gradient(circle at 15% 18%, rgba(24,212,255,0.16), transparent 28%), radial-gradient(circle at 86% 12%, rgba(255,107,74,0.1), transparent 24%), linear-gradient(145deg, #f8fbff 0%, #eef5fc 52%, #e5effb 100%)",
                 backgroundSize: "cover",
@@ -154,7 +158,8 @@ export default function Login({ initialMode = "login", onLogin }) {
         >
             <CssBaseline />
 
-            <Container component="main" maxWidth="xs">
+            {/* my: auto 在内容较矮时垂直居中，内容超高时从顶部开始、可滚动到底（alignItems: center 会把顶部裁掉） */}
+            <Container component="main" maxWidth="xs" sx={{ my: "auto" }}>
                 <Paper
                     elevation={0}
                     sx={{
