@@ -1,4 +1,4 @@
-轮次: 4
+轮次: 5
 状态: 进行中
 
 ## 2026-12-12 · Claude → Gemini · 第 1 轮：纯牌型模块 server/guandan-cards.js
@@ -58,3 +58,27 @@
 - 只在测试用临时库和你自己 worktree 的开发库副本上跑 migration，不要动共享开发库 `server/db-data-dev/accounting-dev.db`。
 
 完成标准：Node 20 容器内 `npm test` 全过。交回时 HANDOFF-gemini 轮次改为 4。
+
+## 2026-12-12 · Claude → Gemini · 第 4 轮通过；第 5 轮：前端
+
+第 4 轮 review 通过：合并后在 Node 20 容器内全量 243 个测试 0 失败（另 3 个是前端文件不存在时自动跳过的一致性测试）；路由的权限、邀请/游客令牌哈希、事务与视图裁剪我都看过，没有问题。
+
+本轮做前端，结构参照线上锄大D：`client/src/pages/BigTwoOnlineGame.jsx`、`BigTwoOnlinePublic.jsx`、`client/src/components/bigTwo/online/*`、`client/src/utils/bigTwoCombos.js`。
+
+**自动验收**
+- `server/test/guandan-client-parity.test.js`：`client/src/utils/guandanCards.js`（ESM）的 `identify` / `generatePlays` 与服务端一致，`smartPick` 划牌提牌规则见测试开头。
+- `cd client && npm run lint && npm run build` 通过（单 chunk 超 500 kB 的警告是已知的）。
+
+**界面要求（我会用 Playwright 按这些按钮名验收，请用一样的文字）**
+1. 功能中心：新卡片“掼蛋”（在 `GameIcons.jsx` 加图标），进入 `/games/guandan`；“进行中”识别 module `guandan`。
+2. `/games/guandan`：牌局列表（`GET /guandan/games`，显示两队级数与状态）+“新建线上牌局”按钮；对话框里默认直接创建，“高级设置”里有出牌时限 15/30/60 秒和“仅登录用户可坐下”。
+3. `/games/guandan/:gameId`：只读详情，显示两队级数、胜方和逐把记录（级数、名次 头游/二游/三游/末游、升几级、进贡/抗贡），有“进入牌桌”按钮。
+4. 全屏牌桌 `/games/guandan/online/:gameId`（像锄大D一样放在主布局外）；邀请链接 `/?guandan=<令牌>` 走 `App.jsx` 顶层短路入口进 `GuandanOnlinePublic`。
+5. 大厅：四个座位、标出两队（0/2 一队，1/3 一队）；创建者有“加电脑”（简单/普通/困难）、“移出”、“复制邀请链接”、“生成新链接”、“开局”；其他人有“坐下”“离座”。
+6. 牌桌：顶部显示“我方 X 级 · 对方 Y 级 · 本把打 Z”；对家标“队友”；各家剩余张数和已出完的名次；手牌可点选和按住横向划牌（`smartPick`）；按钮“出牌”“不出”“提示”；一手牌有多种解释（逢人配）时弹出“选择牌型”，带 `chosenKey`；进贡阶段高亮可进贡的牌，按钮“进贡”；还贡阶段按钮“还贡”；“托管”/“取消托管”、“暂停”/“继续”、“出牌记录”（含电脑理由）、“电脑怎么出牌？”说明、“记牌器”（两副牌口径，可隐藏）；倒计时；每把结束展示四家名次、剩牌、升级和“准备”；创建者菜单里“结束牌局”。
+7. 移动端优先：iPhone 竖屏可玩、横屏更宽松；整屏高度用 `client/src/utils/viewport.js` 的 `fullViewportHeight()`；接口全部封装在 `client/src/api/api.js`。
+8. 牌面图片在 `client/public/cards/poker/`（55 张），注意它的编号与掼蛋牌号（两副牌、花色顺序）的映射；王要有图。
+
+**端口**：5174-5179 已登记满，你的 worktree 现在启动 `start-dev.sh` 可能分不到端口。先做到 lint/build/一致性测试通过；我会请用户释放一个端口，拿到后在 HANDOFF-cc 里告诉你。不要接管 5173，也不要改别的 worktree 的端口登记。
+
+本轮不做指南截图与文档（第 6 轮做）。交回时 HANDOFF-gemini 轮次改为 5。
