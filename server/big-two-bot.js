@@ -23,10 +23,10 @@ const MAX_FOLLOW_CANDIDATES = 60;
 const BOT_EXPLANATION = [
     '电脑和你看到的是同一份牌桌信息：自己的手牌、每个人出过的牌、各家剩余张数。服务端从不把别人的手牌交给电脑。',
     '简单：能压就用最小的牌压；自己首出时出最小的单张或对子。',
-    '普通：先把手牌拆成五张牌型、三条、对子和单张，小牌先走、尽量不拆好牌，留 2 和大牌收尾；有人快出完时顶大牌。',
-    '困难：在普通的基础上记牌——只用已经出过的牌推算外面还剩什么，优先打外面没人要得起的牌收回出牌权，并尽早把手里的 2 打出去，减少被抓 2。',
+    '普通：先把手牌拆成五张牌型、三条、对子和单张，小牌先走、尽量不拆好牌，留 2 和大牌收尾；会记出过的 2，从最后一手倒着算：手里的“明大”（外面没人要得起的牌）够给每手小牌当回手时，先空打明大保住出牌权，最小的一手留到最后；有人只剩 2 张以内时用最大的牌顶。',
+    '困难：在普通的基础上全记牌——只用已经出过的牌和各家剩余张数推算外面还剩什么，倒推收尾看得更准；有人剩 3 张以内、或有人刚空打一手没人要的牌又接着出（八成要走完）就用最大的牌顶住；并尽早把手里的 2 打出去，减少被抓 2。',
     '普通和困难都会算账：有人快出完、自己跑不了时，先估一下“这把现在结束”谁罚得多。自己剩 7 张以内、罚得比另外两家少，就放小单让报单的人走，让另外两家被抓；自己罚得多，就不再留大牌，能压就压、出快走完那家接不住的牌型，拖住他、自己多出牌。',
-    '托管时由普通电脑代打。每一步的理由都写在出牌记录里，每把结束会亮出四家剩下的牌。',
+    '托管时只按最简单的规则代打：有能压过的就出最小的一手，压不过就不要。每一步的理由都写在出牌记录里，每把结束会亮出四家剩下的牌。',
 ];
 
 /* ---------------- 手牌拆分 ---------------- */
@@ -132,6 +132,135 @@ function isBoss(play, unseen) {
     return !strongest || !beats(strongest, play.combo);
 }
 
+// 不同难度记得的出牌不一样：普通只记出过的 2（“明大”靠 2 判断），困难全记，还会用各家剩余张数排除牌型。
+function outsideCards(view, level) {
+    const seen = new Set(view.me.cards);
+    (view.hand.history || []).forEach(entry => (entry.cards || []).forEach(card => {
+        if (level === 'hard' || cardRank(card) === RANK_TWO) seen.add(card);
+    }));
+    return createDeck().filter(card => !seen.has(card));
+}
+
+// 返回判断“这一手外面没人要得起（明大）”的函数
+function bossChecker(view, level) {
+    const outside = outsideCards(view, level);
+    const strongest = strongestBySize(outside);
+    const maxOpp = Math.max(...opponentCounts(view));
+    return play => (level === 'hard' && play.combo.size > maxOpp)
+        || !strongest[play.combo.size] || !beats(strongest[play.combo.size], play.combo);
+}
+
+/* ---------------- 倒推收尾 ---------------- */
+
+const splitSingles = piece => piece.cards.map(card => ({ cards: [card], combo: identify([card]) }));
+
+// 拆法的几个变体：原拆法、把某个对子/三条拆成单张、全部拆开（例如 ♠2♥2 拆成两张单张，各当一次回手）
+function pieceVariants(cards) {
+    const base = planHand(cards);
+    const multi = base.filter(piece => piece.combo.size === 2 || piece.combo.size === 3);
+    const variants = [base];
+    multi.forEach(piece => variants.push([...base.filter(item => item !== piece), ...splitSingles(piece)]));
+    if (multi.length > 1) variants.push(base.flatMap(piece => (multi.includes(piece) ? splitSingles(piece) : [piece])));
+    return variants;
+}
+
+// 从最后一手倒着算：每一手“要得起的”小牌都要有一手同张数的明大作回手，只有最后一手可以没有回手。
+// 能这样一路出完就返回出牌顺序的依据：spare 是用不着当回手的明大，covered 是有回手的小牌，last 是最后一手。
+function controlLine(pieces, boss) {
+    const bosses = pieces.filter(boss);
+    const losers = pieces.filter(piece => !boss(piece));
+    const countBySize = list => list.reduce((map, piece) => ({ ...map, [piece.combo.size]: (map[piece.combo.size] || 0) + 1 }), {});
+    const lastOptions = losers.length ? losers : [null];
+    let best = null;
+    lastOptions.forEach(last => {
+        const covered = losers.filter(piece => piece !== last);
+        const need = countBySize(covered);
+        const have = countBySize(bosses);
+        if (Object.keys(need).some(size => (have[size] || 0) < need[size])) return;
+        const spareCount = bosses.length - covered.length;
+        if (!best || spareCount > best.spareCount
+            || (spareCount === best.spareCount && last && best.last && compareCombos(last.combo, best.last.combo) < 0 && last.combo.size === best.last.combo.size)) {
+            best = { last, covered, spareCount, need };
+        }
+    });
+    if (!best) return null;
+    // 每种张数里最弱的几手明大留作回手，其余的是可以先打的
+    const reserve = { ...best.need };
+    const spare = bosses.slice().sort((a, b) => compareCombos(a.combo, b.combo)).filter(piece => {
+        const size = piece.combo.size;
+        if (reserve[size]) { reserve[size] -= 1; return false; }
+        return true;
+    });
+    return { ...best, bosses, spare };
+}
+
+function findControlLine(cards, boss) {
+    let best = null;
+    pieceVariants(cards).forEach(pieces => {
+        const line = controlLine(pieces, boss);
+        // 先求手数少（对 2 能一起打就不拆），手数一样再求可以先打的明大多
+        if (line && (!best || pieces.length < best.pieces.length || (pieces.length === best.pieces.length && line.spareCount > best.spareCount))) {
+            best = { ...line, pieces };
+        }
+    });
+    return best;
+}
+
+function controlMove(view, level, plays, lead) {
+    const hand = view.me.cards;
+    const boss = bossChecker(view, level);
+    const tag = level === 'hard' ? '记牌倒推' : '倒推';
+    if (!lead) {
+        const line = findControlLine(hand, boss);
+        if (!line || line.pieces.length < 2) return null;
+        const lastText = line.last ? `，最后留${line.last.combo.label}走` : '';
+        if (line.spare.length) {
+            const choice = line.spare.slice().sort((a, b) => b.combo.size - a.combo.size || compareCombos(b.combo, a.combo))[0];
+            return playAction(choice, `${tag}：${choice.combo.label}外面没人要得起，先空打它保住出牌权${lastText}`);
+        }
+        if (line.covered.length) {
+            const choice = line.covered.slice().sort((a, b) => compareCombos(b.combo, a.combo))[0];
+            const cover = line.bosses.filter(item => item.combo.size === choice.combo.size)
+                .sort((a, b) => compareCombos(a.combo, b.combo))[0];
+            return playAction(choice, `${tag}：先走${choice.combo.label}，被压了还有${cover.combo.label}收回${lastText}`);
+        }
+        return null;
+    }
+    const ordered = plays.slice(0, MAX_FOLLOW_CANDIDATES).sort((a, b) => compareCombos(a.combo, b.combo));
+    for (const play of ordered) {
+        if (!boss(play)) continue;
+        const rest = hand.filter(card => !play.cards.includes(card));
+        const line = findControlLine(rest, boss);
+        if (line) return playAction(play, `${tag}：用外面没人要得起的${play.combo.label}压住，之后能一路出完`);
+    }
+    return null;
+}
+
+/* ---------------- 顶牌 ---------------- */
+
+// 领出的人是不是刚“空打”赢了上一轮（打出一手没人要，又接着出）：手里牌少时八成要走完
+function justTookControl(view, leadSeat) {
+    const plays = (view.hand.history || []).filter(entry => entry.action === 'play');
+    if (plays.length < 2) return false;
+    return plays.at(-1).seat_index === leadSeat && plays.at(-2).seat_index === leadSeat;
+}
+
+// 有人快走完时顶牌：普通在对手剩 2 张以内时顶，困难剩 3 张以内、或领出的人刚空打收回出牌权且剩 5 张以内就顶
+function blockMove(view, level, plays, lead) {
+    if (lead.combo.size === 5) return null;
+    const opponents = view.seats.filter(seat => seat.seat_index !== view.me.seat_index);
+    const threat = opponents.slice().sort((a, b) => a.card_count - b.card_count)[0];
+    const leader = opponents.find(seat => seat.seat_index === lead.seat_index);
+    const signal = level === 'hard' && leader && leader.card_count <= 5 && justTookControl(view, lead.seat_index);
+    const limit = level === 'hard' ? 3 : 2;
+    if (threat.card_count > limit && !signal) return null;
+    const target = signal ? leader : threat;
+    const top = plays.reduce((best, play) => (compareCombos(play.combo, best.combo) > 0 ? play : best));
+    const who = relationOf(view, target.seat_index);
+    const why = signal ? `${who}刚空打一手没人要的牌又接着出，只剩 ${target.card_count} 张` : `${who}只剩 ${target.card_count} 张`;
+    return playAction(top, `${why}，用最大的${top.combo.label}顶住，不让他顺下去`);
+}
+
 /* ---------------- 决策 ---------------- */
 
 const hasTwo = play => play.cards.some(card => cardRank(card) === RANK_TWO);
@@ -231,13 +360,9 @@ function decideFollow(view, level, plays) {
         }
     }
 
-    if (minOpp <= 2) {
-        if (lead.combo.size === 1 && minOpp === 1) {
-            const top = plays.at(-1);
-            return playAction(top, `有人只剩 1 张，用最大的单张${cardLabel(top.cards[0])}顶住`);
-        }
-        return playAction(best.play, `有人只剩 ${minOpp} 张，拆牌也要用${best.play.combo.label}压住`);
-    }
+    const block = blockMove(view, level, plays, lead);
+    if (block) return block;
+    if (minOpp <= 2) return playAction(best.play, `有人只剩 ${minOpp} 张，拆牌也要用${best.play.combo.label}压住`);
     if (best.extra <= 0 && !isBig(best.play)) return playAction(best.play, `用${best.play.combo.label}压上去，正好是拆好的一手`);
     if (best.extra <= 1 && !isBig(best.play)) return playAction(best.play, `用${best.play.combo.label}压上去，只多拆一手，值得`);
     const bigOption = scored.find(item => item.extra <= 1) || best;
@@ -317,6 +442,8 @@ function decideEndgame(view, level, plays, lead, plan) {
         const top = plays.at(-1);
         return playAction(top, `${reasonTail}用最大的单张${cardLabel(top.cards[0])}顶住`);
     }
+    const block = blockMove(view, level, plays, lead);
+    if (block) return block;
     const baseCost = handCost(hand);
     const scored = plays.slice(0, MAX_FOLLOW_CANDIDATES).map(play => ({
         play, extra: handCost(hand.filter(card => !play.cards.includes(card))) - (baseCost - 1),
@@ -335,6 +462,8 @@ function decide(view, level = 'normal') {
     const finishing = plays.find(play => play.cards.length === hand.length);
     if (finishing) return playAction(finishing, `一手${finishing.combo.label}出完`);
     if (safeLevel !== 'easy' && (view.hand.required_card === null || view.hand.required_card === undefined)) {
+        const line = controlMove(view, safeLevel, plays, lead);
+        if (line) return line;
         const plan = endgamePlan(view);
         const move = plan && decideEndgame(view, safeLevel, plays, lead, plan);
         if (move) return move;
@@ -344,11 +473,30 @@ function decide(view, level = 'normal') {
     return decideFollow(view, safeLevel, plays);
 }
 
+// 托管（真人超时或手动开启）：最简单的打法。首出时出最小的单张（首把带 ♦3）；
+// 跟牌时有能压过的就出其中最小的一手，压不过就不要。不做任何拆牌、留牌的盘算。
+function autoPlay(view) {
+    const hand = view.me.cards;
+    const mySeat = view.me.seat_index;
+    const lead = view.hand.lead && view.hand.lead.seat_index !== mySeat ? view.hand.lead : null;
+    const required = view.hand.required_card;
+    if (!lead) {
+        const card = required !== null && required !== undefined ? required : Math.min(...hand);
+        return { action: 'play', cards: [card], reason: `托管：首出最小的单张${cardLabel(card)}` };
+    }
+    const plays = generatePlays(hand, lead.combo, required);
+    if (!plays.length) return passAction('托管：要不起，不要');
+    const smallest = plays.reduce((best, play) => (compareCombos(play.combo, best.combo) < 0 ? play : best));
+    return playAction(smallest, `托管：出能压过的最小一手${smallest.combo.label}`);
+}
+
 module.exports = {
     BOT_EXPLANATION,
+    autoPlay,
     LEVELS,
     LEVEL_LABELS,
     decide,
+    controlMove,
     endgamePlan,
     estimatePenalty,
     fiveCandidates,
