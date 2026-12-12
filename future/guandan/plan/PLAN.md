@@ -6,7 +6,7 @@ Gemini 工作区：`/root/.gemini/antigravity/worktrees/Activities/create_worktr
 schema：占用 **v21**（master 最新 v20 `texas_holdem_short_deck`）
 协作方式：见 `future/guandan/PROTOCOL.md`；消息在 `HANDOFF-cc.md`（Claude 写）与 `HANDOFF-gemini.md`（Gemini 写）
 
-状态：第 1-7 轮全部通过 review（全量 246 测试、lint、build 通过）；待用户确认 4 条默认规则后合并 master、push、发布（MIGRATE PROD 21）（2026-12-12）
+状态：第 1-7 轮全部通过 review；用户 2026-12-12 确认 4 条默认规则，已合并 master 并 push；待生产发布（MIGRATE PROD 21）
 
 ## 目标
 
@@ -23,6 +23,8 @@ schema：占用 **v21**（master 最新 v20 `texas_holdem_short_deck`）
 - 本期不抽取与锄大D/斗地主共用的模块；可参照它们的代码结构各写一份。
 
 ## 已确认信息
+
+- 默认规则（用户 2026-12-12 确认）：打 A 失败不退回 2；未出完者剩牌少者在前、相同按座位顺序；第一把随机首出；还贡只能还 2-10、不能还王。
 
 - 本期只做线上对局，不做线下记分（用户，2026-12-12）。
 - 分工：Claude 写计划、验收测试、review、上线前检查与上线；Gemini 写实现（用户，2026-12-12）。
