@@ -20,7 +20,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 当前状态（2026-12-11 核对）：
 
 - 开发代码数据库最新 schema 为 v20（`texas_holdem_short_deck`，短牌德州；v19 为 `invite_code_registration`，邀请码注册；v18 为 `big_two_online_play`，线上锄大D；v17 为 `dou_dizhu_online_play`，线上斗地主），以 `server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
-- 生产已完成 release `20261211033123-55542b657dea`（commit `55542b6`），生产数据库为 v19。master 之后已合并线上德扑沉浸式牌桌与短牌德州（含 migration v20 `texas_holdem_short_deck`），尚未发布；下次发布需输入 `MIGRATE PROD 20`。禁止用开发数据库覆盖生产。
+- 生产已完成 release `20261212063143-de094668bdbf`（commit `de09466`），生产数据库为 v20；master HEAD 之后只有记录类提交。禁止用开发数据库覆盖生产。
 - 生产状态以 `bash release-sh/deploy-prod.sh status` 的实时输出为准，不要凭本文件或记忆假设。
 
 ## 技术栈
@@ -202,7 +202,9 @@ bash release-sh/deploy-prod.sh rollback
 - 生产备份：`/var/backups/scorehub/`
 - 生产数据库：`server/db-data/accounting.db`
 
-已完成的最近生产发布：release `20261211033123-55542b657dea`，commit `55542b657dea`，生产 schema v18 → v19（migration `invite_code_registration`，用户在交互终端输入 `MIGRATE PROD 19` 确认）。上线邀请码自助注册（支持 `/register?invite=` 分享链接、已登录状态访问邀请链接提示退出去注册、使用普通用户邀请码注册自动建立双向好友并通知双方、普通用户默认 3 人 / 有效会员默认 10 人可邀请名额与撤销退回、管理员全站邀请码与个人额度覆盖管理、Nginx `/api/register` 按 IP 限流）。备份位于 `/var/backups/scorehub/20261211033123-55542b657dea/`；维护已解除，完整性 ok、外键问题 0，首页、`/register` 与 `/api/auth/status` 为 HTTP 200，匿名访问 `/api/me/invites` 与 `/api/admin/invites` 为 HTTP 401，跨站 `POST /api/register` 为 HTTP 403，无效邀请码为 HTTP 400。
+已完成的最近生产发布：release `20261212063143-de094668bdbf`，commit `de094668bdbf`，schema v20 不变、无 migration。上线手机端登录/注册页可滚动修复（注册表单高于屏幕时无法下滑）。这是第一次在 WAL 模式下走发布：备份前 checkpoint 正常（busy 0），备份位于 `/var/backups/scorehub/20261212063143-de094668bdbf/`；维护已解除，完整性 ok、外键问题 0，首页、`/register` 与 `/api/auth/status` 为 HTTP 200，匿名访问 `/api/me/invites` 与 `/api/dashboard/in-progress` 为 HTTP 401，线上 JS 已包含修复。
+
+上一次生产发布：release `20261212054044-c7dd23de58bf`，commit `c7dd23de58bf`，schema v19 → v20（migration `texas_holdem_short_deck`），上线线上德扑沉浸式牌桌与短牌德州、线上斗地主/锄大D牌桌优化、斗地主地主投降及 SQLite WAL；备份位于 `/var/backups/scorehub/20261212054044-c7dd23de58bf/`（发布记录由 manifest 补录）。
 
 ## 单人本地开发到生产工作流
 
