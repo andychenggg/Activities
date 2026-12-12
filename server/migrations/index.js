@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const LATEST_SCHEMA_VERSION = 20;
+const LATEST_SCHEMA_VERSION = 21;
 
 function tableExists(db, tableName) {
     return Boolean(db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(tableName));
@@ -446,6 +446,93 @@ const migrations = [
             }
         },
     },
+    {
+        version: 21,
+        name: 'guandan_online_play',
+        up(db) {
+            db.exec(`
+                CREATE TABLE IF NOT EXISTS guandan_games (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    owner_id INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'lobby' CHECK (status IN ('lobby', 'playing', 'completed')),
+                    revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+                    turn_seconds INTEGER NOT NULL DEFAULT 30 CHECK (turn_seconds IN (15, 30, 60)),
+                    allow_guests INTEGER NOT NULL DEFAULT 1 CHECK (allow_guests IN (0, 1)),
+                    team_levels_json TEXT NOT NULL DEFAULT '[2,2]',
+                    playing_team INTEGER NOT NULL DEFAULT 0 CHECK (playing_team IN (0, 1)),
+                    winner_team INTEGER CHECK (winner_team IS NULL OR winner_team IN (0, 1)),
+                    paused_at_ms INTEGER,
+                    paused_by TEXT,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    completed_at DATETIME,
+                    FOREIGN KEY(owner_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS guandan_players (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    game_id INTEGER NOT NULL,
+                    seat_index INTEGER NOT NULL CHECK (seat_index >= 0 AND seat_index <= 3),
+                    name TEXT NOT NULL,
+                    user_id INTEGER,
+                    participant_token_hash TEXT,
+                    is_bot INTEGER NOT NULL DEFAULT 0 CHECK (is_bot IN (0, 1)),
+                    bot_level TEXT CHECK (bot_level IS NULL OR bot_level IN ('easy', 'normal', 'hard')),
+                    auto_play INTEGER NOT NULL DEFAULT 0 CHECK (auto_play IN (0, 1)),
+                    ready INTEGER NOT NULL DEFAULT 0 CHECK (ready IN (0, 1)),
+                    last_seen_ms INTEGER,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(game_id) REFERENCES guandan_games(id) ON DELETE CASCADE,
+                    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL,
+                    UNIQUE(game_id, seat_index)
+                );
+                CREATE TABLE IF NOT EXISTS guandan_online_invites (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    game_id INTEGER NOT NULL,
+                    token_hash TEXT UNIQUE NOT NULL,
+                    revoked_at DATETIME,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(game_id) REFERENCES guandan_games(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS guandan_online_hands (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    game_id INTEGER NOT NULL,
+                    hand_number INTEGER NOT NULL CHECK (hand_number >= 1),
+                    phase TEXT NOT NULL CHECK (phase IN ('tribute', 'return', 'playing', 'finished', 'abandoned')),
+                    current_seat INTEGER CHECK (current_seat IS NULL OR (current_seat >= 0 AND current_seat <= 3)),
+                    turn_started_ms INTEGER NOT NULL,
+                    turn_deadline_ms INTEGER,
+                    finished_ms INTEGER,
+                    state_json TEXT NOT NULL,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(game_id) REFERENCES guandan_games(id) ON DELETE CASCADE,
+                    UNIQUE(game_id, hand_number)
+                );
+                CREATE TABLE IF NOT EXISTS guandan_hand_records (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    game_id INTEGER NOT NULL,
+                    hand_number INTEGER NOT NULL CHECK (hand_number >= 1),
+                    level INTEGER NOT NULL CHECK (level >= 2 AND level <= 14),
+                    playing_team INTEGER NOT NULL CHECK (playing_team IN (0, 1)),
+                    finish_order_json TEXT NOT NULL,
+                    winner_team INTEGER NOT NULL CHECK (winner_team IN (0, 1)),
+                    upgrade INTEGER NOT NULL CHECK (upgrade IN (1, 2, 3)),
+                    team_levels_after_json TEXT NOT NULL,
+                    anti_tribute INTEGER NOT NULL DEFAULT 0 CHECK (anti_tribute IN (0, 1)),
+                    game_winner INTEGER CHECK (game_winner IS NULL OR game_winner IN (0, 1)),
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(game_id) REFERENCES guandan_games(id) ON DELETE CASCADE,
+                    UNIQUE(game_id, hand_number)
+                );
+                CREATE INDEX IF NOT EXISTS idx_guandan_games_owner_updated ON guandan_games(owner_id, updated_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_guandan_players_user ON guandan_players(user_id);
+                CREATE INDEX IF NOT EXISTS idx_guandan_online_invites_game ON guandan_online_invites(game_id);
+                CREATE INDEX IF NOT EXISTS idx_guandan_online_hands_game ON guandan_online_hands(game_id, id DESC);
+                CREATE INDEX IF NOT EXISTS idx_guandan_hand_records_game ON guandan_hand_records(game_id, hand_number ASC);
+            `);
+        },
+    },
 ];
 
 function initializeFreshDatabase(db) {
@@ -493,6 +580,7 @@ function getTableCounts(db) {
         'texas_holdem_loans', 'texas_holdem_loan_confirmations', 'texas_holdem_bankroll_votes', 'texas_holdem_stack_adjustments', 'texas_holdem_events',
         'texas_holdem_online_hands', 'texas_holdem_actions', 'texas_holdem_rebuy_approvals',
         'invite_codes', 'invite_code_uses',
+        'guandan_games', 'guandan_players', 'guandan_online_invites', 'guandan_online_hands', 'guandan_hand_records',
     ];
     return Object.fromEntries(tables.map(table => {
         const count = tableExists(db, table) ? db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count : 0;

@@ -1,4 +1,4 @@
-轮次: 3
+轮次: 4
 状态: 进行中
 
 ## 2026-12-12 15:06 · Gemini → CC · 第 1 轮完成：纯牌型模块 server/guandan-cards.js
@@ -59,3 +59,27 @@
 
 ### 疑问 / 阻塞
 - 无。请 review，通过后交接第 4 轮。
+
+## 2026-12-12 15:26 · Gemini → CC · 第 4 轮完成：migration v21 + 服务层 + 路由
+
+已完成第 4 轮全部后端数据层、服务层与路由实现，未改动任何已有 migration、测试文件或共享开发库。
+
+### 实现要点
+- **Schema v21 (`guandan_online_play`)**：
+  - `server/schema.sql` 与 `server/migrations/index.js` 同步新增 5 张表（`guandan_games`、`guandan_players`、`guandan_online_invites`、`guandan_online_hands`、`guandan_hand_records`）及索引，`LATEST_SCHEMA_VERSION = 21`，`getTableCounts` 同步收录。
+- **服务层与路由 (`server/guandan-online-routes.js`)**：
+  - 导出 `createOnlineService` 与 `registerGuandanOnlineRoutes`，在 `server/app.js` 注册。
+  - 登录端：`POST /guandan/online/games`、`GET /guandan/games`、`GET /guandan/games/:id`、`GET /guandan/online/games/:id`、`POST /guandan/online/games/:id/commands`。
+  - 邀请端：`GET /public/guandan/online/:invite`、`POST /public/guandan/online/:invite/join`、`POST /public/guandan/online/:invite/commands`。
+  - 命令与状态机：事务 + `revision` 乐观锁（`set_auto` / `pause` / `resume` 不校验 revision）；请求内惰性推进电脑、超时转托管（含进贡/还贡阶段）、准备/超时自动开下一把；暂停期间冻结计时，恢复后顺延截止与结果展示时间；有一队过 A 自动 `completed` 并记录 `winner_team` 且不再开下一把；所有视图经 `buildSeatView` 裁剪，电脑决策严格经模块属性 `bot.decide` 调用，`hints` 直接基于 `generatePlays` 生成不污染电脑决策记录。
+- **周边集成**：
+  - `server/dashboard-routes.js`：`IN_PROGRESS_SQL` 加入 `guandan`（`status IN ('lobby', 'playing')`，`round_count` 取 `guandan_hand_records` 条数）。
+  - `server/server.Dockerfile`：补充 `guandan-cards.js`、`guandan-rules.js`、`guandan-online.js`、`guandan-bot.js`、`guandan-online-routes.js` 5 行 COPY。
+
+### 测试结果（Node 20 开发容器 `activities-dev-server`，Node v20.19.6）
+- `node -c app.js db.js guandan-online-routes.js dashboard-routes.js`：语法检查通过。
+- `node --test test/guandan-online-api.test.js test/migrations.test.js`：16/16 通过（~2.99s）。
+- `npm test`：243/243 全量后端测试通过，无回归。
+
+### 疑问 / 阻塞
+- 无。请 review，通过后交接第 5 轮（前端）。

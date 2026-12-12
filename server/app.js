@@ -18,6 +18,7 @@ const { buildSummary, normalizeRules, parseRules } = require('./big-two');
 const { registerDouDizhuRoutes } = require('./dou-dizhu-routes');
 const { registerBigTwoOnlineRoutes } = require('./big-two-online-routes');
 const { registerDouDizhuOnlineRoutes } = require('./dou-dizhu-online-routes');
+const { registerGuandanOnlineRoutes } = require('./guandan-online-routes');
 const { registerChineseEightBallRoutes } = require('./chinese-eight-ball-routes');
 const { registerChaseScoreRoutes } = require('./chase-score-routes');
 const { registerDashboardRoutes } = require('./dashboard-routes');
@@ -976,6 +977,7 @@ app.get('/activities/:id/stats', requireLogin, (req, res) => {
 registerDouDizhuRoutes(app, { db, requireLogin });
 registerBigTwoOnlineRoutes(app, { db, requireLogin });
 registerDouDizhuOnlineRoutes(app, { db, requireLogin });
+registerGuandanOnlineRoutes(app, { db, requireLogin });
 registerChineseEightBallRoutes(app, { db, requireLogin });
 registerChaseScoreRoutes(app, { db, requireLogin });
 registerDashboardRoutes(app, { db, requireLogin });

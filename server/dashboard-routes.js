@@ -22,6 +22,10 @@ const IN_PROGRESS_SQL = `
         UNION ALL
         SELECT 'chase-score', g.id, g.name, g.status, g.updated_at, NULL
         FROM chase_score_games g WHERE g.owner_id = @userId AND g.status = 'active'
+        UNION ALL
+        SELECT 'guandan', g.id, g.name, g.status, g.updated_at,
+            (SELECT COUNT(*) FROM guandan_hand_records r WHERE r.game_id = g.id)
+        FROM guandan_games g WHERE g.owner_id = @userId AND g.status IN ('lobby', 'playing')
     )
     ORDER BY julianday(updated_at) DESC, module ASC, id DESC
     LIMIT @limit

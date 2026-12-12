@@ -25,6 +25,11 @@ COPY dou-dizhu-cards.js .
 COPY dou-dizhu-bot.js .
 COPY dou-dizhu-online.js .
 COPY dou-dizhu-online-routes.js .
+COPY guandan-cards.js .
+COPY guandan-rules.js .
+COPY guandan-online.js .
+COPY guandan-bot.js .
+COPY guandan-online-routes.js .
 COPY chinese-eight-ball.js .
 COPY chinese-eight-ball-routes.js .
 COPY chase-score.js .
