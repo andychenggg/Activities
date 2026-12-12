@@ -73,10 +73,10 @@ test('online heads-up: auto blinds, turn order, 409s, showdown, next hand, timeo
         const last = snapshot.online.last_hand;
         assert.equal(last.street, 'complete');
         assert.equal(last.result.payouts[bobSeat], 320);
-        // 河牌主动下注者 Bob 先亮且获胜；输家创建者自动盖牌
+        // 摊牌时双方同时亮牌：赢家 Bob 和输家创建者都亮
         assert.deepEqual(handPlayer(last, bobSeat).hole, ['As', 'Ah']);
         assert.equal(handPlayer(last, bobSeat).shown, true);
-        assert.equal(handPlayer(last, hostSeat).shown, false);
+        assert.equal(handPlayer(last, hostSeat).shown, true);
         assert.equal(snapshot.seats.find(seat => seat.id === hostSeat).current_stack, 840);
         assert.equal(snapshot.seats.find(seat => seat.id === bobSeat).current_stack, 1160);
         const bobStats = snapshot.stats.find(item => item.name === 'Bob');

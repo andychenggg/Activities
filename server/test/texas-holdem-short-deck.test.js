@@ -176,8 +176,8 @@ test('short deck showdown uses Triton order and seat view never leaks the deck',
         state = act(state, legal.can_check ? 'check' : 'call');
     }
     assert.equal(state.result.hands[2].name, '同花');
-    // 输家（葫芦）按亮牌规则自动盖牌
-    assert.equal(evaluate('Kd Ks 9h 7h 6h Kc 9c').name, '葫芦');
+    // 摊牌时双方都亮牌：输家是葫芦
+    assert.equal(state.result.hands[1].name, '葫芦');
     // 底池 = 两人前注 5 + 按钮盲 10 及跟注 10
     assert.equal(state.result.payouts[2], 30);
     const spectator = JSON.stringify(buildSeatView(startHand({ players: [seat(1, 0, 500), seat(2, 1, 500)], buttonSeatIndex: 0, smallBlind: 5, bigBlind: 10, deck: shuffleDeck(createDeck(SD)), variant: SD }), null));

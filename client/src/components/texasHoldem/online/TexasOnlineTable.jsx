@@ -253,6 +253,15 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
     const panelWidth = landscape ? 340 : 236;
     const winners = result ? Object.entries(result.payouts || {}).filter(([, amount]) => amount > 0) : [];
     const winningCards = new Set(winners.flatMap(([seatId]) => result.hands?.[seatId]?.cards || []));
+    // 结果框按赢家合并：同一人赢主池和边池只写一行；只有自己有资格的边池（退回）不算
+    const resultPots = result ? result.pots.filter(pot => pot.winners.length && !(pot.eligible_seat_ids.length === 1 && !result.uncontested)) : [];
+    const resultWinners = [];
+    resultPots.forEach(pot => pot.winners.forEach(winner => {
+        const found = resultWinners.find(item => item.seatId === winner.seat_id);
+        if (found) found.amount += winner.amount;
+        else resultWinners.push({ seatId: winner.seat_id, amount: winner.amount });
+    }));
+    const resultPotTotal = resultPots.reduce((sum, pot) => sum + pot.amount, 0);
 
     const menuItems = [
         { key: "history", label: "行动记录", icon: <HistoryIcon fontSize="small" />, run: () => setDialog("history") },
@@ -325,8 +334,9 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
                         })}
                     </Stack>
                     {result ? <Box data-guide="online-result" sx={{ textAlign: "center", px: 1.1, py: 0.6, borderRadius: "12px", bgcolor: "rgba(0,0,0,.4)", maxWidth: panelWidth }}>
-                        {result.pots.filter(pot => pot.winners.length && !(pot.eligible_seat_ids.length === 1 && !result.uncontested)).map(pot => <Typography key={pot.pot_index} sx={{ color: "#fff", fontSize: 12.5, fontWeight: 800, lineHeight: 1.5 }}>
-                            {result.pots.length > 1 ? (pot.pot_index === 0 ? "主池" : `边池 ${pot.pot_index}`) : "底池"} {numberText(pot.amount)}：{pot.winners.map(winner => `${seatNames.get(winner.seat_id)} +${numberText(winner.amount)}`).join("、")}{pot.hand_name ? `（${pot.hand_name}）` : ""}
+                        <Typography sx={{ color: "rgba(255,255,255,.75)", fontSize: 11.5 }}>底池 {numberText(resultPotTotal)}{resultPots.length > 1 ? `（含主池和 ${resultPots.length - 1} 个边池）` : ""}</Typography>
+                        {resultWinners.map(winner => <Typography key={winner.seatId} sx={{ color: "#fff", fontSize: 12.5, fontWeight: 800, lineHeight: 1.5 }}>
+                            {seatNames.get(winner.seatId)} 赢 {numberText(winner.amount)}{result.hands?.[winner.seatId]?.name ? `（${result.hands[winner.seatId].name}）` : ""}
                         </Typography>)}
                         {result.uncontested && <Typography sx={{ color: "rgba(255,255,255,.75)", fontSize: 11.5 }}>其他人都弃牌，赢家不用亮牌</Typography>}
                         {myChange !== null && <Typography sx={{ mt: 0.2, fontSize: 13, fontWeight: 900, color: myChange > 0 ? "#86efac" : myChange < 0 ? "#fca5a5" : "rgba(255,255,255,.85)" }}>你本手 {signedText(myChange)}，剩 {numberText(myPlayer.stack)}</Typography>}

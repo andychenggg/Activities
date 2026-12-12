@@ -640,26 +640,8 @@ function showdown(state) {
         return { pot_index: pot.pot_index, amount: pot.amount, eligible_seat_ids: eligible, winners: amounts, hand_name: eligible.length > 1 ? best.name : null };
     });
 
-    // 亮牌：最后一街的主动下注者先亮，否则按钮左手第一位；之后依次只有能打平或胜过已亮牌者才亮，其余自动盖牌；赢家必亮
-    if (!state.early_reveal && live.length > 1) {
-        const aggressor = state.street_aggressor_seat_id && !playerBySeat(state, state.street_aggressor_seat_id)?.folded
-            ? seatOrderIndex(state, state.street_aggressor_seat_id)
-            : nextPlayerIndex(state, buttonIndex, player => !player.folded);
-        let best = null;
-        for (let step = 0; step < state.players.length; step += 1) {
-            const player = state.players[(aggressor + step) % state.players.length];
-            if (player.folded) continue;
-            const evaluation = evaluations.get(player.seat_id);
-            if (!best || compareEvaluations(evaluation, best) >= 0) {
-                player.shown = true;
-                best = evaluation;
-            }
-        }
-        // 只在自己唯一有资格的边池（退回性质）中“获胜”的玩家不算被跟注的赢家
-        resultPots.forEach(pot => {
-            if (pot.eligible_seat_ids.length > 1) pot.winners.forEach(winner => { playerBySeat(state, winner.seat_id).shown = true; });
-        });
-    }
+    // 亮牌（朋友局约定）：打到摊牌时所有未弃牌的人同时亮牌比大小，不分先后、输家也不盖牌；弃牌的人永不公开
+    live.forEach(player => { player.shown = true; });
 
     Object.entries(payouts).forEach(([seatId, amount]) => { playerBySeat(state, seatId).stack += amount; });
     const hands = {};
