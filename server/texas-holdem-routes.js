@@ -643,7 +643,7 @@ const OFFLINE_ONLY_COMMANDS = new Set([
     'submit_take', 'confirm_take', 'submit_stack_adjustment', 'confirm_stack_adjustment', 'bankroll_vote',
     'propose_loan', 'confirm_loan',
 ]);
-const ONLINE_ONLY_COMMANDS = new Set(['act', 'add_bot', 'remove_bot', 'request_rebuy', 'respond_rebuy', 'cancel_rebuy', 'pause_game', 'resume_game', 'update_online_settings']);
+const ONLINE_ONLY_COMMANDS = new Set(['act', 'add_bot', 'remove_bot', 'rebuy_bot', 'request_rebuy', 'respond_rebuy', 'cancel_rebuy', 'pause_game', 'resume_game', 'update_online_settings']);
 
 function executeCommand(db, gameId, req, body, publicToken) {
     return db.transaction(() => {
@@ -655,7 +655,7 @@ function executeCommand(db, gameId, req, body, publicToken) {
         const isOnline = online.isOnline(game);
         if (isOnline && OFFLINE_ONLY_COMMANDS.has(command)) throw new TexasError(409, '线上对局自动推进，不需要此操作');
         if (!isOnline && ONLINE_ONLY_COMMANDS.has(command)) throw new TexasError(409, '线下记分牌桌不支持此操作');
-        const hostCommands = new Set(['start_game', 'start_next_hand', 'end_game', 'rotate_invite', 'kick_player', 'back_to_street_decision', 'add_bot', 'remove_bot', 'update_online_settings', 'pause_game', 'resume_game']);
+        const hostCommands = new Set(['start_game', 'start_next_hand', 'end_game', 'rotate_invite', 'kick_player', 'back_to_street_decision', 'add_bot', 'remove_bot', 'rebuy_bot', 'update_online_settings', 'pause_game', 'resume_game']);
         if (hostCommands.has(command) && (!actor || !actor.is_host)) throw new TexasError(403, '只有创建者可以执行此操作');
         if (!actor && !hostCommands.has(command)) throw new TexasError(401, '需要有效的玩家令牌');
         if (actor) touchActor(db, actor);
@@ -683,6 +683,9 @@ function executeCommand(db, gameId, req, body, publicToken) {
         } else if (command === 'remove_bot') {
             if (game.status === 'settled') throw new TexasError(409, '牌局已经结束');
             Object.assign(payload, online.removeBot(db, game, body), { action: command });
+        } else if (command === 'rebuy_bot') {
+            if (game.status === 'settled') throw new TexasError(409, '牌局已经结束');
+            Object.assign(payload, online.rebuyBot(db, game, body), { action: command });
         } else if (command === 'request_rebuy' || command === 'respond_rebuy' || command === 'cancel_rebuy') {
             if (game.status === 'settled') throw new TexasError(409, '牌局已经结束');
             const result = command === 'request_rebuy' ? online.requestRebuy(db, game, actor)

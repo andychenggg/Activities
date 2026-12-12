@@ -43,10 +43,14 @@ export default function TexasSeat({
     const winAmount = revealResult?.payouts?.[seat.id] || 0;
     const handName = revealResult?.hands?.[seat.id]?.name;
     const revealed = Array.isArray(player?.hole) && player.hole.length > 0;
-    const stack = player ? player.stack : seat.current_stack;
+    // 看结果时用座位的实时筹码（手末已落库；补码后立即显示新筹码）
+    const stack = player && !revealResult ? player.stack : seat.current_stack;
     const bubble = lastAction ? actionBubble(lastAction) : null;
     const away = seat.status === "left";
-    const statusText = folded ? "弃牌"
+    // 本手已结束（在看结果）且已输光离座：显示“输光”，不再停在“全下”
+    const bustedAfterHand = Boolean(revealResult) && away && Number(seat.current_stack) === 0 && !seat.rebuy_requested_at;
+    const statusText = bustedAfterHand ? "输光"
+        : folded ? "弃牌"
         : player?.all_in ? "全下"
         : seat.status === "waiting" ? "下一手入座"
         : away ? (seat.rebuy_requested_at ? "申请补码" : Number(seat.current_stack) === 0 ? "输光" : "暂离")

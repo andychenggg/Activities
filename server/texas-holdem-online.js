@@ -208,8 +208,11 @@ function finishHand(db, game, handId, state) {
         const seat = getSeat(db, player.seat_id);
         if (!seat || seat.participant_id !== player.participant_id) return;
         if (seat.is_bot) {
-            // 电脑输光即离座（战绩保留在统计里），需要时由创建者重新加电脑；不自动补码
-            if (seat.leave_requested || Number(seat.current_stack) === 0) releaseSeat(db, seat);
+            // 创建者要求移走的电脑手末离座；输光的电脑留在座位上暂不上桌，由创建者选择「补码」或「移走」
+            if (seat.leave_requested) releaseSeat(db, seat);
+            else if (Number(seat.current_stack) === 0) {
+                db.prepare(`UPDATE texas_holdem_seats SET status = 'left', left_at = CURRENT_TIMESTAMP WHERE id = ?`).run(seat.id);
+            }
             return;
         }
         const voluntary = state.actions.some(action => action.seat_id === player.seat_id && !action.auto && !NON_VOLUNTARY.has(action.type));
@@ -438,6 +441,16 @@ function removeBot(db, game, body) {
     return { seat_index: seat.seat_index, deferred: false };
 }
 
+// 输光的电脑由创建者一人决定补码（真人补码才需要全桌同意）；补一份初始筹码，计入买入
+function rebuyBot(db, game, body) {
+    const seatId = Number(body.seatId ?? body.seat_id);
+    const seat = Number.isInteger(seatId) ? getSeat(db, seatId) : null;
+    if (!seat || seat.game_id !== game.id || !seat.is_bot || !seat.participant_id) throw new TexasError(400, '该座位不是电脑玩家');
+    if (Number(seat.current_stack) > 0) throw new TexasError(409, '电脑还有筹码，输光后才能补码');
+    applyRebuy(db, game, seat);
+    return { seat_index: seat.seat_index, amount: Number(game.initial_stack) };
+}
+
 // ---- 补码：只有输光的真人能申请，其他在座真人全部同意后才入账 ----
 
 // 有表决权的人：除申请人外、当前在座（含等下一手）的真人
@@ -636,6 +649,7 @@ module.exports = {
     cancelRebuy,
     isOnline,
     pauseGame,
+    rebuyBot,
     removeBot,
     requestRebuy,
     respondRebuy,

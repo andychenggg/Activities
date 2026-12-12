@@ -360,7 +360,7 @@ test('online rebuy needs every other seated player to agree; busted players sit 
     }
 });
 
-test('busted bots leave their seat instead of refilling; pause freezes the clock and only the host controls it', async () => {
+test('busted bots stay seated until the host removes them; pause freezes the clock and only the host controls it', async () => {
     const h = await startHarness();
     try {
         const cookie = await h.login('alice');
@@ -378,9 +378,19 @@ test('busted bots leave their seat instead of refilling; pause freezes the clock
         snapshot = await h.hostGet(cookie, gameId);
         assert.equal(snapshot.online.hand, null);
         assert.equal(snapshot.online.last_hand.actions.some(action => action.seat_id === botSeat.id && action.type === 'call'), true);
-        assert.equal(snapshot.seats.find(seat => seat.id === botSeat.id).status, 'empty');
+        // 输光的电脑留在座位上不上桌，等创建者选择补码或移走
+        const bustedBot = snapshot.seats.find(seat => seat.id === botSeat.id);
+        assert.equal(bustedBot.status, 'left');
+        assert.equal(bustedBot.current_stack, 0);
         assert.equal(snapshot.stats.some(item => item.is_bot && item.net_result === -1000), true);
         assert.equal(snapshot.online.waiting_reason, 'need_players');
+        // 只有创建者能处理；游客无权
+        assert.equal((await h.publicCommand(invite, bob, 'remove_bot', { seatId: botSeat.id })).status, 403);
+        assert.equal((await h.publicCommand(invite, bob, 'rebuy_bot', { seatId: botSeat.id })).status, 403);
+        assert.equal((await h.hostCommand(cookie, gameId, 'remove_bot', { seatId: botSeat.id })).status, 200);
+        snapshot = await h.hostGet(cookie, gameId);
+        assert.equal(snapshot.seats.find(seat => seat.id === botSeat.id).status, 'empty');
+        assert.equal(snapshot.stats.some(item => item.is_bot && item.net_result === -1000), true);
 
         // Bob 坐下，开第 2 手后测试暂停
         assert.equal((await h.publicCommand(invite, bob, 'sit_down', { seatIndex: 2 })).status, 200);
@@ -493,6 +503,42 @@ test('button moves clockwise every hand, even when the button player leaves the 
         await playHand();
         // 顺时针：0 → 1 → 2 →（2 离座）3，而不是跳回 0
         assert.deepEqual(buttons, [0, 1, 2, 3]);
+    } finally {
+        await h.close();
+    }
+});
+
+test('the host can rebuy a busted bot alone; it rejoins the next hand and the buy-in counts in stats', async () => {
+    const h = await startHarness();
+    try {
+        const cookie = await h.login('alice');
+        const created = await h.createGame(cookie, { seatCount: 3 });
+        const gameId = created.data.id;
+        assert.equal((await h.hostCommand(cookie, gameId, 'add_bot', { level: 'normal', seatIndex: 1 })).status, 200);
+        h.setDeck(stackDeck([['Kc', 'Kd'], ['As', 'Ah']], ['2c', '7d', '9h', '3s', '4d']));
+        let snapshot = (await h.hostCommand(cookie, gameId, 'start_game')).data.snapshot;
+        const botSeat = snapshot.seats.find(seat => seat.is_bot);
+        // 电脑还有筹码时不能补码
+        assert.equal((await h.hostCommand(cookie, gameId, 'rebuy_bot', { seatId: botSeat.id })).status, 409);
+        assert.equal((await h.hostCommand(cookie, gameId, 'act', { action: 'all_in' })).status, 200);
+        h.tick(1000);
+        snapshot = await h.hostGet(cookie, gameId);
+        assert.equal(snapshot.seats.find(seat => seat.id === botSeat.id).current_stack, 0);
+        // 真人补码要全桌同意；电脑补码由创建者一人决定，立即入账
+        assert.equal((await h.hostCommand(cookie, gameId, 'request_rebuy')).status, 409); // 创建者自己没输光
+        const rebuy = await h.hostCommand(cookie, gameId, 'rebuy_bot', { seatId: botSeat.id });
+        assert.equal(rebuy.status, 200, rebuy.text);
+        snapshot = rebuy.data.snapshot;
+        const bot = snapshot.seats.find(seat => seat.id === botSeat.id);
+        assert.equal(bot.status, 'seated');
+        assert.equal(bot.current_stack, 1000);
+        assert.equal(snapshot.stats.find(item => item.is_bot).total_buy_in, 2000);
+        // 下一手电脑照常上桌
+        h.setDeck(null);
+        h.tick(8000);
+        snapshot = await h.hostGet(cookie, gameId);
+        assert.equal(snapshot.online.hand.hand_number, 2);
+        assert.equal(snapshot.online.hand.players.some(player => player.seat_id === botSeat.id), true);
     } finally {
         await h.close();
     }
