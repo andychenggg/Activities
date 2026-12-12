@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-    Alert, Box, Button, IconButton, ListItemIcon, Menu, MenuItem, Stack, Typography, useMediaQuery,
+    Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, ListItemIcon, Menu, MenuItem, Stack, Typography, useMediaQuery,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import BarChartIcon from "@mui/icons-material/BarChart";
@@ -76,8 +76,6 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
     const [dialog, setDialog] = useState("");
     const [menuAnchor, setMenuAnchor] = useState(null);
     const [seatMenu, setSeatMenu] = useState(null);
-    // 创建者对“电脑输光”提示点了“稍后”：按座位 + 输光那一刻记住，同一次输光不再弹
-    const [dismissedBusts, setDismissedBusts] = useState(() => new Set());
     // 牌桌区域尺寸：座位按真实形状等弧长分布，大屏按尺寸整体放大牌、座位和筹码
     const tableRef = useRef(null);
     const [area, setArea] = useState(null);
@@ -211,8 +209,9 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
     // 输光的电脑留在座位上（不上桌），由创建者选择补码或移走
     const isBustedBot = (seat) => seat.is_bot && seat.status === "left" && Number(seat.current_stack) === 0 && !seat.leave_requested;
     const rebuyBot = (seat) => send("rebuy_bot", { seatId: seat.id }, `${seat.name} 已补码 ${numberText(game.initial_stack)}，下一手上桌。`);
-    const bustKey = (seat) => `${seat.id}:${seat.left_at || ""}`;
-    const bustedBots = manageSeats && !settled ? snapshot.seats.filter(seat => isBustedBot(seat) && !dismissedBusts.has(bustKey(seat))) : [];
+    // 有输光的电脑时服务端不发下一手，必须由创建者先选补码或移走
+    const bustedBots = !settled ? snapshot.seats.filter(isBustedBot) : [];
+    const pendingBotDecision = manageSeats && bustedBots.length > 0;
     const seatOptions = (seat) => {
         if (seat.status === "empty") {
             const options = [];
@@ -248,7 +247,8 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
     else if (hand) {
         const name = currentSeat ? seatNames.get(currentSeat.id) : "";
         statusLine = myTurn ? "轮到你了" : currentSeat ? (currentSeat.is_bot ? `${name} 思考中…` : `等 ${name} 行动`) : "发牌中…";
-    } else if (online.waiting_reason === "need_players") statusLine = "至少需要两名可上桌的玩家";
+    } else if (online.waiting_reason === "bot_decision") statusLine = manageSeats ? "先决定输光的电脑补码还是移走" : "等创建者处理输光的电脑";
+    else if (online.waiting_reason === "need_players") statusLine = "至少需要两名可上桌的玩家";
     else if (online.waiting_reason === "need_human") statusLine = "每桌至少需要一名真人在座";
     else if (nextHandIn != null && !showingResult) statusLine = nextHandIn > 0 ? `下一手 ${nextHandIn} 秒后开始` : "正在发下一手…";
     // 输光后补码：本手已结束就把底部换成补码面板（否则结果一直显示、按钮出不来）
@@ -257,8 +257,8 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
     // 发不了下一手时，结果框说明原因，不再写“正在发下一手…”
     const blockedText = hand || !online.waiting_reason ? ""
         : showRebuyPanel ? "你的筹码输光了，补码后接着打"
+        : online.waiting_reason === "bot_decision" ? (manageSeats ? "先决定输光的电脑补码还是移走，才发下一手" : `等创建者决定 ${bustedBots.map(seat => seatNames.get(seat.id)).join("、")} 补码还是移走`)
         : online.waiting_reason === "need_human" ? "每桌至少需要一名真人在座，有人坐下才发下一手"
-        : manageSeats && snapshot.seats.some(isBustedBot) ? "给输光的电脑补码，或请人坐下，才发下一手"
         : "至少需要两名有筹码的玩家，才发下一手";
 
     const shortDeck = isShortDeck(game);
@@ -428,14 +428,6 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
                 </Stack>}>
                     {seatNames.get(request.seat_id)} 输光了，申请补码 {numberText(request.amount)}（{request.approved_seat_ids.length}/{request.voter_seat_ids.length}）
                 </Alert>)}
-                {bustedBots.map(seat => <Alert key={seat.id} severity="info" icon={<SmartToyOutlinedIcon fontSize="inherit" />} sx={{ py: 0.25, "& .MuiAlert-message": { flex: 1, py: 0.5 } }}>
-                    <Typography sx={{ fontSize: 13.5, fontWeight: 700 }}>{seatNames.get(seat.id)} 输光了：补码 {numberText(game.initial_stack)} 接着打，还是移走？</Typography>
-                    <Stack direction="row" spacing={0.75} justifyContent="flex-end" sx={{ mt: 0.5 }}>
-                        <Button color="inherit" size="small" disabled={busy} onClick={() => setDismissedBusts(current => new Set(current).add(bustKey(seat)))}>稍后</Button>
-                        <Button color="inherit" variant="outlined" size="small" disabled={busy} onClick={() => send("remove_bot", { seatId: seat.id }, "电脑已离开。")}>移走</Button>
-                        <Button color="primary" variant="contained" size="small" disabled={busy} onClick={() => rebuyBot(seat)}>补码</Button>
-                    </Stack>
-                </Alert>)}
             </Stack>
         </Box>
 
@@ -524,6 +516,23 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
         <LastHandDialog open={dialog === "last"} onClose={() => setDialog("")} last={last} seatNames={seatNames} actorSeatId={actorSeatId} />
         {canManage && <SettingsDialog open={dialog === "settings"} onClose={() => setDialog("")} game={game} online={online} onSend={(command, payload) => send(command, payload)} />}
         <EndDialog open={dialog === "end"} busy={busy} onClose={() => setDialog("")} onConfirm={async () => { if (await send("end_game")) setDialog(""); }} />
+        {/* 电脑输光：创建者必须先选补码或移走，才发下一手（不能点外面关掉） */}
+        <Dialog open={pendingBotDecision} fullWidth maxWidth="xs" disableEscapeKeyDown PaperProps={{ sx: { borderRadius: "14px" } }}>
+            <DialogTitle sx={{ fontWeight: 900, display: "flex", alignItems: "center", gap: 1 }}><SmartToyOutlinedIcon color="primary" />{bustedBots.length > 1 ? `${bustedBots.length} 台电脑输光了` : "电脑输光了"}</DialogTitle>
+            <DialogContent sx={{ pb: 1 }}>
+                <Typography sx={{ color: "#33445a", fontSize: 14, lineHeight: 1.7 }}>补码就再给它 {numberText(game.initial_stack)} 筹码（计入它的买入）接着打；移走则空出座位。决定后才会发下一手。</Typography>
+                <Stack spacing={1} sx={{ mt: 1.5 }}>
+                    {bustedBots.map(seat => <Stack key={seat.id} direction="row" alignItems="center" spacing={1} sx={{ p: 1, borderRadius: "10px", bgcolor: "#f3f6fa" }}>
+                        <Typography sx={{ flex: 1, minWidth: 0, fontWeight: 900, fontSize: 15 }} noWrap>{seatNames.get(seat.id)}</Typography>
+                        <Button variant="outlined" color="inherit" disabled={busy} onClick={() => send("remove_bot", { seatId: seat.id }, `${seat.name} 已离开。`)}>移走</Button>
+                        <Button variant="contained" disabled={busy} onClick={() => rebuyBot(seat)} sx={{ fontWeight: 900, whiteSpace: "nowrap" }}>补码 {numberText(game.initial_stack)}</Button>
+                    </Stack>)}
+                </Stack>
+            </DialogContent>
+            {last?.result && <DialogActions sx={{ px: 3, pb: 2, justifyContent: "flex-start" }}>
+                <Button size="small" onClick={() => setDialog("last")}>先看上一手</Button>
+            </DialogActions>}
+        </Dialog>
         <TexasHoldemOnlineHelpDialog open={help.open} tab={help.tab} variant={game.game_variant} onTabChange={tab => setHelp(current => ({ ...current, tab }))} onClose={() => setHelp(current => ({ ...current, open: false }))} onOpenGuide={onOpenGuide} />
     </Box>;
 }

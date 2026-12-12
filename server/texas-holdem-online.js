@@ -88,8 +88,14 @@ function playableSeats(seats) {
     return seats.filter(seat => seat.status === 'seated' && !seat.leave_requested && Number(seat.current_stack) > 0);
 }
 
-// 开一手的条件：至少两名可上桌玩家，且至少一名真人
+// 输光、还在座位上等创建者决定补码或移走的电脑
+function isBustedBot(seat) {
+    return Boolean(seat.is_bot) && Boolean(seat.participant_id) && seat.status === 'left' && !seat.leave_requested && Number(seat.current_stack) === 0;
+}
+
+// 开一手的条件：输光的电脑已由创建者处理（补码或移走），至少两名可上桌玩家，且至少一名真人
 function onlineStartBlocker(seats) {
+    if (seats.some(isBustedBot)) return 'bot_decision';
     const playable = playableSeats(seats);
     if (playable.length < 2) return 'need_players';
     if (!playable.some(seat => !seat.is_bot)) return 'need_human';
