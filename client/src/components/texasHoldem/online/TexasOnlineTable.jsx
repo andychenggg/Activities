@@ -239,6 +239,14 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
     } else if (online.waiting_reason === "need_players") statusLine = "至少需要两名可上桌的玩家";
     else if (online.waiting_reason === "need_human") statusLine = "每桌至少需要一名真人在座";
     else if (nextHandIn != null && !showingResult) statusLine = nextHandIn > 0 ? `下一手 ${nextHandIn} 秒后开始` : "正在发下一手…";
+    // 输光后补码：本手已结束就把底部换成补码面板（否则结果一直显示、按钮出不来）
+    const showRebuyPanel = !hand && Boolean(canRequestRebuy || myRebuyRequest);
+    const otherHumans = snapshot.seats.filter(seat => seat.id !== actorSeatId && !seat.is_bot && seat.participant_id && ["seated", "waiting"].includes(seat.status)).length;
+    // 发不了下一手时，结果框说明原因，不再写“正在发下一手…”
+    const blockedText = hand || !online.waiting_reason ? ""
+        : showRebuyPanel ? "你的筹码输光了，补码后接着打"
+        : online.waiting_reason === "need_human" ? "每桌至少需要一名真人在座，有人坐下才发下一手"
+        : "至少需要两名有筹码的玩家，才发下一手";
 
     const shortDeck = isShortDeck(game);
     const subtitle = [shortDeck ? "短牌" : null, stakesText(game), tableView ? `第 ${tableView.hand_number} 手` : null, hand ? STREET_LABELS[hand.street] : null].filter(Boolean).join(" · ");
@@ -340,7 +348,8 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
                         </Typography>)}
                         {result.uncontested && <Typography sx={{ color: "rgba(255,255,255,.75)", fontSize: 11.5 }}>其他人都弃牌，赢家不用亮牌</Typography>}
                         {myChange !== null && <Typography sx={{ mt: 0.2, fontSize: 13, fontWeight: 900, color: myChange > 0 ? "#86efac" : myChange < 0 ? "#fca5a5" : "rgba(255,255,255,.85)" }}>你本手 {signedText(myChange)}，剩 {numberText(myPlayer.stack)}</Typography>}
-                        {showingResult && nextHandIn != null && <Typography sx={{ color: "rgba(255,255,255,.7)", fontSize: 11.5 }}>{nextHandIn > 0 ? `${nextHandIn} 秒后下一手` : "正在发下一手…"}</Typography>}
+                        {showingResult && blockedText && <Typography sx={{ color: "#fde68a", fontSize: 11.5, fontWeight: 800 }}>{blockedText}</Typography>}
+                        {showingResult && !blockedText && nextHandIn != null && <Typography sx={{ color: "rgba(255,255,255,.7)", fontSize: 11.5 }}>{nextHandIn > 0 ? `${nextHandIn} 秒后下一手` : "正在发下一手…"}</Typography>}
                     </Box> : statusLine && <Typography data-guide="online-status" sx={{ px: 1, borderRadius: "10px", color: myTurn ? "#fde68a" : "rgba(255,255,255,.9)", fontWeight: 900, fontSize: landscape ? 12.5 : 13.5, textAlign: "center", textShadow: "0 1px 2px rgba(0,0,0,.5)" }}>
                         {statusLine}{hand && remaining != null && !paused && !currentSeat?.is_bot ? ` · ${Math.ceil(remaining / 1000)}s` : ""}
                     </Typography>}
@@ -416,14 +425,14 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
             bgcolor: "rgba(0,0,0,.35)", borderTop: "2px solid", borderTopColor: myTurn ? "#fbbf24" : "rgba(255,255,255,.08)",
             boxShadow: myTurn ? "0 -6px 24px rgba(251,191,36,.25)" : "none", transition: "box-shadow .3s, border-color .3s",
         }}>
-            {myPlayer ? <Stack direction={dockRow ? "row" : "column"} spacing={dockRow ? 2 : 1} alignItems={dockRow ? "center" : "stretch"} sx={{ width: "100%", maxWidth: dockRow ? 920 : 520, mx: "auto" }}>
+            {myPlayer && !showRebuyPanel ? <Stack direction={dockRow ? "row" : "column"} spacing={dockRow ? 2 : 1} alignItems={dockRow ? "center" : "stretch"} sx={{ width: "100%", maxWidth: dockRow ? 920 : 520, mx: "auto" }}>
                 <Stack direction="row" spacing={1.2} alignItems="center" sx={{ flex: dockRow ? "0 1 auto" : undefined, minWidth: dockRow ? 260 : 0 }}>
                     <MyHoleCards cards={myCards} folded={myPlayer.folded} handId={tableView?.hand_id} size={dockCardSize} />
                     <Box sx={{ minWidth: 0, flex: 1 }}>
                         <Typography noWrap sx={{ color: "#fde68a", fontWeight: 900, fontSize: landscape ? 14 : 16, minHeight: landscape ? 20 : 24 }}>{myHandName}</Typography>
                         <Typography noWrap sx={{ color: "rgba(255,255,255,.85)", fontSize: 12.5 }}>筹码 <Box component="span" sx={{ color: "#fcd34d", fontWeight: 900 }}>{numberText(myPlayer.stack)}</Box>{myPlayer.bet ? ` · 本街 ${numberText(myPlayer.bet)}` : ""}</Typography>
                         <Typography noWrap sx={{ color: "rgba(255,255,255,.6)", fontSize: 11.5 }}>
-                            {myPlayer.folded ? "已弃牌，等下一手" : myPlayer.all_in ? "已全下，等待比牌" : result ? "本手结束" : myTurn ? `轮到你 · 剩 ${Math.ceil((remaining ?? 0) / 1000)} 秒` : actor?.leave_requested ? "本手后暂离，轮到你时自动过牌/弃牌" : "等其他人行动"}
+                            {result ? "本手结束" : myPlayer.folded ? "已弃牌，等下一手" : myPlayer.all_in ? "已全下，等待比牌" : myTurn ? `轮到你 · 剩 ${Math.ceil((remaining ?? 0) / 1000)} 秒` : actor?.leave_requested ? "本手后暂离，轮到你时自动过牌/弃牌" : "等其他人行动"}
                         </Typography>
                     </Box>
                     {canCancelSitOut && <Button size="small" variant="outlined" onClick={() => send("cancel_leave", {}, "已取消暂离。")} disabled={busy} sx={{ color: "#fde68a", borderColor: "rgba(253,230,138,.6)", whiteSpace: "nowrap" }}>取消暂离</Button>}
@@ -440,7 +449,7 @@ export default function TexasOnlineTable({ snapshot, actorSeatId, canManage, mod
                 <Typography sx={{ color: "rgba(255,255,255,.82)", fontSize: 13, textAlign: "center" }}>
                     {settled ? "牌局已结束" : !actor ? (canSit ? "观战中：点空座位「+」坐下，下一手发牌；观战时看不到任何人的底牌" : "观战中（本桌仅允许登录用户坐下），看不到任何人的底牌")
                         : myRebuyRequest ? `已申请补码 ${numberText(myRebuyRequest.amount)}，等其他玩家同意（${myRebuyRequest.approved_seat_ids.length}/${myRebuyRequest.voter_seat_ids.length}）`
-                        : canRequestRebuy ? `筹码输光了。补码 ${numberText(game.initial_stack)} 需要其他玩家全部同意`
+                        : canRequestRebuy ? (otherHumans ? `筹码输光了。补码 ${numberText(game.initial_stack)} 需要桌上其他 ${otherHumans} 位真人全部同意` : `筹码输光了。点「申请补码」再拿 ${numberText(game.initial_stack)} 筹码接着打`)
                         : actor.status === "left" ? "暂离中，座位和筹码保留"
                         : game.status === "waiting" ? "已入座，等待开局"
                         : "已入座，下一手开始发牌"}

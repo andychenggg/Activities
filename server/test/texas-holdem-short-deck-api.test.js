@@ -128,3 +128,39 @@ test('bots play short deck hands to completion without errors', async () => {
         await h.close();
     }
 });
+
+test('a human who busts against bots sees why no hand starts, and a rebuy with no other humans resumes play', async () => {
+    const h = await startHarness();
+    try {
+        const cookie = await h.login('alice');
+        const gameId = (await h.createGame(cookie, { ...SHORT, seatCount: 2 })).data.id;
+        // 测试钩子把随机数固定成常数，困难档的蒙特卡洛会失真，这里用普通档
+        assert.equal((await h.hostCommand(cookie, gameId, 'add_bot', { level: 'normal' })).status, 200);
+        // 发牌从庄位（Alice）左手的电脑开始：电脑 AA，Alice 76，公共牌不给 Alice 成顺
+        h.setDeck(stackDeck([['As', 'Ah'], ['7c', '6d']], ['Ks', 'Kd', '9h', '8c', 'Jd'], 'short_deck'));
+        assert.equal((await h.hostCommand(cookie, gameId, 'start_game')).status, 200);
+        let snapshot = await h.hostGet(cookie, gameId);
+        const aliceSeat = snapshot.actor_seat_id;
+        assert.deepEqual(handPlayer(snapshot.online.hand, aliceSeat).hole, ['7c', '6d']);
+        for (let step = 0; step < 60 && snapshot.online.hand; step += 1) {
+            const legal = snapshot.online.hand.legal_actions;
+            if (legal) assert.equal((await h.hostCommand(cookie, gameId, 'act', { action: legal.can_raise || legal.can_bet ? 'all_in' : 'call' })).status, 200);
+            else h.tick(3000);
+            snapshot = await h.hostGet(cookie, gameId);
+        }
+        assert.equal(snapshot.online.hand, null);
+        assert.equal(snapshot.seats.find(seat => seat.id === aliceSeat).current_stack, 0);
+        // 结果展示时间过后：只剩一台电脑，不发下一手，并给出原因（前端据此提示补码）
+        h.tick(20_000);
+        snapshot = await h.hostGet(cookie, gameId);
+        assert.equal(snapshot.online.hand, null);
+        assert.equal(snapshot.online.waiting_reason, 'need_players');
+        // 桌上没有其他真人：补码直接入账，下一手接着发
+        assert.equal((await h.hostCommand(cookie, gameId, 'request_rebuy')).status, 200);
+        snapshot = await h.hostGet(cookie, gameId);
+        assert.ok(snapshot.online.hand, '补码后应开始下一手');
+        assert.equal(snapshot.online.hand.hand_number, 2);
+    } finally {
+        await h.close();
+    }
+});
