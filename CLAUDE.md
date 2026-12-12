@@ -280,6 +280,12 @@ bash release-sh/deploy-prod.sh rollback
 - 共享开发后端容器（3002）和 master Vite（5173）只有一套，在 master 运行 `start-dev.sh` 会重建共享容器。运行前确认没有其他助手正在使用；重建后告知容器里现在跑的是哪个工作区的代码。worktree 按“worktree 开发端口”使用自己的前端端口，需要改后端时用 `--own-backend`。
 - 发现开发环境行为与自己的代码不符时，先检查容器是否被别人重建过，再判断是否为 bug。
 
+### 双 AI 分工开发（掼蛋起）
+
+- 分工开发时由 Claude 写计划、验收测试、review、上线前检查与上线，Gemini 写实现；两边各用自己的 worktree 和分支，不操纵对方，也不需要用户转达。
+- 交接只靠提交：双方各写自己的 `future/<feature>/HANDOFF-cc.md` / `HANDOFF-gemini.md`，比较第一行“轮次”判断轮到谁，用 `git show <对方分支>:<路径>` 等待和读取。具体协议见 `future/guandan/PROTOCOL.md`。
+- 验收测试文件归 Claude，实现方不得为了通过测试修改测试，有异议写进 HANDOFF。
+
 ### 提交与发布
 
 - 提交信息沿用中文 `类型: 描述` 格式，末尾用 `Co-Authored-By` 标明是哪个 AI 协作完成的。
