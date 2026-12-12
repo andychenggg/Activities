@@ -1,6 +1,6 @@
 # 线上斗地主地主投降 计划
 
-负责：Claude（worktree `/root/code/Activities/.claude/worktrees/dou-dizhu-ui-optimization-6ed8bc`，分支 `claude/dou-dizhu-ui-optimization-6ed8bc`）
+负责：Claude（2026-12-12 已合并到 master，未发布生产；worktree `/root/code/Activities/.claude/worktrees/dou-dizhu-ui-optimization-6ed8bc`，分支 `claude/dou-dizhu-ui-optimization-6ed8bc`）
 主要文件：`server/dou-dizhu-online.js`、`server/dou-dizhu-online-routes.js`、`client/src/components/douDizhu/online/DouDizhuOnlineTable.jsx`、相关测试与文档
 不占用 schema 版本（不改数据库结构）
 最后更新：2026-12-12
