@@ -4,11 +4,13 @@
  * 用法（在仓库根目录）：
  *   NODE_PATH=<含 playwright-core 的 node_modules> node client/scripts/capture-guandan-guide.cjs
  *
- * 做法与斗地主/锄大D指南相同，不伪造接口数据：
+ * 做法与斗地主/锄大D指南相同，不伪造接口数据或局间状态：
  *   1. 在系统临时目录新建 SQLite 库，进程内启动真实后端（server/app.js）；
  *   2. 启动本仓库的 Vite（端口 GUIDE_PORT，默认 5183），API 指向该临时后端；
- *   3. 用 390×664 的 iPhone 视口真实点击并截图：功能中心、新建、大厅、牌桌、提示出牌、
- *      逢人配选择牌型、进贡、还贡、每把结果与逐把记录详情页。
+ *   3. 只固定发牌（hands，首把可选 leaderSeat），level 与 prevFinishOrder 一律由真实对局产生，
+ *      结果停留时间保持默认的 8 秒（GUANDAN_RESULT_DELAY_MS=8000）；
+ *   4. 用 390×664 的 iPhone 视口真实点击并截图：功能中心、新建、大厅、牌桌、提示出牌、
+ *      逢人配选择牌型、每把结果与升级、真实进贡、真实还贡、逐把记录详情页。
  * 不读写开发库或生产库；脚本结束时删除临时库。
  */
 const path = require("path");
@@ -38,7 +40,8 @@ function seeded(seed) {
     return (max) => { value = (value * 1103515245 + 12345) % 2147483648; return value % max; };
 }
 
-// 构造一副确定性的首把手牌，确保座位 0（小明）首出，且手里必含 ♥2（打 2 逢人配）与 ♦3 ♦4 ♦5 ♦6（可演示“选择牌型”）
+// 第 1 局第 1 把：座位 0（小明）首出，手牌含 ♥2（打 2 逢人配）与 ♦3-6（可演示“选择牌型”），
+// 且该固定种子下乙队真实双下，确保第 2 把小明天然成为进贡方（不伪造 prevFinishOrder 或 level）。
 function buildDemoFirstHands(cards) {
     const c = (rank, suit, deck = 0) => cards.cardId(rank, suit, deck);
     const fixedSeat0 = [
@@ -55,10 +58,29 @@ function buildDemoFirstHands(cards) {
     ];
 }
 
-// 构造不含两张大王在同一队的进贡测试手牌（避免抗贡）
+// 第 2 局第 1 把：把最大牌（王、级牌 2、A、K、Q）集中发给甲队（座位 0/2），
+// 让小明真实打出头游，从而第 2 局第 2 把小明天然成为收贡/还贡方。
+function buildSeat0WinHands(cards, level = 2) {
+    const sortedDeck = cards.sortCards(cards.createDeck(), level);
+    const seat0 = [];
+    const seat2 = [];
+    const seat1 = [];
+    const seat3 = [];
+    // 前 54 张大牌交替发给 0 和 2（0 拿最强的奇数张），后 54 张小牌交替发给 1 和 3
+    for (let i = 0; i < 54; i += 1) {
+        if (i % 2 === 0) seat0.push(sortedDeck[i]);
+        else seat2.push(sortedDeck[i]);
+    }
+    for (let i = 54; i < 108; i += 1) {
+        if (i % 2 === 0) seat1.push(sortedDeck[i]);
+        else seat3.push(sortedDeck[i]);
+    }
+    return [seat0, seat1, seat2, seat3].map(h => cards.sortCards(h, level));
+}
+
+// 进贡/还贡局发牌：只固定牌堆分布（把两张大王分给不同队伍，避免随机抗贡），不改动真实 level 与 prevFinishOrder。
 function buildNonAntiHands(cards, level, seed) {
     const all = cards.shuffle(cards.createDeck(), seeded(seed));
-    // 把两张大王分别放到座位 0 和座位 1，确保单贡/双下都不会触发抗贡
     const bigJokers = all.filter(id => cards.cardRank(id) === 17);
     const rest = all.filter(id => cards.cardRank(id) !== 17);
     return [
@@ -86,37 +108,25 @@ function startBackend() {
     process.env.NODE_ENV = "test";
     process.env.SCOREHUB_ALLOWED_ORIGINS = BASE_URL;
     process.env.GUANDAN_BOT_DELAY_MS = "100";
-    process.env.GUANDAN_RESULT_DELAY_MS = "60000";
+    // 保持真实默认 8 秒，让截图里的倒计时与线上一致
+    process.env.GUANDAN_RESULT_DELAY_MS = "8000";
 
     const engine = require(path.join(SERVER_DIR, "guandan-online"));
     const cards = require(path.join(SERVER_DIR, "guandan-cards"));
     const originalCreate = engine.createHandState;
-    const modeRef = { next: "demo-first" };
+    const dealQueue = [
+        // 第 1 局第 1 把：固定发牌，小明首出
+        (options) => ({ ...options, leaderSeat: 0, hands: buildDemoFirstHands(cards) }),
+        // 第 1 局第 2 把：真实承接上一把 level/prevFinishOrder，只固定不抗贡的手牌
+        (options) => ({ ...options, hands: buildNonAntiHands(cards, options.level, 3001) }),
+        // 第 2 局第 1 把：固定发牌让小明真实拿头游
+        (options) => ({ ...options, leaderSeat: 0, hands: buildSeat0WinHands(cards, options.level) }),
+        // 第 2 局第 2 把：真实承接上一把 level/prevFinishOrder，只固定不抗贡的手牌
+        (options) => ({ ...options, hands: buildNonAntiHands(cards, options.level, 3002) }),
+    ];
     engine.createHandState = (options = {}) => {
-        if (modeRef.next === "demo-first") {
-            modeRef.next = "normal";
-            return originalCreate({ ...options, level: 2, leaderSeat: 0, hands: buildDemoFirstHands(cards) });
-        }
-        if (modeRef.next === "force-tribute-me") {
-            modeRef.next = "normal";
-            // 上一把 1 队赢，座位 0 为输方末游 → 我是进贡方
-            return originalCreate({
-                ...options,
-                level: 4,
-                prevFinishOrder: [1, 2, 3, 0],
-                hands: buildNonAntiHands(cards, 4, 3001),
-            });
-        }
-        if (modeRef.next === "force-return-me") {
-            modeRef.next = "normal";
-            // 上一把 0 队赢，座位 0 为头游 → 电脑进贡后我是还贡方
-            return originalCreate({
-                ...options,
-                level: 4,
-                prevFinishOrder: [0, 1, 2, 3],
-                hands: buildNonAntiHands(cards, 4, 3002),
-            });
-        }
+        const nextDeal = dealQueue.shift();
+        if (nextDeal) return originalCreate(nextDeal(options));
         return originalCreate({ ...options, randomInt: seeded(555) });
     };
 
@@ -125,7 +135,6 @@ function startBackend() {
     return new Promise((resolve) => server.once("listening", () => resolve({
         server,
         tempDir,
-        modeRef,
         apiBase: `http://127.0.0.1:${server.address().port}`,
     })));
 }
@@ -175,7 +184,7 @@ async function highlight(locator, label, place = "top") {
 const clearHighlights = (page) => page.evaluate(() => document.querySelectorAll(".guide-hl").forEach((el) => el.remove()));
 
 async function shot(page, name) {
-    await sleep(300);
+    await sleep(250);
     await page.screenshot({ path: path.join(OUT_DIR, `${name}.jpg`), type: "jpeg", quality: 82 });
     console.log("saved", name);
     await clearHighlights(page);
@@ -183,7 +192,7 @@ async function shot(page, name) {
 
 (async () => {
     fs.mkdirSync(OUT_DIR, { recursive: true });
-    const { server, tempDir, modeRef, apiBase } = await startBackend();
+    const { server, tempDir, apiBase } = await startBackend();
     const vite = await startVite(apiBase);
     const browser = await chromium.launch({ args: ["--disable-dev-shm-usage"] });
     try {
@@ -221,7 +230,7 @@ async function shot(page, name) {
         await addBot.first().waitFor({ timeout: 30000 });
         for (let i = 0; i < 3; i += 1) {
             await addBot.first().click();
-            await sleep(450);
+            await sleep(400);
         }
         const startBtn = page.getByRole("button", { name: "开局" });
         await startBtn.waitFor();
@@ -235,7 +244,7 @@ async function shot(page, name) {
         // 4. 牌桌全貌（级数顶栏、队友、记牌器）
         const playBtn = page.getByRole("button", { name: "出牌", exact: true });
         await playBtn.waitFor({ timeout: 30000 });
-        await sleep(400);
+        await sleep(350);
         await highlight(page.locator("[data-guide=counter]"), "两副牌记牌器（点开看花色）", "bottom");
         await shot(page, "table");
 
@@ -245,15 +254,14 @@ async function shot(page, name) {
         await highlight(page.locator("[data-guide=actions]"), "点「提示」选牌，再点「出牌」", "top");
         await shot(page, "turn");
 
-        // 取消刚刚提示选中的牌（再点一次提示不取消，直接刷新页面清空选中最稳）
         await page.reload();
         await playBtn.waitFor({ timeout: 30000 });
-        await sleep(400);
+        await sleep(350);
 
         // 6. 逢人配“选择牌型”：点选 ♥2(2) ♦3(4) ♦4(8) ♦5(12) ♦6(16) 再点「出牌」
         for (const id of [2, 4, 8, 12, 16]) {
             await page.locator(`[data-card-id="${id}"]`).click({ position: { x: 8, y: 14 } });
-            await sleep(120);
+            await sleep(100);
         }
         await playBtn.click();
         await page.getByText("选择牌型").waitFor({ timeout: 10000 });
@@ -261,25 +269,35 @@ async function shot(page, name) {
         await highlight(page.locator(".MuiDialog-paper").first(), "逢人配多种解释可自选", "inside");
         await shot(page, "wild-choice");
         await page.locator(".MuiDialog-paper .MuiListItemButton-root").last().click();
-        await sleep(400);
+        await sleep(350);
 
-        // 7. 托管打完第一把，截每把结果与升级
+        // 7. 托管打完第 1 把（乙队双下升 3 级 → 乙 5 级），在 8 秒倒计时内截 result.jpg
         await page.getByRole("button", { name: "托管", exact: true }).click();
         await page.getByText(/第 1 把结束/).waitFor({ timeout: 120000 });
-        await sleep(400);
-        const readyBtn = page.getByRole("button", { name: "准备" });
+        // 取消托管，这样第 2 把进贡阶段不会自动代交，能清晰停留在“我”进贡的界面
+        const cancelAuto = page.getByRole("button", { name: "取消托管", exact: true });
+        if (await cancelAuto.count()) await cancelAuto.click();
+        await sleep(250);
+        const readyBtn = page.getByRole("button", { name: "准备", exact: true });
         if (await readyBtn.count()) await highlight(readyBtn, "提前开下一把", "top");
         await shot(page, "result");
 
-        // 8. 详情页：逐把记录
+        // 8. 真实第 2 把：进贡阶段（上一把乙队双下打 5 级，我是输方进贡人）
+        if (await readyBtn.count()) await readyBtn.click();
+        const tributeBtn = page.getByRole("button", { name: "进贡", exact: true });
+        await tributeBtn.waitFor({ timeout: 30000 });
+        await sleep(350);
+        await highlight(tributeBtn, "选中高亮的最大牌点「进贡」", "left");
+        await shot(page, "tribute");
+
+        // 9. 详情页：逐把记录（第 1 局已完成第 1 把）
         await page.goto(`${BASE_URL}/games/guandan/${gameId}`, { timeout: 60000 });
         await page.getByText("逐把记录").waitFor();
         await sleep(300);
         await highlight(page.getByRole("button", { name: "进入牌桌" }), "随时回到牌桌", "top");
         await shot(page, "detail");
 
-        // 9. 进贡阶段（我是进贡方）
-        modeRef.next = "force-tribute-me";
+        // 10. 第 2 局：真实打完第 1 把（甲队拿头游），第 2 把电脑进贡后我自然进入还贡阶段
         await page.goto(`${BASE_URL}/games/guandan`, { timeout: 60000 });
         await page.getByRole("button", { name: "新建线上牌局" }).first().click();
         await page.getByRole("button", { name: "创建并进入牌桌" }).click();
@@ -289,26 +307,15 @@ async function shot(page, name) {
             await sleep(350);
         }
         await page.getByRole("button", { name: "开局" }).click();
-        const tributeBtn = page.getByRole("button", { name: "进贡", exact: true });
-        await tributeBtn.waitFor({ timeout: 30000 });
-        await sleep(400);
-        await highlight(tributeBtn, "选中高亮的最大牌点「进贡」", "left");
-        await shot(page, "tribute");
-
-        // 10. 还贡阶段（我是还贡方）
-        modeRef.next = "force-return-me";
-        await page.goto(`${BASE_URL}/games/guandan`, { timeout: 60000 });
-        await page.getByRole("button", { name: "新建线上牌局" }).first().click();
-        await page.getByRole("button", { name: "创建并进入牌桌" }).click();
-        await addBot.first().waitFor({ timeout: 30000 });
-        for (let i = 0; i < 3; i += 1) {
-            await addBot.first().click();
-            await sleep(350);
-        }
-        await page.getByRole("button", { name: "开局" }).click();
+        await playBtn.waitFor({ timeout: 30000 });
+        await page.getByRole("button", { name: "托管", exact: true }).click();
+        await page.getByText(/第 1 把结束/).waitFor({ timeout: 120000 });
+        if (await cancelAuto.count()) await cancelAuto.click();
+        await sleep(250);
+        if (await readyBtn.count()) await readyBtn.click();
         const returnBtn = page.getByRole("button", { name: "还贡", exact: true });
         await returnBtn.waitFor({ timeout: 30000 });
-        await sleep(400);
+        await sleep(350);
         await highlight(returnBtn, "选中高亮的 2-10 牌点「还贡」", "left");
         await shot(page, "return");
 

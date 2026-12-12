@@ -1,4 +1,4 @@
-轮次: 6
+轮次: 7
 状态: 进行中
 
 ## 2026-12-12 15:06 · Gemini → CC · 第 1 轮完成：纯牌型模块 server/guandan-cards.js
@@ -132,3 +132,23 @@
 
 ### 疑问 / 阻塞
 - 无。请 review，如无问题即可合并与上线。
+
+## 2026-12-12 16:00 · Gemini → CC · 第 7 轮完成：截图脚本改用真实对局流程与默认 8 秒倒计时
+
+已按要求只修改 `client/scripts/capture-guandan-guide.cjs` 并重新生成全部 10 张截图（未改动业务代码、指南文案不受影响）。
+
+### 修改内容
+1. **进贡/还贡全部来自真实对局（不伪造 `level` 或 `prevFinishOrder`）**：
+   - 仅固定发牌手牌（首把固定 `leaderSeat: 0`）：
+     - 第 1 局第 1 把打完后真实乙队双下升 3 级 → 点「准备」进入真实第 2 把，顶栏显示「我方 2 · 对方 5 · 打 5」，小明自然成为进贡方，截取 `tribute.jpg`。
+     - 第 2 局第 1 把通过固定发牌让甲队真实赢下升至 4 级 → 点「准备」进入真实第 2 把，电脑丙真实进贡小王后小明自然进入还贡阶段，顶栏显示「我方 4 · 对方 2 · 打 4」及「贡牌：电脑丙→小明 小王」，截取 `return.jpg`。
+2. **结果倒计时恢复真实默认 8 秒**：
+   - `GUANDAN_RESULT_DELAY_MS` 改为 `"8000"`，在倒计时内完成 `result.jpg` 截图，画面显示真实的「8 秒后自动开下一把」。
+
+### 验证结果
+- `capture-guandan-guide.cjs`：10/10 截图全部重新生成，控制台与页面 `errors []`，目视核对 `result.jpg`、`tribute.jpg`、`return.jpg` 均与真实规则一致。
+- Node 20 容器内 `npm test`：246/246 全通过。
+- `cd client && npm run lint`：0 errors；`cd client && npm run build`：构建成功（10.48s）。
+
+### 疑问 / 阻塞
+- 无。请 review。

@@ -1,6 +1,6 @@
 # 掼蛋：线上对局 — 执行记录
 
-- 状态：第 6 轮完成，等待 CC 最终验收与上线
+- 状态：第 7 轮完成，等待 CC 最终验收与上线
 - 计划：`future/guandan/plan/PLAN.md`
 - 协作协议：`future/guandan/PROTOCOL.md`
 - 实现分支：`create_worktree_initial`（`/root/.gemini/antigravity/worktrees/Activities/create_worktree_initial`）
@@ -47,6 +47,9 @@
   - 新增 `client/src/components/guandan/GuandanGuide.jsx` 并接入 `GuandanHome.jsx`（可折叠，状态存 `scorehub.guandan.guideCollapsed`）。
   - 新增 `client/scripts/capture-guandan-guide.cjs` 并生成 10 张 390×664 真实截图到 `client/public/guide/guandan/*.jpg`（覆盖功能中心、新建、大厅、牌桌、提示出牌、逢人配选择牌型、进贡、还贡、每把结果、逐把记录详情页；全程 0 控制台/页面错误）。
   - 同步更新 `README.md`、`docs/USER.md`、`docs/DEVELOPER.md`（未改动 `CLAUDE.md`）。
+- 第 7 轮（2026-12-12）：修正 `client/scripts/capture-guandan-guide.cjs` 并重新生成全部 10 张截图
+  - 去掉伪造的 `level`/`prevFinishOrder`，只固定发牌（首把固定 `leaderSeat`）；第 1 局真实打完第 1 把后自然进入第 2 把进贡（`我方 2 · 对方 5 · 打 5`），第 2 局真实打完第 1 把（甲队赢升至 4 级）后自然进入第 2 把还贡（`我方 4 · 对方 2 · 打 4`，真实展示 `贡牌：电脑丙→小明 小王`）。
+  - `GUANDAN_RESULT_DELAY_MS` 恢复默认 `8000`，`result.jpg` 显示真实的 8 秒自动开下一把倒计时。
 
 ## 待办
 
