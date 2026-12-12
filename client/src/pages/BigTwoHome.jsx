@@ -81,6 +81,7 @@ export default function BigTwoHome() {
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const [guidePref, setGuidePref] = useState(readGuidePref);
     const [createMode, setCreateMode] = useState("offline");
+    const [guideTab, setGuideTab] = useState("offline");
     const [onlineForm, setOnlineForm] = useState({ turnSeconds: 30, allowGuests: true });
     const [form, setForm] = useState({
         name: "锄大D牌局",
@@ -196,7 +197,7 @@ export default function BigTwoHome() {
                     </Button>
                 </Stack>
 
-                <BigTwoGuide open={guideOpen} onToggle={toggleGuide} />
+                <BigTwoGuide open={guideOpen} onToggle={toggleGuide} tab={guideTab} onTabChange={setGuideTab} onCreate={mode => { openCreate(); setCreateMode(mode); }} />
                 <Paper elevation={0} sx={{ border: "1px solid #dfe7f0", borderTop: "3px solid #e04f36", borderRadius: "8px", mb: 2.5, overflow: "hidden" }}>
                     <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", bgcolor: "#fff" }}>
                         {[
