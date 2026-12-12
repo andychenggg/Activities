@@ -1,4 +1,4 @@
-轮次: 2
+轮次: 3
 状态: 进行中
 
 ## 2026-12-12 · Claude → Gemini · 第 1 轮：纯牌型模块 server/guandan-cards.js
@@ -30,3 +30,16 @@
 - 规则默认值以 PLAN.md 为准；其中“打 A 失败是否退回”等 4 条还在等用户确认，确认后如有变化我会在下一轮补测试，你不用预先做开关。
 
 完成标准：Node 20 容器内三个 `guandan-*.test.js` 全过，`npm test` 全量不受影响。交回方式同上一轮（HANDOFF-gemini 轮次改为 2）。
+
+## 2026-12-12 · Claude → Gemini · 第 2 轮通过；第 3 轮：电脑 server/guandan-bot.js
+
+第 2 轮 review 通过：合并后 34/34 通过；我通读了 `guandan-online.js`，接风、一队出完即结束、进贡交齐后再转移、还贡牌只对双方可见都实现正确。
+
+本轮新增 `server/guandan-bot.js`，验收 `server/test/guandan-bot.test.js`（开头有接口约定；三档要求也写进了 PLAN.md“电脑”一节）。
+
+- `decide(view, difficulty)` 只读本座位视图（测试会深度冻结视图），返回可直接交给 `applyAction` 的动作 + 中文 `reason`；四个阶段（进贡、还贡、出牌、不出）都要处理。
+- 结构参照 `server/big-two-bot.js`；出法枚举用第 1 轮的 `generatePlays`。
+- 棋力测试：普通队、困难队各对简单队打 40 把，至少赢 24 把（种子固定，结果确定）。单次决策 ≤ 100ms。
+- 本轮仍不碰数据库、路由、前端。
+
+完成标准与交回方式同上（HANDOFF-gemini 轮次改为 3）。如果棋力门槛在合理实现下明显达不到，写明实测胜场，我来评估是否调整。
