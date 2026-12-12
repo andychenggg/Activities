@@ -272,3 +272,156 @@ test('explanation text tells players the bot cannot see their cards', () => {
     assert.match(text, /从不把别人的手牌/);
     assert.deepEqual(bot.LEVELS, ['easy', 'normal', 'hard']);
 });
+
+const ranksOf = cards => cards.map(card => (card >= 52 ? card - 36 : Math.floor(card / 4) + 3)).sort((a, b) => a - b);
+
+test('a bomb is kept for last: bomb + a pair leads the pair, bomb + two plays leads one of them', () => {
+    for (const level of ['normal', 'hard']) {
+        const pairFirst = bot.decide(playingView({ me: hand(9, 9, 9, 9, 4, 4), counts: [6, 10, 10] }), level);
+        assert.deepEqual(ranksOf(pairFirst.cards), [4, 4], `${level}：先出对子，炸弹最后出才翻倍`);
+        assert.match(pairFirst.reason, /炸弹/);
+        const oneFirst = bot.decide(playingView({ me: hand(9, 9, 9, 9, 4, 6), counts: [6, 10, 10] }), level);
+        assert.deepEqual(ranksOf(oneFirst.cards), [4]);
+    }
+    // 对手剩的张数正好能接这手走完时，先炸再出
+    const risky = bot.decide(playingView({ me: hand(9, 9, 9, 9, 4, 4), counts: [6, 2, 10] }), 'normal');
+    assert.notDeepEqual(ranksOf(risky.cards), [4, 4]);
+});
+
+test('farmers feed a teammate who has two cards left with the smallest pair', () => {
+    const decision = bot.decide(playingView({ me: hand(3, 5, 5, 8, 8, 10, 12), mySeat: 1, landlord: 0, counts: [15, 7, 2] }), 'normal');
+    assert.deepEqual(ranksOf(decision.cards), [5, 5]);
+    assert.match(decision.reason, /队友只剩 2 张/);
+});
+
+test('a weak landlord keeps the big joker instead of beating a single 2', () => {
+    const weak = hand(17, 3, 5, 7, 9, 11, 4, 4, 8, 8, 6, 6);
+    const landlord = bot.decide(playingView({ me: weak, mySeat: 0, landlord: 0, counts: [12, 15, 17], lead: { seat: 1, cards: hand(15) } }), 'normal');
+    assert.equal(landlord.action, 'pass');
+    assert.match(landlord.reason, /牌力不够|小王/);
+});
+
+test('no skipping levels: with the small joker still out nobody spends the big joker on a single 2 or lower', () => {
+    const cards = hand(17, 3, 5, 7, 9, 11, 4, 4, 8, 8, 6, 6);
+    // 农民：地主出单 2，小王还在外面、地主还有 15 张 → 不拿大王去打
+    const farmer = bot.decide(playingView({ me: cards, mySeat: 1, landlord: 0, counts: [15, 12, 17], lead: { seat: 0, cards: hand(15) } }), 'hard');
+    assert.equal(farmer.action, 'pass');
+    assert.match(farmer.reason, /不越级/);
+    // 小王已经出过：大王就是最大的单张，照常压
+    const jokerGone = [{ seat_index: 2, action: 'play', cards: [52] }, { seat_index: 0, action: 'play', cards: hand(15) }];
+    const free = bot.decide(playingView({ me: cards, mySeat: 1, landlord: 0, counts: [15, 12, 16], lead: { seat: 0, cards: hand(15) }, history: jokerGone }), 'hard');
+    assert.deepEqual(free.cards, [53]);
+    // 地主快走完（3 张）：顾不上留大王
+    const urgent = bot.decide(playingView({ me: cards, mySeat: 1, landlord: 0, counts: [3, 12, 17], lead: { seat: 0, cards: hand(15) } }), 'normal');
+    assert.deepEqual(urgent.cards, [53]);
+    // 对方出单 A：手里有 2 用 2 压，不拿大王
+    const withTwo = hand(17, 15, 3, 5, 7, 9, 11, 4, 4, 8, 8, 6, 6);
+    const overAce = bot.decide(playingView({ me: withTwo, mySeat: 1, landlord: 0, counts: [15, 13, 17], lead: { seat: 0, cards: hand(14) } }), 'normal');
+    assert.equal(overAce.action, 'play');
+    assert.notDeepEqual(overAce.cards, [53]);
+});
+
+test('farmers lead pairs when the landlord just passed on a small pair', () => {
+    const pair = hand(6, 6);
+    const history = [
+        { seq: 1, seat_index: 2, action: 'play', cards: pair, combo: identify(pair)[0] },
+        { seq: 2, seat_index: 0, action: 'pass' },
+        { seq: 3, seat_index: 1, action: 'pass' },
+    ];
+    const me = hand(3, 5, 7, 9, 4, 4, 13, 15);
+    const plain = bot.decide(playingView({ me, mySeat: 1, landlord: 0, counts: [15, 8, 12] }), 'normal');
+    assert.deepEqual(ranksOf(plain.cards), [3], '没有线索时先调小单');
+    const dodge = bot.decide(playingView({ me, mySeat: 1, landlord: 0, counts: [15, 8, 12], history }), 'normal');
+    assert.deepEqual(ranksOf(dodge.cards), [4, 4]);
+    assert.match(dodge.reason, /对子没要/);
+});
+
+test('hard farmer: with the teammate as the main runner the door seat blocks the landlord', () => {
+    const me = hand(13, 3, 5, 7, 9, 4, 4, 8, 8, 10, 10);
+    const decision = bot.decide(playingView({ me, mySeat: 2, landlord: 0, counts: [15, 4, 11], lead: { seat: 0, cards: hand(12) } }), 'hard');
+    assert.deepEqual(ranksOf(decision.cards), [13]);
+    assert.match(decision.reason, /主跑/);
+});
+
+test('hard farmer next to the landlord keeps the smallest single for a teammate close to finishing', () => {
+    const decision = bot.decide(playingView({ me: hand(3, 5, 9, 11, 4, 4), mySeat: 1, landlord: 0, counts: [15, 6, 4] }), 'hard');
+    assert.deepEqual(ranksOf(decision.cards), [5]);
+    assert.match(decision.reason, /留着/);
+    const normal = bot.decide(playingView({ me: hand(3, 5, 9, 11, 4, 4), mySeat: 1, landlord: 0, counts: [15, 6, 4] }), 'normal');
+    assert.deepEqual(ranksOf(normal.cards), [3]);
+});
+
+test('auto-play is the simplest strategy: smallest legal play or pass, never bids or doubles', () => {
+    const lead = (cards, seat = 0) => ({ seat, cards });
+    assert.deepEqual(ranksOf(bot.decideAutoPlay(playingView({ me: hand(3, 6, 6, 8), mySeat: 1 })).cards), [3]);
+    assert.deepEqual(ranksOf(bot.decideAutoPlay(playingView({ me: hand(3, 6, 6, 8), mySeat: 1, lead: lead(hand(5, 5)) })).cards), [6, 6]);
+    assert.equal(bot.decideAutoPlay(playingView({ me: hand(3, 6, 6, 8), mySeat: 1, lead: lead(hand(13, 13)) })).action, 'pass');
+    // 队友出的也压（托管不分队友），炸弹排在普通牌后面
+    assert.deepEqual(ranksOf(bot.decideAutoPlay(playingView({ me: hand(3, 6, 9, 9, 9, 9), mySeat: 1, lead: lead(hand(5), 2) })).cards), [6]);
+    assert.deepEqual(ranksOf(bot.decideAutoPlay(playingView({ me: hand(3, 6, 9, 9, 9, 9), mySeat: 1, lead: lead(hand(10)) })).cards), [9, 9, 9, 9]);
+    const bidding = playingView({ me: hand(17, 16, 15, 15), mySeat: 1 });
+    bidding.hand.status = 'bidding';
+    assert.deepEqual(bot.decideAutoPlay(bidding).value, 0);
+    bidding.hand.status = 'doubling';
+    assert.equal(bot.decideAutoPlay(bidding).action, 'double');
+    assert.equal(bot.decideAutoPlay(bidding).value, 0);
+});
+
+test('farmers infer landlord cards from the shown bottom cards (and, on hard, from a teammate pair)', () => {
+    // 我是座位 2（农民），队友座位 1 出过对 Q，我手里一张 Q：剩下那张 Q 只能在地主手里
+    const view = playingView({
+        me: [c(12, 2), ...hand(3, 5, 9)], mySeat: 2, landlord: 0, counts: [15, 12, 4],
+        history: [{ seat_index: 1, action: 'play', cards: [c(12, 0), c(12, 1)], combo: identify([c(12, 0), c(12, 1)])[0] }],
+    });
+    view.hand.bottom_cards = [c(14, 0), c(7, 0), c(7, 1)];
+    const hard = bot.landlordKnownRanks(view, true);
+    assert.equal(hard.get(12), 1, '对 Q 出了、我有一张，剩下的 Q 在地主手里');
+    assert.equal(hard.get(7), 2, '底牌两张 7');
+    assert.equal(hard.get(14), 1);
+    const normal = bot.landlordKnownRanks(view, false);
+    assert.equal(normal.get(12), undefined, '普通只看底牌');
+    // 地主出掉的底牌不再算
+    view.hand.history.push({ seat_index: 0, action: 'play', cards: [c(14, 0)], combo: identify([c(14, 0)])[0] });
+    assert.equal(bot.landlordKnownRanks(view, false).get(14), undefined);
+});
+
+test('the landlord plays shown bottom cards first among cards of the same rank', () => {
+    const me = [c(5, 0), c(5, 1), c(9, 0), c(9, 3), c(13, 0)];
+    const view = playingView({ me, mySeat: 0, landlord: 0, counts: [5, 17, 17] });
+    view.hand.bottom_cards = [c(9, 3), c(13, 0), c(3, 0)];
+    const decision = bot.decideAutoPlay(playingView({ me, mySeat: 0, landlord: 0, counts: [5, 17, 17], lead: { seat: 1, cards: hand(8) } }));
+    assert.deepEqual(ranksOf(decision.cards), [9]);
+    const withBottom = bot.decideAutoPlay({ ...view, hand: { ...view.hand, lead: { seat_index: 1, cards: hand(8), combo: identify(hand(8))[0] } } });
+    assert.deepEqual(withBottom.cards, [c(9, 3)], '同是 9，先出底牌那张');
+});
+
+test('hard door seat blocks a card it knows the landlord holds (bottom card or deduced from a teammate pair)', () => {
+    const play = (cards, seat) => ({ seat_index: seat, action: 'play', cards, combo: identify(cards)[0] });
+    // 底牌里有 K：队友出单 J，门板顶 K（不用 Q，地主拿 K 就能压），普通档不管
+    const view = playingView({ me: hand(3, 5, 7, 9, 12, 13, 14), mySeat: 2, landlord: 0, counts: [15, 12, 7], lead: { seat: 1, cards: hand(11) } });
+    view.hand.bottom_cards = [c(13, 1), c(4, 1), c(6, 1)];
+    const hard = bot.decide(view, 'hard');
+    assert.deepEqual(ranksOf(hard.cards), [13]);
+    assert.match(hard.reason, /卡住/);
+    assert.equal(bot.decide(view, 'normal').action, 'pass');
+    // 队友出过对 Q、我有一张 Q：剩下那张 Q 在地主手里，队友出单 J 时门板用 Q 卡住
+    const deduced = playingView({
+        me: [c(12, 2), ...hand(3, 5, 7, 9, 14)], mySeat: 2, landlord: 0, counts: [15, 10, 6],
+        lead: { seat: 1, cards: hand(11) },
+        history: [play([c(12, 0), c(12, 1)], 1), { seat_index: 2, action: 'pass' }, { seat_index: 0, action: 'pass' }, play(hand(11), 1)],
+    });
+    deduced.hand.bottom_cards = [c(4, 1), c(6, 1), c(8, 1)];
+    const decision = bot.decide(deduced, 'hard');
+    assert.deepEqual(ranksOf(decision.cards), [12]);
+    assert.match(decision.reason, /队友出过/);
+});
+
+test('the door seat leads a middle single (9-J) instead of the smallest; the other farmer still leads small', () => {
+    const cards = hand(3, 5, 10, 7, 7, 13, 13, 17);
+    const door = bot.decide(playingView({ me: cards, mySeat: 2, landlord: 0, counts: [17, 17, 8] }), 'normal');
+    assert.equal(door.action, 'play');
+    assert.deepEqual(ranksOf(door.cards), [10]);
+    assert.match(door.reason, /门板/);
+    const other = bot.decide(playingView({ me: cards, mySeat: 1, landlord: 0, counts: [17, 8, 17] }), 'normal');
+    assert.deepEqual(ranksOf(other.cards), [3]);
+});

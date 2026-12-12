@@ -246,7 +246,10 @@ test('online dou dizhu: lobby, privacy, bots, turn order, scoring and guest rule
                 : [beforeTimeout.table.hand.current_seat];
             const later = service.buildResponse(gameId, { userId: null, participantToken: guestToken }, humanTurn + 1);
             waiting.filter(seat => seat !== 2).forEach(seat => assert.equal(later.players[seat].auto_play, true, `座位 ${seat} 超时后应进入托管`));
-            assert.ok(later.table.hand.history.some(item => item.action === 'timeout'));
+            // 托管一律不叫：叫分阶段超时后可能三家都不叫而重新发牌（新开一把），所以到这局的每一把记录里找“超时”
+            const timedOut = serviceDb.prepare('SELECT state_json FROM dou_dizhu_online_hands WHERE game_id = ?').all(gameId)
+                .some(row => JSON.parse(row.state_json).history.some(item => item.action === 'timeout'));
+            assert.ok(timedOut || later.table.hand.history.some(item => item.action === 'timeout'));
         }
         serviceDb.close();
 
@@ -391,6 +394,62 @@ test('a seated player can pause: bots, timeouts and the next hand all wait, and 
         assert.throws(() => service.executeCommand(id, me, { command: 'resume', expectedRevision: snap.game.revision }, later), /没有暂停/);
     } finally {
         delete process.env.DOU_DIZHU_BOT_DELAY_MS;
+        db.close();
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+});
+
+test('pause, resume and cancel auto-play still work while bots keep moving; stale plays are still rejected', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scorehub-ddz-intent-'));
+    const db = new Database(path.join(tempDir, 'intent.db'));
+    db.pragma('foreign_keys = ON');
+    db.transaction(() => initializeFreshDatabase(db))();
+    db.prepare(`INSERT INTO users (username, password, role, nickname) VALUES ('host', 'x', 'user', '房主')`).run();
+    process.env.DOU_DIZHU_BOT_DELAY_MS = '1000';
+    process.env.DOU_DIZHU_RESULT_DELAY_MS = '5000';
+    const { createOnlineService } = require('../dou-dizhu-online-routes');
+    const service = createOnlineService(db);
+    try {
+        const host = { userId: 1 };
+        const { id } = service.createGame({ userId: 1, nickname: '房主' }, {});
+        let now = 3_000_000;
+        let snap = service.buildResponse(id, host, now);
+        [1, 2].forEach(seatIndex => {
+            service.executeCommand(id, host, { command: 'add_bot', seatIndex, level: 'normal', expectedRevision: snap.game.revision }, now);
+            snap = service.buildResponse(id, host, now);
+        });
+        service.executeCommand(id, host, { command: 'start', expectedRevision: snap.game.revision }, now);
+        snap = service.buildResponse(id, host, now);
+        service.executeCommand(id, host, { command: 'set_auto', on: true, expectedRevision: snap.game.revision }, now);
+        snap = service.buildResponse(id, host, now);
+        const seen = snap.game.revision;
+
+        // 三个座位都在自动出牌：点击到达时电脑已经又出了牌，暂停仍然成功
+        now += 1500;
+        service.executeCommand(id, host, { command: 'pause', expectedRevision: seen }, now);
+        snap = service.buildResponse(id, host, now);
+        assert.equal(snap.game.paused, true, '旧 revision 也能暂停');
+        assert.ok(snap.game.revision > seen + 1, '期间电脑确实推进过');
+        service.executeCommand(id, host, { command: 'resume', expectedRevision: seen }, now);
+        now += 5000;
+        service.executeCommand(id, host, { command: 'set_auto', on: false, expectedRevision: seen }, now);
+        snap = service.buildResponse(id, host, now);
+        assert.equal(snap.players.find(seat => seat.seat_index === 0).auto_play, false, '取消托管成功');
+
+        // 请求里顺带推进之前的 revision 仍可用于出牌：玩家看到的就是那个局面
+        const later = now + 60_000;
+        const before = service.buildResponse(id, host, now).game.revision;
+        const hand = db.prepare(`SELECT state_json FROM dou_dizhu_online_hands WHERE game_id = ? ORDER BY id DESC LIMIT 1`).get(id);
+        const state = JSON.parse(hand.state_json);
+        if (state.status === 'playing' && state.currentSeat === 0 && state.lead && state.lead.seat_index !== 0) {
+            service.executeCommand(id, host, { command: 'pass', expectedRevision: before }, now);
+        }
+        // 出牌仍受乐观锁保护：拿很旧的 revision 出牌被拒
+        service.buildResponse(id, host, later);
+        assert.throws(() => service.executeCommand(id, host, { command: 'pass', expectedRevision: seen }, later), /状态已更新/);
+    } finally {
+        delete process.env.DOU_DIZHU_BOT_DELAY_MS;
+        delete process.env.DOU_DIZHU_RESULT_DELAY_MS;
         db.close();
         fs.rmSync(tempDir, { recursive: true, force: true });
     }

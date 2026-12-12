@@ -205,10 +205,10 @@ function createOnlineService(db) {
     // 电脑（或托管）为该座位做决定：输入只有 buildSeatView 的输出。
     function automatedMove(game, hand, state, seat, now, actor) {
         const view = engine.buildSeatView(state, seat.seat_index);
-        const level = Number(seat.is_bot) ? seat.bot_level || 'normal' : 'normal';
         let decision;
         try {
-            decision = bot.decide(view, level);
+            // 电脑按自己的难度；真人托管（含超时转托管）用最简单的打法：有能出的最小牌就出，没有就不出
+            decision = Number(seat.is_bot) ? bot.decide(view, seat.bot_level || 'normal') : bot.decideAutoPlay(view);
             const { reason, ...action } = decision;
             applyAndPersist(game, hand, state, seat.seat_index, action, { actor, reason }, now);
         } catch (error) {
@@ -339,16 +339,23 @@ function createOnlineService(db) {
         })();
     }
 
+    // 托管开关、暂停/继续、准备、结束牌局只表达意图，与当前局面无关，不做乐观锁比较
+    const INTENT_COMMANDS = new Set(['set_auto', 'pause', 'resume', 'ready', 'end_game']);
+
     function executeCommand(gameId, identityInput, body, now = Date.now()) {
         return db.transaction(() => {
             const game = getGame(gameId);
             if (!game) throw new OnlineError(404, '牌局不存在');
+            // 惰性推进前的 revision：玩家看到的是推进前的局面，请求里顺带推进的电脑/超时动作不应让他的操作作废，
+            // 否则电脑刚出完牌时点暂停、取消托管都会撞上 409。
+            const baseRevision = Number(game.revision);
             tick(game, now);
             const identity = resolveIdentity(game, identityInput);
             const command = body?.command;
             const expected = Number(body?.expectedRevision);
             if (!Number.isSafeInteger(expected) || expected < 0) throw new OnlineError(400, '缺少有效的 revision');
-            if (expected !== Number(game.revision)) throw new OnlineError(409, '牌局状态已更新，请刷新后重试', { revision: game.revision });
+            const stale = expected !== baseRevision && expected !== Number(game.revision);
+            if (stale && !INTENT_COMMANDS.has(command)) throw new OnlineError(409, '牌局状态已更新，请刷新后重试', { revision: game.revision });
             if (game.status !== 'active') throw new OnlineError(409, '牌局已经结束');
 
             if (command === 'rotate_invite') {
@@ -453,7 +460,10 @@ function createOnlineService(db) {
                 db.prepare(`UPDATE dou_dizhu_players SET auto_play = ? WHERE id = ?`).run(body.on ? 1 : 0, seat.id);
                 if (!body.on && state.currentSeat === seat.seat_index) saveHand(hand, state, game, now);
                 if (body.on) db.prepare(`UPDATE dou_dizhu_online_hands SET turn_started_ms = MIN(turn_started_ms, ?) WHERE id = ?`).run(now, hand.id);
-                return { revision: bumpRevision(game) };
+                const revision = bumpRevision(game);
+                // 开托管时如果正轮到自己且已经等过电脑思考时间，同一个请求里就让电脑代打，不用等下一次轮询
+                if (body.on) tick(game, now);
+                return { revision: Math.max(revision, Number(game.revision)) };
             }
             if (command === 'ready') {
                 if (state.status !== 'finished') throw new OnlineError(409, '这一把还没结束');
