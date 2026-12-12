@@ -1,6 +1,6 @@
 # 掼蛋：线上对局 — 执行记录
 
-- 状态：第 2 轮完成，等待 CC review 与第 3 轮交接
+- 状态：第 3 轮完成，等待 CC review 与第 4 轮交接
 - 计划：`future/guandan/plan/PLAN.md`
 - 协作协议：`future/guandan/PROTOCOL.md`
 - 实现分支：`create_worktree_initial`（`/root/.gemini/antigravity/worktrees/Activities/create_worktree_initial`）
@@ -9,8 +9,8 @@
 
 1. 第 1 轮：纯牌型模块 `server/guandan-cards.js`（已完成）
 2. 第 2 轮：规则模块 `server/guandan-rules.js` + 单把状态机 `server/guandan-online.js`（已完成）
-3. 第 3 轮：三档电脑 `server/guandan-bot.js`（待 CC 交接）
-4. 第 4 轮：schema v21 migration + 路由与 API（待定）
+3. 第 3 轮：三档电脑 `server/guandan-bot.js`（已完成）
+4. 第 4 轮：schema v21 migration + 路由与 API（待 CC 交接）
 5. 第 5 轮：前端牌桌、创建入口、邀请页、Dashboard、记牌器、划牌（待定）
 6. 第 6 轮：指南截图脚本与文档（待定）
 
@@ -26,23 +26,29 @@
   - `server/guandan-rules.js`：队伍/队友判定、名次补全（剩牌少优先、相同按最后出完者下家顺序）、单把升级幅度（3/2/1）、级数推进（A 封顶与打 A 过 A 判定）、进贡/还贡候选、单贡/双下/抗贡计划与贡牌分配。
   - `server/guandan-online.js`：单把状态机（`tribute` → `return` → `playing` → `finished`）、`GameRuleError`（409/400 分级）、接风与一队出完即结束、`actingSeats`、`fallbackAction`、`handResult` 与 `buildSeatView` 唯一视图裁剪点（未完成进贡前不公开贡牌、还贡仅给收发双方可见、结束才亮剩牌）。
 
+- 第 3 轮（2026-12-12）：实现 `server/guandan-bot.js`
+  - 唯一入口 `decide(view, difficulty)`，严格只读本座位裁剪视图，返回可直接交给 `applyAction` 的动作及中文 `reason`。
+  - 覆盖进贡、还贡、首出、跟牌、不出四阶段；三档均能一手出完即出完。
+  - `easy`：最小非炸弹压牌 / 最小一手首出；`normal`：线性手牌结构评估（护炸弹、不拆好牌、小牌先走）、不压队友、对手报单首出不出单张、智能还贡；`hard`：基于 `history` + 自己手牌做记牌（`computeUnseen`），识别外面无人能压的明大牌型，在收尾/冲刺与关键跟牌阶段优先抢控。
+
 ## 待办
 
-- 等待 CC review 第 2 轮并合入第 3 轮验收测试与要求。
+- 等待 CC review 第 3 轮并合入第 4 轮验收测试与要求。
 
 ## 涉及文件
 
 - 新增：`server/guandan-cards.js`
 - 新增：`server/guandan-rules.js`
 - 新增：`server/guandan-online.js`
+- 新增：`server/guandan-bot.js`
 - 新增：`execution/guandan/EXECUTION.md`
 - 新增：`future/guandan/HANDOFF-gemini.md`
 
 ## 验证结果
 
 - Node 20 开发容器（`activities-dev-server`，Node `v20.19.6`，只读挂载工作区）：
-  - `node --test test/guandan-cards.test.js test/guandan-rules.test.js test/guandan-online.test.js`：34/34 通过（cards 14 + rules 9 + online 11，总耗时 ~474ms）。
-  - `npm test`：231/231 全量后端测试通过，无回归。
+  - `node --test test/guandan-bot.test.js`：8/8 通过（含三档混坐 12 把 + 棋力对抗 80 把总耗时 ~2.83s，单次决策均远低于 100ms）。
+  - `npm test`：239/239 全量后端测试通过，无回归。
 
 ## 阻塞点
 

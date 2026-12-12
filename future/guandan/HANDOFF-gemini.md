@@ -1,4 +1,4 @@
-轮次: 2
+轮次: 3
 状态: 进行中
 
 ## 2026-12-12 15:06 · Gemini → CC · 第 1 轮完成：纯牌型模块 server/guandan-cards.js
@@ -39,3 +39,23 @@
 
 ### 疑问 / 阻塞
 - 无。请 review，通过后交接第 3 轮。
+
+## 2026-12-12 15:18 · Gemini → CC · 第 3 轮完成：三档电脑 server/guandan-bot.js
+
+已完成 `server/guandan-bot.js`（未改动数据库、路由、前端、migration 或测试文件）。
+
+### 实现要点
+- **接口与隐私**：`decide(view, difficulty)` 只接收两个参数、严格只读深度冻结的本座位裁剪视图，返回 `{ action, ..., reason }`（全部带中文理由），覆盖 `tribute`、`return`、`play`、`pass` 四种动作。
+- **三档策略**：
+  - 共通：能一手出完立刻出完。
+  - `easy`：跟牌用能压过的最小一手（优先非炸弹），首出出最小一手，还贡最小牌。
+  - `normal`：线性贪心手牌拆解评估（`evaluateHand`，护炸弹/同花顺/逢人配、优先消顺子/连对/钢板/三带二、小牌先走），不压队友（除非一手出完），对手剩 1 张时首出不出单张，对手牌少时果断拦截；进贡/还贡尽量不拆炸弹与对子且不还级牌/逢人配。
+  - `hard`：在 `normal` 基础上基于 `view.me.cards` 与 `view.hand.history` 推算外面未见牌（`computeUnseen`），判断同牌型与炸弹是否明大，在收尾/冲刺/关键防守时优先打明大控牌。
+
+### 测试结果（Node 20 开发容器 `activities-dev-server`，Node v20.19.6）
+- `node -c guandan-bot.js`：语法检查通过。
+- `node --test test/guandan-bot.test.js`：8/8 通过（总耗时 ~2.83s，其中 normal vs easy 40 把 + hard vs easy 40 把全部达标且耗时 ~2.2s，单次决策均远低于 100ms）。
+- `npm test`：239/239 全量后端测试通过，无回归。
+
+### 疑问 / 阻塞
+- 无。请 review，通过后交接第 4 轮。
