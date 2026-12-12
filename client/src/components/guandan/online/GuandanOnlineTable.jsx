@@ -222,7 +222,10 @@ export default function GuandanOnlineTable({
 
     const myTeam = isSeated ? teamOf(viewerSeat) : 0;
     const oppTeam = 1 - myTeam;
-    const headerLevelText = isSeated
+    const headerLevelShort = isSeated
+        ? `我方 ${rankLabel(game.team_levels[myTeam])} · 对方 ${rankLabel(game.team_levels[oppTeam])} · 打 ${rankLabel(level)}`
+        : `甲 ${rankLabel(game.team_levels[0])} · 乙 ${rankLabel(game.team_levels[1])} · 打 ${rankLabel(level)}`;
+    const headerLevelFull = isSeated
         ? `我方 ${rankLabel(game.team_levels[myTeam])} 级 · 对方 ${rankLabel(game.team_levels[oppTeam])} 级 · 本把打 ${rankLabel(level)}`
         : `甲队 ${rankLabel(game.team_levels[0])} 级 · 乙队 ${rankLabel(game.team_levels[1])} 级 · 本把打 ${rankLabel(level)}`;
 
@@ -349,18 +352,20 @@ export default function GuandanOnlineTable({
         >
             {/* 顶部信息栏 */}
             <Stack
+                data-guide="topbar"
                 direction="row"
                 alignItems="center"
                 spacing={0.5}
                 sx={{ px: 1, py: 0.75, bgcolor: "rgba(0,0,0,.32)", borderBottom: "1px solid rgba(255,255,255,.12)", flexShrink: 0 }}
             >
                 {onBack && (
-                    <IconButton size="small" onClick={onBack} aria-label="返回" sx={{ color: "#fff" }}>
+                    <IconButton size="small" onClick={onBack} aria-label="返回" sx={{ color: "#fff", flexShrink: 0 }}>
                         <ArrowBackIcon fontSize="small" />
                     </IconButton>
                 )}
-                <Typography noWrap sx={{ fontWeight: 900, fontSize: { xs: 12.5, sm: 14 }, flexGrow: 1 }}>
-                    {headerLevelText}
+                <Typography sx={{ fontWeight: 900, fontSize: { xs: 12.5, sm: 14 }, flexGrow: 1, whiteSpace: "nowrap", minWidth: 0 }}>
+                    <Box component="span" sx={{ display: { xs: "inline", sm: "none" } }}>{headerLevelShort}</Box>
+                    <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>{headerLevelFull}</Box>
                 </Typography>
                 {deadlineLeftSec !== null && (
                     <Chip
@@ -368,6 +373,7 @@ export default function GuandanOnlineTable({
                         label={`${deadlineLeftSec}s`}
                         sx={{
                             height: 22,
+                            flexShrink: 0,
                             fontWeight: 900,
                             bgcolor: deadlineLeftSec <= 5 ? "#dc2626" : "rgba(255,255,255,.18)",
                             color: "#fff",
@@ -377,32 +383,34 @@ export default function GuandanOnlineTable({
                 <Button
                     size="small"
                     variant="text"
-                    startIcon={showCounter ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
+                    aria-label="记牌器"
                     onClick={() => setShowCounter(v => !v)}
-                    sx={{ color: "#fff", minWidth: "auto", px: 0.75, fontSize: 12 }}
+                    sx={{ color: "#fff", minWidth: 32, px: { xs: 0.5, sm: 1 }, fontSize: 12, whiteSpace: "nowrap", flexShrink: 0 }}
                 >
-                    记牌器
+                    {showCounter ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
+                    <Box component="span" sx={{ ml: 0.4, display: { xs: "none", sm: "inline" } }}>记牌器</Box>
                 </Button>
                 {isSeated && game.status === "playing" && (
                     <Button
                         size="small"
                         variant="outlined"
-                        startIcon={game.paused ? <PlayArrowIcon fontSize="small" /> : <PauseIcon fontSize="small" />}
+                        aria-label={game.paused ? "继续" : "暂停"}
                         disabled={busy}
                         onClick={() => run(game.paused ? "resume" : "pause")}
-                        sx={{ color: "#fff", borderColor: "rgba(255,255,255,.35)", minWidth: "auto", px: 1, fontSize: 12 }}
+                        sx={{ color: "#fff", borderColor: "rgba(255,255,255,.35)", minWidth: 32, px: { xs: 0.5, sm: 1 }, fontSize: 12, whiteSpace: "nowrap", flexShrink: 0 }}
                     >
-                        {game.paused ? "继续" : "暂停"}
+                        {game.paused ? <PlayArrowIcon fontSize="small" /> : <PauseIcon fontSize="small" />}
+                        <Box component="span" sx={{ ml: 0.35, display: { xs: "none", sm: "inline" } }}>{game.paused ? "继续" : "暂停"}</Box>
                     </Button>
                 )}
-                <IconButton size="small" aria-label="更多菜单" onClick={e => setMenuAnchor(e.currentTarget)} sx={{ color: "#fff" }}>
+                <IconButton size="small" aria-label="更多菜单" onClick={e => setMenuAnchor(e.currentTarget)} sx={{ color: "#fff", flexShrink: 0 }}>
                     <MoreVertIcon fontSize="small" />
                 </IconButton>
             </Stack>
 
             {/* 记牌器 */}
             {showCounter && hand && (
-                <Box sx={{ pt: 0.5, flexShrink: 0 }}>
+                <Box data-guide="counter" sx={{ pt: 0.5, flexShrink: 0 }}>
                     <CardCounter myCards={myCards} history={history} level={level} />
                 </Box>
             )}
@@ -530,34 +538,36 @@ export default function GuandanOnlineTable({
                                     {lastRecord.anti_tribute ? "（本把抗贡）" : ""}
                                 </Typography>
                             )}
-                            <Stack spacing={1}>
-                                {[0, 1, 2, 3].map(seatIdx => {
-                                    const sv = seatViewOf(seatIdx);
-                                    const p = playerOf(seatIdx);
-                                    return (
-                                        <Stack key={seatIdx} spacing={0.5} sx={{ p: 1, borderRadius: 1.5, bgcolor: "rgba(255,255,255,.08)" }}>
-                                            <Stack direction="row" justifyContent="space-between" alignItems="center">
-                                                <Typography sx={{ fontWeight: 800, fontSize: 13.5 }}>
-                                                    {p?.name || `${seatIdx + 1} 号位`}（{seatIdx % 2 === 0 ? "甲队" : "乙队"}）
-                                                </Typography>
-                                                <Chip
-                                                    size="small"
-                                                    label={sv?.finish_rank ? FINISH_LABELS[sv.finish_rank] : "-"}
-                                                    sx={{ bgcolor: sv?.finish_rank === 1 ? "#f59e0b" : "rgba(255,255,255,.2)", color: sv?.finish_rank === 1 ? "#1c1917" : "#fff", fontWeight: 900 }}
-                                                />
+                            <Stack spacing={0.65}>
+                                {[0, 1, 2, 3]
+                                    .sort((a, b) => (seatViewOf(a)?.finish_rank ?? 9) - (seatViewOf(b)?.finish_rank ?? 9))
+                                    .map(seatIdx => {
+                                        const sv = seatViewOf(seatIdx);
+                                        const p = playerOf(seatIdx);
+                                        return (
+                                            <Stack key={seatIdx} spacing={0.35} sx={{ px: 1, py: 0.65, borderRadius: 1.5, bgcolor: "rgba(255,255,255,.08)" }}>
+                                                <Stack direction="row" justifyContent="space-between" alignItems="center">
+                                                    <Typography sx={{ fontWeight: 800, fontSize: 13 }}>
+                                                        {p?.name || `${seatIdx + 1} 号位`}（{seatIdx % 2 === 0 ? "甲队" : "乙队"}）
+                                                    </Typography>
+                                                    <Chip
+                                                        size="small"
+                                                        label={sv?.finish_rank ? FINISH_LABELS[sv.finish_rank] : "-"}
+                                                        sx={{ height: 20, bgcolor: sv?.finish_rank === 1 ? "#f59e0b" : "rgba(255,255,255,.2)", color: sv?.finish_rank === 1 ? "#1c1917" : "#fff", fontWeight: 900 }}
+                                                    />
+                                                </Stack>
+                                                {sv?.remaining_cards?.length > 0 ? (
+                                                    <CardRow cards={sv.remaining_cards} size="xs" overlap={0.54} fit level={level} sx={{ justifyContent: "flex-start" }} />
+                                                ) : (
+                                                    <Typography sx={{ fontSize: 11, color: "#94a3b8" }}>已出完</Typography>
+                                                )}
                                             </Stack>
-                                            {sv?.remaining_cards?.length > 0 ? (
-                                                <CardRow cards={sv.remaining_cards} size="xs" overlap={0.5} fit level={level} sx={{ justifyContent: "flex-start" }} />
-                                            ) : (
-                                                <Typography sx={{ fontSize: 11.5, color: "#94a3b8" }}>已出完</Typography>
-                                            )}
-                                        </Stack>
-                                    );
-                                })}
+                                        );
+                                    })}
                             </Stack>
                         </Stack>
 
-                        <Stack direction="row" spacing={1} justifyContent="flex-end" alignItems="center" sx={{ mt: 2 }}>
+                        <Stack direction="row" spacing={1} justifyContent="flex-end" alignItems="center" sx={{ mt: 1 }}>
                             {game.status === "playing" && nextHandSec !== null && (
                                 <Typography sx={{ fontSize: 12.5, color: "#cbd5e1", mr: "auto" }}>
                                     {nextHandSec} 秒后自动开下一把
@@ -587,7 +597,23 @@ export default function GuandanOnlineTable({
             {/* 底部操作区与手牌 */}
             <Box sx={{ bgcolor: "rgba(0,0,0,.38)", borderTop: "1px solid rgba(255,255,255,.14)", px: 1, pt: 0.75, pb: 1.25, flexShrink: 0 }}>
                 {/* 操作按钮栏 */}
-                <Stack direction="row" spacing={0.75} alignItems="center" justifyContent="center" flexWrap="wrap" useFlexGap sx={{ mb: 0.75 }}>
+                <Stack
+                    data-guide="actions"
+                    direction="row"
+                    spacing={0.75}
+                    alignItems="center"
+                    justifyContent="center"
+                    flexWrap="wrap"
+                    useFlexGap
+                    sx={{
+                        mb: 0.75,
+                        "& .MuiButton-root.Mui-disabled": {
+                            color: "rgba(255,255,255,.42)",
+                            borderColor: "rgba(255,255,255,.2)",
+                            bgcolor: "rgba(255,255,255,.08)",
+                        },
+                    }}
+                >
                     {isSeated && game.status === "playing" && phase === "tribute" && myTurn && (
                         <Button variant="contained" color="warning" disabled={busy || selected.length !== 1 || !tributeAllowed.has(selected[0])} onClick={handleTribute}>
                             进贡
@@ -634,6 +660,7 @@ export default function GuandanOnlineTable({
                 {/* 本人手牌（点选 + 横向划牌） */}
                 {isSeated ? (
                     <Stack
+                        data-guide="hand"
                         spacing={0.5}
                         onPointerMove={handleHandPointerMove}
                         onPointerUp={handleHandPointerUp}
@@ -691,13 +718,11 @@ export default function GuandanOnlineTable({
                 {detailPath && onNavigate && (
                     <MenuItem onClick={() => { setMenuAnchor(null); onNavigate(detailPath); }}>牌局详情</MenuItem>
                 )}
+                {snapshot.viewer.can_manage && game.status !== "completed" && <Divider />}
                 {snapshot.viewer.can_manage && game.status !== "completed" && (
-                    <>
-                        <Divider />
-                        <MenuItem onClick={() => { setMenuAnchor(null); run("end_game"); }} sx={{ color: "error.main", fontWeight: 700 }}>
-                            结束牌局
-                        </MenuItem>
-                    </>
+                    <MenuItem onClick={() => { setMenuAnchor(null); run("end_game"); }} sx={{ color: "error.main", fontWeight: 700 }}>
+                        结束牌局
+                    </MenuItem>
                 )}
             </Menu>
 

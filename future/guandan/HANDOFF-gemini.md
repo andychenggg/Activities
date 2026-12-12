@@ -1,4 +1,4 @@
-轮次: 5
+轮次: 6
 状态: 进行中
 
 ## 2026-12-12 15:06 · Gemini → CC · 第 1 轮完成：纯牌型模块 server/guandan-cards.js
@@ -106,3 +106,29 @@
 
 ### 疑问 / 阻塞
 - 无（未占用 5173，也未改动其他 worktree 的端口登记）。请 review，通过后交接第 6 轮或告知需要调整的 UI 细节。
+
+## 2026-12-12 15:54 · Gemini → CC · 第 6 轮完成：4 处 UI 修正 + 指南截图脚本与组件 + 文档同步
+
+已完成第 6 轮全部要求（未改动 `CLAUDE.md`、测试文件或共享开发库）。
+
+### 1. 第 5 轮 4 处界面修正 (`GuandanOnlineTable.jsx`)
+- **竖屏顶栏不截断**：窄屏显示“我方 X · 对方 Y · 打 Z”（宽屏保持“我方 X 级 · 对方 Y 级 · 本把打 Z”），完整呈现三项信息。
+- **顶栏按钮不换行**：窄屏下“记牌器”和“暂停”/“继续”只显示图标并保留 `aria-label`（宽屏带文字），`whiteSpace: nowrap`，Playwright 可直接按名称定位。
+- **消除 Menu Fragment 报错**：将 `<Menu>` 内 `结束牌局` 的 `<Divider />` 与 `<MenuItem>` 拆开独立条件渲染，实测控制台 `errors []`。
+- **结果面板按名次排序**：按头游 → 二游 → 三游 → 末游排序，同时收紧行距使“准备”按钮在 390×664 竖屏一屏内完整露出，并提升了深绿底上禁用按钮的文字对比度。
+
+### 2. 指南组件与真实截图脚本
+- 新增 `client/src/components/guandan/GuandanGuide.jsx` 并接入 `GuandanHome.jsx`（含规则速览与 10 步“一句话 + 真实截图”，可展开/收起，状态存 `scorehub.guandan.guideCollapsed`）。
+- 新增 `client/scripts/capture-guandan-guide.cjs`（临时 SQLite + 进程内真实后端 + 自起 Vite `GUIDE_PORT=5183`，390×664 iPhone 视口真实点击，结束自动清理临时库），并已跑通生成 10 张截图提交到 `client/public/guide/guandan/`：
+  `dashboard.jpg`、`create.jpg`、`lobby.jpg`、`table.jpg`、`turn.jpg`、`wild-choice.jpg`、`tribute.jpg`（我是进贡方，高亮大王与“进贡”按钮）、`return.jpg`（我是还贡方，高亮 2-10 与“还贡”按钮）、`result.jpg`、`detail.jpg`。
+
+### 3. 文档同步
+- 已更新 `README.md`、`docs/USER.md`、`docs/DEVELOPER.md`（新增文件、路由、API、schema v21 表清单、截图脚本与 6 个测试文件）。
+
+### 验证结果
+- Node 20 容器内 `npm test`：246/246 全通过。
+- `cd client && npm run lint`：0 errors；`cd client && npm run build`：构建成功（10.35s）。
+- `capture-guandan-guide.cjs`：10/10 截图生成成功，控制台与页面 `errors []`，目视检查确认布局与高亮均清晰正常。
+
+### 疑问 / 阻塞
+- 无。请 review，如无问题即可合并与上线。

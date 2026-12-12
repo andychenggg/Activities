@@ -1,6 +1,6 @@
 # 掼蛋：线上对局 — 执行记录
 
-- 状态：第 5 轮完成，等待 CC review 与第 6 轮交接
+- 状态：第 6 轮完成，等待 CC 最终验收与上线
 - 计划：`future/guandan/plan/PLAN.md`
 - 协作协议：`future/guandan/PROTOCOL.md`
 - 实现分支：`create_worktree_initial`（`/root/.gemini/antigravity/worktrees/Activities/create_worktree_initial`）
@@ -12,7 +12,7 @@
 3. 第 3 轮：三档电脑 `server/guandan-bot.js`（已完成）
 4. 第 4 轮：schema v21 migration + 路由与 API（已完成）
 5. 第 5 轮：前端牌桌、创建入口、邀请页、Dashboard、记牌器、划牌（已完成）
-6. 第 6 轮：指南截图脚本与文档（待 CC 交接）
+6. 第 6 轮：指南截图脚本与文档（已完成）
 
 ## 已完成
 
@@ -42,26 +42,29 @@
   - `client/src/pages/`：`GuandanHome.jsx`（牌局列表 + 新建线上牌局 + 高级设置 15/30/60 秒与仅登录可坐下）、`GuandanGame.jsx`（只读详情与逐把记录）、`GuandanOnlineGame.jsx`、`GuandanOnlinePublic.jsx`（邀请链接 `/?guandan=` 游客/登录坐下与观战）。
   - 集成：`client/src/api/api.js`、`client/src/components/GameIcons.jsx`（`GuandanIcon`）、`client/src/pages/Dashboard.jsx`（功能中心卡片与进行中）、`client/src/App.jsx`（路由与顶层邀请短路入口）。
 
+- 第 6 轮（2026-12-12）：修复第 5 轮 4 处界面问题、完成新手指南截图脚本与三份文档同步
+  - `GuandanOnlineTable.jsx`：窄屏顶栏缩短为“我方 X · 对方 Y · 打 Z”不截断；“记牌器”“暂停”窄屏只留图标 + `aria-label` 不换行；拆开 `<Menu>` 条件渲染消除 Fragment 报错；结果面板按名次（头游→末游）排序并收紧间距使“准备”按钮一屏完整显示；提升深绿背景下禁用按钮可读性。
+  - 新增 `client/src/components/guandan/GuandanGuide.jsx` 并接入 `GuandanHome.jsx`（可折叠，状态存 `scorehub.guandan.guideCollapsed`）。
+  - 新增 `client/scripts/capture-guandan-guide.cjs` 并生成 10 张 390×664 真实截图到 `client/public/guide/guandan/*.jpg`（覆盖功能中心、新建、大厅、牌桌、提示出牌、逢人配选择牌型、进贡、还贡、每把结果、逐把记录详情页；全程 0 控制台/页面错误）。
+  - 同步更新 `README.md`、`docs/USER.md`、`docs/DEVELOPER.md`（未改动 `CLAUDE.md`）。
+
 ## 待办
 
-- 等待 CC review 第 5 轮并合入第 6 轮（指南截图与文档）要求。
+- 等待 CC 最终验收与合并上线。
 
 ## 涉及文件
 
 - 后端新增：`server/guandan-cards.js`、`server/guandan-rules.js`、`server/guandan-online.js`、`server/guandan-bot.js`、`server/guandan-online-routes.js`
 - 后端修改：`server/schema.sql`、`server/migrations/index.js`、`server/app.js`、`server/dashboard-routes.js`、`server/server.Dockerfile`
-- 前端新增：`client/src/utils/guandanCards.js`、`client/src/pages/GuandanHome.jsx`、`client/src/pages/GuandanGame.jsx`、`client/src/pages/GuandanOnlineGame.jsx`、`client/src/pages/GuandanOnlinePublic.jsx`、`client/src/components/guandan/online/*`
+- 前端新增：`client/src/utils/guandanCards.js`、`client/src/pages/GuandanHome.jsx`、`client/src/pages/GuandanGame.jsx`、`client/src/pages/GuandanOnlineGame.jsx`、`client/src/pages/GuandanOnlinePublic.jsx`、`client/src/components/guandan/online/*`、`client/src/components/guandan/GuandanGuide.jsx`
 - 前端修改：`client/src/api/api.js`、`client/src/components/GameIcons.jsx`、`client/src/pages/Dashboard.jsx`、`client/src/App.jsx`
-- 文档：`execution/guandan/EXECUTION.md`、`future/guandan/HANDOFF-gemini.md`
+- 指南与文档：`client/scripts/capture-guandan-guide.cjs`、`client/public/guide/guandan/*.jpg`（10 张）、`README.md`、`docs/USER.md`、`docs/DEVELOPER.md`、`execution/guandan/EXECUTION.md`、`future/guandan/HANDOFF-gemini.md`
 
 ## 验证结果
 
-- Node 20 开发容器（`activities-dev-server`，Node `v20.19.6`，只读挂载工作区）：
-  - `node --test test/guandan-client-parity.test.js`：3/3 通过（~274ms）。
-  - `npm test`：246/246 全量后端测试通过，无回归。
-- 前端构建检查：
-  - `cd client && npm run lint`：0 errors（仅有已有文件 `PersonTable.jsx` 的 1 条 warning）。
-  - `cd client && npm run build`：构建成功（10.55s）。
+- Node 20 开发容器（`activities-dev-server`，Node `v20.19.6`，只读挂载工作区）：`npm test` 246/246 全通过。
+- 前端构建检查：`cd client && npm run lint` 0 errors；`cd client && npm run build` 成功（10.35s）。
+- 指南截图脚本：`capture-guandan-guide.cjs` 从头跑通，生成 10 张截图，`errors []`。
 
 ## 阻塞点
 

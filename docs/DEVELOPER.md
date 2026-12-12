@@ -9,6 +9,7 @@
   - `users.seed.json`: 默认用户种子（可用 `USERS_SEED_PATH` 覆盖）
   - `texas-holdem.js`（底池/边池纯计算）、`texas-holdem-engine.js`（线上发牌、下注、比牌纯引擎）、`texas-holdem-online.js`（线上状态推进与座位视图）、`texas-holdem-bot.js`（三档电脑）、`texas-holdem-routes.js`
   - `big-two.js`（锄大D罚分规则与汇总，线上线下共用）、`big-two-cards.js`（牌编码、牌型识别与比较、合法出牌枚举）、`big-two-online.js`（线上一把牌的纯状态机与 `buildSeatView` 座位视图）、`big-two-bot.js`（三档电脑）、`big-two-online-routes.js`（线上牌桌 API）
+  - `guandan-cards.js`（两副牌 108 张编码、级牌与逢人配、10 种牌型多解释识别、炸弹层级比较与构造式合法出牌枚举）、`guandan-rules.js`（队伍、名次补全、升级过 A、进贡/还贡/抗贡）、`guandan-online.js`（单把状态机与 `buildSeatView` 唯一隐私裁剪）、`guandan-bot.js`（三档电脑，只读本座位视图）、`guandan-online-routes.js`（服务层与登录/邀请路由）
   - `server.Dockerfile`（逐个 COPY 源文件：新增后端模块必须同步加一行，否则容器启动报 MODULE_NOT_FOUND）, `docker-compose.yml`
 - `client/`: Vite + React + MUI 前端
   - `src/App.jsx`: 认证状态、角色保护、模块路由、公共顶栏与分享入口
@@ -19,6 +20,7 @@
   - `src/components/accounting/`: 活动算账图文指南（`AccountingGuide`，插图为 `public/guide/accounting/` 真实截图；`GuideVisuals` 仅剩锄大D引用的 `MiniAvatar`）、详情页三步进度（`ActivitySteps`）、公开分享页署名（`PublicShareCredit`）
   - `scripts/capture-dou-dizhu-guide.cjs`: 生成斗地主指南截图到 `public/guide/dou-dizhu/`（用法同下；示例牌局积分直接调用 `server/dou-dizhu.js` 的 `buildSummary`）。改动斗地主页面 UI 后重新运行
   - `scripts/capture-dou-dizhu-online-guide.cjs`: 生成斗地主指南「线上对局」标签的截图 `public/guide/dou-dizhu/online-*.jpg`：临时库进程内启动真实后端和 Vite（默认 5182），固定发牌让“我”先叫，真实点击建局、加电脑、叫分、提示出牌、投降按钮、托管打完一把；牌桌上的 `data-guide`（`bottom`、`counter`、`actions`、`hand`、`surrender`）是它的定位点。不读写开发库，改动线上牌桌 UI 后重新运行
+  - `scripts/capture-guandan-guide.cjs`: 生成掼蛋指南截图到 `public/guide/guandan/*.jpg`：临时库进程内启动真实后端和 Vite（默认 `GUIDE_PORT=5183`），390×664 iPhone 视口真实操作并截取功能中心、新建、大厅、牌桌、提示出牌、逢人配“选择牌型”、进贡、还贡、每把结果与逐把记录详情页；牌桌上的 `data-guide`（`topbar`、`counter`、`actions`、`hand`）用于高亮。不读写开发库，改动掼蛋 UI 后重新运行
   - `src/components/billiards/`: 桌球指南（`GuideParts` 共用版式与可放大截图，`EightBallGuide`、`ChaseScoreGuide` 内容）；`ChineseEightBallFormFields` / `ChaseScoreFormFields` 的 `collapsible` 属性用于建局弹窗的默认规则卡 + 高级设置折叠（编辑弹窗不传，保持全部展开）；规则说明文案来自 `utils/chineseEightBallForm.js`、`utils/chaseScoreForm.js` 的 `describe*Rules`。指南折叠状态存于 localStorage `scorehub.chineseEightBall.guideCollapsed`、`scorehub.chaseScore.guideCollapsed`（读写在 `utils/guidePref.js`）
   - `scripts/capture-billiards-guide.cjs`: 生成桌球指南截图到 `public/guide/billiards/`（需先启动 Vite，`GUIDE_BASE_URL` 指向它；拦截 API、不写库；示例比分调用 `server/chinese-eight-ball.js`、`server/chase-score.js` 的 `buildSummary`；全屏记分台按 844×390 横屏截图，并模拟 iPhone Safari 不支持元素全屏）。改动桌球页面 UI 后重新运行
   - `scripts/capture-accounting-guide.cjs`: 生成活动算账指南截图到 `public/guide/accounting/`（需先 `npm run dev`；用 `NODE_PATH` 指向含 `playwright-core` 的 node_modules；拦截 API、不写库）。改动算账页面 UI 后重新运行
@@ -60,6 +62,10 @@
 - `/games/dou-dizhu/:gameId/summary`：登录内战况总结与 PNG 战绩图下载页。
 - `/games/dou-dizhu/online/:gameId`：斗地主线上牌桌（登录，全屏，不套 AppBar）；线上局访问 `/games/dou-dizhu/:gameId` 会自动跳转到这里。
 - `/?doudizhu=<inviteToken>`：斗地主线上对局邀请页，游客起名坐下或观战，顶层短路入口。
+- `/games/guandan`：掼蛋线上牌局列表、图文新手指南与新建页。
+- `/games/guandan/:gameId`：掼蛋只读详情与逐把记录页。
+- `/games/guandan/online/:gameId`：掼蛋全屏线上牌桌（登录，不套 AppBar）。
+- `/?guandan=<inviteToken>`：掼蛋邀请链接入口，游客起名坐下或观战，顶层短路入口。
 - `/games/billiards`：桌球记分首页，展示中式八球和追分记分入口。
 - `/games/billiards/chinese-eight-ball`：中式八球球局列表、搜索与创建页。
 - `/games/billiards/chinese-eight-ball/:gameId`：中式八球详情、设置和全屏记分板。
@@ -188,6 +194,12 @@
 - 牌局统计只汇总 `texas_holdem_hands.status = 'completed'` 的手牌；当前手的街道入池、Take、手数和胜局不会实时进入统计，牌桌当前底池和筹码仍从实时快照展示。
 - 手末筹码调整不校验玩家筹码总和守恒，只校验所有当前在桌玩家均有非负整数调整值，用于现场兜底修正。
 
+### 掼蛋线上对局（schema v21）
+- 登录端：`POST /guandan/online/games`（创建，`turnSeconds: 15|30|60`、`allowGuests`）、`GET /guandan/games`（我创建或登录入座的牌局列表）、`GET /guandan/games/:gameId`（只读详情与逐把记录，非成员 404）、`GET /guandan/online/games/:gameId`（牌桌快照）、`POST /guandan/online/games/:gameId/commands`。
+- 邀请端：`GET /public/guandan/online/:inviteToken[?participantToken=]`、`POST /public/guandan/online/:inviteToken/join`、`POST /public/guandan/online/:inviteToken/commands`。
+- 命令与状态机：事务 + `revision` 乐观锁（`set_auto` / `pause` / `resume` 免校验 revision）；请求内惰性推进电脑、超时转托管（含进贡/还贡阶段）与开下一把（延时由 `GUANDAN_BOT_DELAY_MS` / `GUANDAN_RESULT_DELAY_MS` 控制）；所有对外及电脑视图统一经 `guandan-online.js` 的 `buildSeatView` 裁剪。
+- 测试文件：`server/test/guandan-cards.test.js`、`guandan-rules.test.js`、`guandan-online.test.js`、`guandan-bot.test.js`、`guandan-online-api.test.js`、`guandan-client-parity.test.js`。
+
 ### 管理员
 - `POST /admin/users` — 创建用户（role 固定 user）
 - `POST /admin/users/reset-password` — 重置用户密码
@@ -233,6 +245,7 @@
 - schema v18 为锄大D增加线上对局：`big_two_games.play_mode / revision / online_turn_seconds / online_allow_guests / online_status / online_paused_at_ms / online_paused_by`、`big_two_players.user_id / participant_token_hash / is_bot / bot_level / auto_play / ready / last_seen_ms`，新表 `big_two_online_invites`（邀请令牌哈希）与 `big_two_online_hands`（每把完整状态，仅服务端读取）。v17 由线上斗地主占用，两者需按版本顺序合并；旧牌局默认 `offline`，行为不变。
 - schema v16 为德扑增加线上对局：`texas_holdem_games.play_mode / action_timeout_seconds / guest_can_sit / online_next_hand_at`、`texas_holdem_participants.is_bot / bot_level`、`texas_holdem_games.online_paused_at`、`texas_holdem_seats.timeout_streak / rebuy_requested_at`，新表 `texas_holdem_rebuy_approvals`（补码同意记录，`UNIQUE(seat_id, voter_participant_id)`）、`texas_holdem_online_hands`（每手完整引擎状态，仅服务端读取）与 `texas_holdem_actions`（行动日志，`UNIQUE(hand_id, seq)`，超时/暂离自动行动记 `auto_reason`）。旧牌局默认 `offline`，行为不变。
 - schema v20 为短牌德州新增 `texas_holdem_games.game_variant`（`holdem` / `short_deck`，默认 `holdem`）。
+- schema v21（`guandan_online_play`）新增掼蛋线上对局 5 张表：`guandan_games`、`guandan_players`、`guandan_online_invites`（邀请令牌哈希）、`guandan_online_hands`（完整单把状态，仅服务端读取）、`guandan_hand_records`（每把名次、升级、级数与抗贡记录）。
 - schema v19 为邀请码注册新增 `users.invite_quota_override` 列及 `invite_codes`、`invite_code_uses` 表（`used_by_user_id UNIQUE`），记录邀请码次数上限、已用次数、有效期、撤销状态与核销归属。
 
 ## 前端要点

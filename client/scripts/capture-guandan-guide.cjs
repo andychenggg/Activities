@@ -1,0 +1,323 @@
+/*
+ * 生成掼蛋线上对局指南用的真实页面截图（client/public/guide/guandan/*.jpg）。
+ *
+ * 用法（在仓库根目录）：
+ *   NODE_PATH=<含 playwright-core 的 node_modules> node client/scripts/capture-guandan-guide.cjs
+ *
+ * 做法与斗地主/锄大D指南相同，不伪造接口数据：
+ *   1. 在系统临时目录新建 SQLite 库，进程内启动真实后端（server/app.js）；
+ *   2. 启动本仓库的 Vite（端口 GUIDE_PORT，默认 5183），API 指向该临时后端；
+ *   3. 用 390×664 的 iPhone 视口真实点击并截图：功能中心、新建、大厅、牌桌、提示出牌、
+ *      逢人配选择牌型、进贡、还贡、每把结果与逐把记录详情页。
+ * 不读写开发库或生产库；脚本结束时删除临时库。
+ */
+const path = require("path");
+const fs = require("fs");
+const os = require("os");
+const { spawn } = require("child_process");
+const { chromium } = require("playwright-core");
+
+const ROOT = path.join(__dirname, "..", "..");
+const CLIENT_DIR = path.join(ROOT, "client");
+const SERVER_DIR = path.join(ROOT, "server");
+const OUT_DIR = path.join(CLIENT_DIR, "public", "guide", "guandan");
+const PORT = Number(process.env.GUIDE_PORT || 5183);
+const BASE_URL = `http://127.0.0.1:${PORT}`;
+const VIEWPORT = { width: 390, height: 664 };
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function resolveServerModule(name) {
+    const local = path.join(SERVER_DIR, "node_modules", name);
+    if (fs.existsSync(local)) return require(local);
+    return require(name);
+}
+
+function seeded(seed) {
+    let value = seed;
+    return (max) => { value = (value * 1103515245 + 12345) % 2147483648; return value % max; };
+}
+
+// 构造一副确定性的首把手牌，确保座位 0（小明）首出，且手里必含 ♥2（打 2 逢人配）与 ♦3 ♦4 ♦5 ♦6（可演示“选择牌型”）
+function buildDemoFirstHands(cards) {
+    const c = (rank, suit, deck = 0) => cards.cardId(rank, suit, deck);
+    const fixedSeat0 = [
+        c(2, 2, 0), // ♥2 逢人配
+        c(3, 0, 0), c(4, 0, 0), c(5, 0, 0), c(6, 0, 0), // ♦3-6
+    ];
+    const used = new Set(fixedSeat0);
+    const rest = cards.shuffle(cards.createDeck().filter(id => !used.has(id)), seeded(20261212));
+    return [
+        cards.sortCards([...fixedSeat0, ...rest.slice(0, 22)], 2),
+        cards.sortCards(rest.slice(22, 49), 2),
+        cards.sortCards(rest.slice(49, 76), 2),
+        cards.sortCards(rest.slice(76, 103), 2),
+    ];
+}
+
+// 构造不含两张大王在同一队的进贡测试手牌（避免抗贡）
+function buildNonAntiHands(cards, level, seed) {
+    const all = cards.shuffle(cards.createDeck(), seeded(seed));
+    // 把两张大王分别放到座位 0 和座位 1，确保单贡/双下都不会触发抗贡
+    const bigJokers = all.filter(id => cards.cardRank(id) === 17);
+    const rest = all.filter(id => cards.cardRank(id) !== 17);
+    return [
+        cards.sortCards([bigJokers[0], ...rest.slice(0, 26)], level),
+        cards.sortCards([bigJokers[1], ...rest.slice(26, 52)], level),
+        cards.sortCards(rest.slice(52, 79), level),
+        cards.sortCards(rest.slice(79, 106), level),
+    ];
+}
+
+function startBackend() {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "scorehub-guandan-guide-"));
+    const dbPath = path.join(tempDir, "guide.db");
+    const Database = resolveServerModule("better-sqlite3");
+    const bcrypt = resolveServerModule("bcryptjs");
+    const { initializeFreshDatabase } = require(path.join(SERVER_DIR, "migrations"));
+    const db = new Database(dbPath);
+    db.pragma("foreign_keys = ON");
+    db.transaction(() => initializeFreshDatabase(db))();
+    db.prepare(`INSERT INTO users (username, password, role, nickname) VALUES (?, ?, 'user', ?)`).run("demo", bcrypt.hashSync("guide-demo-pass", 4), "小明");
+    db.close();
+
+    process.env.DB_PATH = dbPath;
+    process.env.USERS_SEED_PATH = path.join(tempDir, "missing-seed.json");
+    process.env.NODE_ENV = "test";
+    process.env.SCOREHUB_ALLOWED_ORIGINS = BASE_URL;
+    process.env.GUANDAN_BOT_DELAY_MS = "100";
+    process.env.GUANDAN_RESULT_DELAY_MS = "60000";
+
+    const engine = require(path.join(SERVER_DIR, "guandan-online"));
+    const cards = require(path.join(SERVER_DIR, "guandan-cards"));
+    const originalCreate = engine.createHandState;
+    const modeRef = { next: "demo-first" };
+    engine.createHandState = (options = {}) => {
+        if (modeRef.next === "demo-first") {
+            modeRef.next = "normal";
+            return originalCreate({ ...options, level: 2, leaderSeat: 0, hands: buildDemoFirstHands(cards) });
+        }
+        if (modeRef.next === "force-tribute-me") {
+            modeRef.next = "normal";
+            // 上一把 1 队赢，座位 0 为输方末游 → 我是进贡方
+            return originalCreate({
+                ...options,
+                level: 4,
+                prevFinishOrder: [1, 2, 3, 0],
+                hands: buildNonAntiHands(cards, 4, 3001),
+            });
+        }
+        if (modeRef.next === "force-return-me") {
+            modeRef.next = "normal";
+            // 上一把 0 队赢，座位 0 为头游 → 电脑进贡后我是还贡方
+            return originalCreate({
+                ...options,
+                level: 4,
+                prevFinishOrder: [0, 1, 2, 3],
+                hands: buildNonAntiHands(cards, 4, 3002),
+            });
+        }
+        return originalCreate({ ...options, randomInt: seeded(555) });
+    };
+
+    const app = require(path.join(SERVER_DIR, "app"));
+    const server = app.listen(0, "127.0.0.1");
+    return new Promise((resolve) => server.once("listening", () => resolve({
+        server,
+        tempDir,
+        modeRef,
+        apiBase: `http://127.0.0.1:${server.address().port}`,
+    })));
+}
+
+function startVite(apiBase) {
+    const child = spawn(path.join(CLIENT_DIR, "node_modules", ".bin", "vite"), ["--host", "127.0.0.1", "--port", String(PORT), "--strictPort"], {
+        cwd: CLIENT_DIR,
+        env: { ...process.env, VITE_API_BASE: apiBase },
+        stdio: ["ignore", "pipe", "pipe"],
+    });
+    return new Promise((resolve, reject) => {
+        child.stdout.on("data", (chunk) => { if (String(chunk).includes("Local")) resolve(child); });
+        child.stderr.on("data", (chunk) => process.stderr.write(chunk));
+        child.on("exit", (code) => reject(new Error(`vite exited ${code}`)));
+    });
+}
+
+async function highlight(locator, label, place = "top") {
+    await locator.first().evaluate((el, { text, place }) => {
+        const r = el.getBoundingClientRect();
+        const box = document.createElement("div");
+        box.className = "guide-hl";
+        Object.assign(box.style, {
+            position: "fixed", left: `${r.left - 4}px`, top: `${r.top - 4}px`, width: `${r.width + 8}px`, height: `${r.height + 8}px`,
+            border: "3px solid #f59e0b", borderRadius: "10px", boxShadow: "0 0 0 4px rgba(245,158,11,0.22)", pointerEvents: "none", zIndex: 5000,
+        });
+        if (text) {
+            const tag = document.createElement("div");
+            tag.textContent = text;
+            Object.assign(tag.style, {
+                position: "absolute",
+                ...(place === "left" ? { left: "-2px" } : { right: place === "inside" ? "6px" : "-2px" }),
+                [place === "bottom" ? "bottom" : "top"]: place === "inside" ? "6px" : "-23px",
+                padding: "1px 7px",
+                borderRadius: "7px",
+                background: "#b45309",
+                color: "#fff",
+                font: "800 12px/1.4 sans-serif",
+                whiteSpace: "nowrap",
+            });
+            box.appendChild(tag);
+        }
+        document.body.appendChild(box);
+    }, { text: label || "", place });
+}
+
+const clearHighlights = (page) => page.evaluate(() => document.querySelectorAll(".guide-hl").forEach((el) => el.remove()));
+
+async function shot(page, name) {
+    await sleep(300);
+    await page.screenshot({ path: path.join(OUT_DIR, `${name}.jpg`), type: "jpeg", quality: 82 });
+    console.log("saved", name);
+    await clearHighlights(page);
+}
+
+(async () => {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    const { server, tempDir, modeRef, apiBase } = await startBackend();
+    const vite = await startVite(apiBase);
+    const browser = await chromium.launch({ args: ["--disable-dev-shm-usage"] });
+    try {
+        const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "zh-CN" });
+        const login = await fetch(`${apiBase}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "demo", password: "guide-demo-pass" }) });
+        const [cookieName, cookieValue] = login.headers.get("set-cookie").split(";")[0].split("=");
+        await context.addCookies([{ name: cookieName, value: cookieValue, domain: "127.0.0.1", path: "/" }]);
+        await context.addInitScript(() => window.localStorage.setItem("scorehub.guandan.guideCollapsed", "1"));
+        const page = await context.newPage();
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(String(error)));
+        page.on("console", (msg) => { if (msg.type() === "error") errors.push(msg.text()); });
+
+        // 1. 功能中心：掼蛋卡片
+        await page.goto(`${BASE_URL}/`, { timeout: 120000 });
+        const guandanCard = page.getByText("掼蛋", { exact: true }).first();
+        await guandanCard.waitFor({ timeout: 60000 });
+        await guandanCard.scrollIntoViewIfNeeded();
+        await highlight(guandanCard.locator("xpath=ancestor::*[contains(@class,'MuiPaper-root')][1]"), "点这里进入掼蛋", "top");
+        await shot(page, "dashboard");
+
+        // 2. 掼蛋首页 + 新建线上牌局对话框
+        await page.goto(`${BASE_URL}/games/guandan`, { timeout: 60000 });
+        const createBtn = page.getByRole("button", { name: "新建线上牌局" }).first();
+        await createBtn.waitFor();
+        await createBtn.click();
+        await page.getByRole("button", { name: "高级设置" }).click();
+        await sleep(300);
+        await highlight(page.getByRole("button", { name: "创建并进入牌桌" }), "直接创建");
+        await shot(page, "create");
+        await page.getByRole("button", { name: "创建并进入牌桌" }).click();
+
+        // 3. 大厅：加电脑、复制邀请链接、开局
+        const addBot = page.getByRole("button", { name: "加电脑" });
+        await addBot.first().waitFor({ timeout: 30000 });
+        for (let i = 0; i < 3; i += 1) {
+            await addBot.first().click();
+            await sleep(450);
+        }
+        const startBtn = page.getByRole("button", { name: "开局" });
+        await startBtn.waitFor();
+        await startBtn.scrollIntoViewIfNeeded();
+        await highlight(page.getByRole("button", { name: "复制邀请链接" }), "发给朋友", "left");
+        await highlight(startBtn, "坐满 4 人开局", "top");
+        await shot(page, "lobby");
+        await startBtn.click();
+        const gameId = page.url().match(/\/online\/(\d+)/)[1];
+
+        // 4. 牌桌全貌（级数顶栏、队友、记牌器）
+        const playBtn = page.getByRole("button", { name: "出牌", exact: true });
+        await playBtn.waitFor({ timeout: 30000 });
+        await sleep(400);
+        await highlight(page.locator("[data-guide=counter]"), "两副牌记牌器（点开看花色）", "bottom");
+        await shot(page, "table");
+
+        // 5. 点「提示」后出牌
+        await page.getByRole("button", { name: "提示", exact: true }).click();
+        await sleep(300);
+        await highlight(page.locator("[data-guide=actions]"), "点「提示」选牌，再点「出牌」", "top");
+        await shot(page, "turn");
+
+        // 取消刚刚提示选中的牌（再点一次提示不取消，直接刷新页面清空选中最稳）
+        await page.reload();
+        await playBtn.waitFor({ timeout: 30000 });
+        await sleep(400);
+
+        // 6. 逢人配“选择牌型”：点选 ♥2(2) ♦3(4) ♦4(8) ♦5(12) ♦6(16) 再点「出牌」
+        for (const id of [2, 4, 8, 12, 16]) {
+            await page.locator(`[data-card-id="${id}"]`).click({ position: { x: 8, y: 14 } });
+            await sleep(120);
+        }
+        await playBtn.click();
+        await page.getByText("选择牌型").waitFor({ timeout: 10000 });
+        await sleep(250);
+        await highlight(page.locator(".MuiDialog-paper").first(), "逢人配多种解释可自选", "inside");
+        await shot(page, "wild-choice");
+        await page.locator(".MuiDialog-paper .MuiListItemButton-root").last().click();
+        await sleep(400);
+
+        // 7. 托管打完第一把，截每把结果与升级
+        await page.getByRole("button", { name: "托管", exact: true }).click();
+        await page.getByText(/第 1 把结束/).waitFor({ timeout: 120000 });
+        await sleep(400);
+        const readyBtn = page.getByRole("button", { name: "准备" });
+        if (await readyBtn.count()) await highlight(readyBtn, "提前开下一把", "top");
+        await shot(page, "result");
+
+        // 8. 详情页：逐把记录
+        await page.goto(`${BASE_URL}/games/guandan/${gameId}`, { timeout: 60000 });
+        await page.getByText("逐把记录").waitFor();
+        await sleep(300);
+        await highlight(page.getByRole("button", { name: "进入牌桌" }), "随时回到牌桌", "top");
+        await shot(page, "detail");
+
+        // 9. 进贡阶段（我是进贡方）
+        modeRef.next = "force-tribute-me";
+        await page.goto(`${BASE_URL}/games/guandan`, { timeout: 60000 });
+        await page.getByRole("button", { name: "新建线上牌局" }).first().click();
+        await page.getByRole("button", { name: "创建并进入牌桌" }).click();
+        await addBot.first().waitFor({ timeout: 30000 });
+        for (let i = 0; i < 3; i += 1) {
+            await addBot.first().click();
+            await sleep(350);
+        }
+        await page.getByRole("button", { name: "开局" }).click();
+        const tributeBtn = page.getByRole("button", { name: "进贡", exact: true });
+        await tributeBtn.waitFor({ timeout: 30000 });
+        await sleep(400);
+        await highlight(tributeBtn, "选中高亮的最大牌点「进贡」", "left");
+        await shot(page, "tribute");
+
+        // 10. 还贡阶段（我是还贡方）
+        modeRef.next = "force-return-me";
+        await page.goto(`${BASE_URL}/games/guandan`, { timeout: 60000 });
+        await page.getByRole("button", { name: "新建线上牌局" }).first().click();
+        await page.getByRole("button", { name: "创建并进入牌桌" }).click();
+        await addBot.first().waitFor({ timeout: 30000 });
+        for (let i = 0; i < 3; i += 1) {
+            await addBot.first().click();
+            await sleep(350);
+        }
+        await page.getByRole("button", { name: "开局" }).click();
+        const returnBtn = page.getByRole("button", { name: "还贡", exact: true });
+        await returnBtn.waitFor({ timeout: 30000 });
+        await sleep(400);
+        await highlight(returnBtn, "选中高亮的 2-10 牌点「还贡」", "left");
+        await shot(page, "return");
+
+        console.log("errors", JSON.stringify(errors));
+        if (errors.length > 0) process.exitCode = 1;
+    } finally {
+        await browser.close();
+        vite.kill("SIGTERM");
+        server.close();
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+})();

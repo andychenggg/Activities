@@ -24,6 +24,7 @@ import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/api";
+import GuandanGuide from "../components/guandan/GuandanGuide";
 import { rankLabel } from "../utils/guandanCards";
 
 const STATUS_META = {
@@ -43,6 +44,17 @@ export default function GuandanHome() {
     const [loginOnly, setLoginOnly] = useState(false);
     const [creating, setCreating] = useState(false);
     const [createError, setCreateError] = useState("");
+    const [guideOpen, setGuideOpen] = useState(() => {
+        try { return window.localStorage.getItem("scorehub.guandan.guideCollapsed") !== "1"; } catch { return true; }
+    });
+
+    const toggleGuide = () => {
+        setGuideOpen(prev => {
+            const next = !prev;
+            try { window.localStorage.setItem("scorehub.guandan.guideCollapsed", next ? "0" : "1"); } catch { /* 忽略 */ }
+            return next;
+        });
+    };
 
     const loadGames = useCallback(async () => {
         setLoading(true);
@@ -97,6 +109,8 @@ export default function GuandanHome() {
             </Stack>
 
             {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+
+            <GuandanGuide open={guideOpen} onToggle={toggleGuide} />
 
             {loading ? (
                 <Box sx={{ display: "grid", placeItems: "center", py: 6 }}>
