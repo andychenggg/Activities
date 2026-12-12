@@ -26,6 +26,7 @@ import axios from "axios";
 import { api } from "../api/api";
 import SiteFooter from "../components/SiteFooter";
 import { fullViewportHeight } from "../utils/viewport";
+import useKeyboardAwareScroll from "../utils/useKeyboardAwareScroll";
 
 axios.defaults.withCredentials = true;
 
@@ -46,6 +47,7 @@ function extractInviteParam(location) {
 export default function Login({ initialMode = "login", onLogin }) {
     const location = useLocation();
     const navigate = useNavigate();
+    const { scrollRef, keyboardInset } = useKeyboardAwareScroll();
     const urlInvite = extractInviteParam(location);
 
     const [mode, setMode] = useState(initialMode === "register" || urlInvite ? "register" : "login");
@@ -141,6 +143,7 @@ export default function Login({ initialMode = "login", onLogin }) {
 
     return (
         <Box
+            ref={scrollRef}
             sx={{
                 // html/body/#root 全局 overflow: hidden，页面必须自己做滚动容器；
                 // 注册表单比手机屏幕高，只设 minHeight 会被裁掉、无法下滑。
@@ -149,7 +152,9 @@ export default function Login({ initialMode = "login", onLogin }) {
                 WebkitOverflowScrolling: "touch",
                 display: "flex",
                 flexDirection: "column",
-                py: 3,
+                pt: 3,
+                // 键盘弹起时留出键盘高度的滚动余量，底部输入框才能滚到键盘上方（见 useKeyboardAwareScroll）
+                pb: keyboardInset ? `calc(24px + ${keyboardInset}px)` : 3,
                 boxSizing: "border-box",
                 backgroundColor: "#eef5fc",
                 backgroundImage: "radial-gradient(circle at 15% 18%, rgba(24,212,255,0.16), transparent 28%), radial-gradient(circle at 86% 12%, rgba(255,107,74,0.1), transparent 24%), linear-gradient(145deg, #f8fbff 0%, #eef5fc 52%, #e5effb 100%)",
