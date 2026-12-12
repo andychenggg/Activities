@@ -50,6 +50,34 @@ export function describeAction(entry) {
 
 export const SPRING_LABELS = { none: "", spring: "春天", reverse_spring: "反春天" };
 
+/* ---------------- 牌面图片 ---------------- */
+
+// 牌面图片放在 public/cards/poker/<编号>.webp，编号与 server/dou-dizhu-cards.js 一致（52 小王、53 大王）。
+export const CARD_RATIO = 376 / 256;
+export const cardImageUrl = (card) => `${import.meta.env.BASE_URL}cards/poker/${card}.webp`;
+const PRESET_WIDTHS = { xs: 26, sm: 36, md: 48, lg: 60 };
+export const cardWidthOf = (size) => (typeof size === "number" ? size : PRESET_WIDTHS[size] || PRESET_WIDTHS.sm);
+
+// 进牌桌时预取并解码 54 张牌面，一直持有这些 Image 对象。牌面用 <canvas> 从这里同步画出来（见 PlayingCard）：
+// 不再每张新牌新建 <img>，iOS Safari 就不会在解码或向服务器确认缓存时先闪一张白板。
+const preloadedImages = [];
+export function preloadCardImages() {
+    if (preloadedImages.length || typeof window === "undefined") return;
+    for (let card = 0; card < 54; card += 1) {
+        const image = new window.Image();
+        image.decoding = "async";
+        image.src = cardImageUrl(card);
+        image.decode?.().catch(() => { /* 解码失败时等 load 事件再画 */ });
+        preloadedImages.push(image);
+    }
+}
+
+// 取某张牌预取好的 Image（没预取过就先全部预取）
+export function cardImage(card) {
+    preloadCardImages();
+    return preloadedImages[card] || null;
+}
+
 /* ---------------- 记牌器 ---------------- */
 
 // 记牌器从大到小的点数：大王、小王、2、A … 3
@@ -126,6 +154,21 @@ export function extractShapes(cardIds) {
 }
 
 // 滑动选牌后智能提牌：跟牌时挑能压过上家的同牌型，首出时挑用牌最多的常见牌型；都没有就选中滑过的全部牌。
+// 同点数优先用底牌：选出的牌里，能换成同点数底牌的就换（地主先出大家都看见过的底牌，少暴露手里的牌）。keep 里的牌不换。
+export function preferCards(picked, pool, preferred, keep = []) {
+    const prefer = new Set(preferred);
+    if (!prefer.size) return picked;
+    const chosen = new Set(picked);
+    return picked.map(card => {
+        if (prefer.has(card) || keep.includes(card)) return card;
+        const swap = pool.find(other => !chosen.has(other) && prefer.has(other) && cardRank(other) === cardRank(card));
+        if (swap === undefined) return card;
+        chosen.delete(card);
+        chosen.add(swap);
+        return swap;
+    });
+}
+
 export function smartPick(cardIds, { lead = null, hints = [] } = {}) {
     if (cardIds.length < 2) return cardIds;
     const shapes = extractShapes(cardIds);
