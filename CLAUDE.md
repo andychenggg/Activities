@@ -77,7 +77,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 - 新页面在 `App.jsx` 注册；公开页面先确认是否属于顶层短路入口。
 - 涉及权限、多用户隔离或资源归属时，检查登录用户是否拥有目标资源。
 - 功能改变使用方式或接口行为时，同步更新 `README.md`、`docs/USER.md`、`docs/DEVELOPER.md`，必要时更新本文件。
-- 改后端源码后必须重建开发后端容器，否则容器可能继续运行旧镜像。
+- 改后端源码后必须重建开发后端容器，否则容器可能继续运行旧镜像：master 一律用 `bash dev-sh/start-dev.sh` 重建（它会先迁移开发库）；把带 migration 的分支合并进 master 后，也要在 master 跑一次 `bash dev-sh/start-dev.sh`；不要直接用 `docker compose -f docker-compose.dev.yml up -d --build`，它不跑 migration，开发库版本落后时新后端会拒绝启动并一直重启。
 - 整屏高度一律用 `client/src/utils/viewport.js` 的 `fullViewportHeight()`（`100dvh`，旧浏览器回退 `100vh`），不要直接写 `100vh`：iOS Safari 的 `100vh` 比可见区域高，会把顶部导航栏和返回按钮顶出屏幕。
 - 新手指南、功能讲解采用“一句话 + 一张真实页面截图”：截图由脚本生成并高亮关键控件（如 `client/scripts/capture-accounting-guide.cjs`、`capture-dou-dizhu-guide.cjs`），文案引用页面上的真实按钮名；不要用自绘的风格化示意图。
 - 编写新手 FAQ 与规则答疑必须用大白话、把语句润色通顺，像朋友坐在旁边直接解答（先给直接结论，再举具体例子）；不要写成抽象归纳、规则说明书或分条总结（如“满足以下之一：① ② ③”）。
@@ -165,7 +165,7 @@ bash dev-sh/start-dev.sh
 cd client && npm run lint && npm run build
 cd server && npm test
 cd server && node -c app.js && node -c db.js && node -c texas-holdem-routes.js
-docker compose -f docker-compose.dev.yml up -d --build
+bash dev-sh/start-dev.sh  # master 上迁移共享开发库、重建 3002、启动 5173
 cd server && npm run db:status
 ```
 
