@@ -2,205 +2,227 @@
 
 负责：Claude
 工作区：master 工作区 `/root/code/Activities`（本阶段只写计划，不改代码）
-计划改动的主要文件：`CLAUDE.md`（多 AI 协作约定章节）、新增 `workflow/`（脚本与模板）、`.githooks/`、`release-sh/deploy-prod.sh`（只追加事件记录）
+计划改动的主要文件：`docs/AI-COLLABORATION.md`（通用化）、`CLAUDE.md`（“多 AI 协作约定”章节）、新增 `workflow/templates/`；第 2 步起才涉及 `workflow/wf`、`.githooks/`、`release-sh/deploy-prod.sh`
 schema 版本：不占用
-状态：计划待用户审阅（未开始执行）
+状态：计划修订版待用户确认（未开始执行）
 
 原始设计：[`design-v0.md`](design-v0.md)（用户 2026-12-12 撰写的《多智能体开发流程设计》，含阶段图 `stages.png`）。本计划是把它落到 ScoreHub 的版本，取舍理由写在各节里。
 
+## 用户答复（2026-12-13）
+
+1. “写得太死”指的是**写下来的协作约定**（`CLAUDE.md` 的“多 AI 协作约定”和它引用的 `docs/AI-COLLABORATION.md`），不是设计文档里的 YAML。
+2. 参与者**不登记、不预设**：用户随时可以“拉群”，一次拉进多个 agent。规则里只出现职责，不出现模型名，也不需要能力和权限清单。
+3. 事件日志放在 git 公共目录（不进版本库）。
+4. 合并到 master 由**用户**给出同意，不能由另一个 agent 代替。
+5. hotfix 的独立验证可以由用户本人做（例如真机测试）。
+6. 用户问“pre-commit 是什么”：见下文“强制执行”一节的说明，是否采用待确认。
+
 ## 目标
 
-- 把 `CLAUDE.md` 中写死“Claude / Gemini”、按场景逐条列规则的协作约定，换成可配置的四层结构：**角色槽位、阶段契约、按可逆性分级的红线、共享状态**。同一套规则可以换人执行，参与者从 Claude、Gemini 扩展到 Codex 等也不用改规则。
-- 规则要能**被检查**，不能只写在文档里：认领、文件租约、交接、发布记录由脚本和 git hook 落地。
-- 按任务类型分档（hotfix / feature / migration），避免一个滚动 bug 和一次 schema 变更走同一套流程。
-- 用户发现 bug 时有固定的复盘流程，产出必须是回归测试或流程修改，而不是一句“下次注意”。
+- 把写死“Claude / Gemini”、按场景逐条列出的协作约定，换成**只讲职责的通用规则**：任何几个 agent 被拉进同一个任务，都能按同一套规则分工、交接、等待，不用改文档。
+- 保留已经验证过的做法（见下一节），只去掉写死的部分。
+- 红线按可逆性分级；任务按类型分档（hotfix / feature / migration），避免小修复和 schema 变更走同一套流程。
+- 用户发现 bug 时有固定的复盘流程，产出必须是回归测试或流程修改。
+- 规则尽量能被脚本检查，而不只是写在文档里（第 2 步起）。
 
 ## 非目标
 
-- 不做常驻的调度器、工作流引擎或 Web 任务板；状态用文件加脚本。
-- 第一版不做加权投票、历史准确率和奖惩计分（只预留审计字段，见“暂缓项”）。
-- 不改生产发布脚本的门禁逻辑（`MIGRATE PROD`、`require_clean_worktree` 保持不变），只追加事件记录。
+- 不做常驻的调度器、工作流引擎或 Web 任务板。
+- 不做参与者登记表、能力和权限声明（用户答复 2）。
+- 第一版不做加权投票、历史准确率和奖惩计分。
+- 不改生产发布脚本的门禁逻辑（`MIGRATE PROD`、`require_clean_worktree` 保持不变）。
 - 不改业务代码。
 
 ## 已确认信息（2026-12-13 核对）
 
-现有机制与设计四层的对应：
+### 已有一套跑通过的协议
 
-| 设计里的概念 | ScoreHub 现状 | 缺口 |
+`docs/AI-COLLABORATION.md`（142 行，在 `CLAUDE.md`“多 AI 分角色协作（掼蛋起）”中引用）来自掼蛋线上对局：从计划到生产上线共 7 轮，用户只在开局、确认规则、合并和发布时出现。实例在 `future/guandan/`，主导方 HANDOFF 已是 `轮次: 8`、`状态: DONE`，**当前没有进行中的协议任务**，改动不会打断别人。
+
+它已经做对、要保留的：
+
+- 三条底线：用户不当门铃；不操纵对方的会话、进程和工作区；交接只靠 git 提交（所有 worktree 共用 `.git`，用 `git show <分支>:<路径>` 读取，不需要 push）。
+- 按职责分角色（主导方 / 实现方），文件归属明确，每方只写自己的 HANDOFF。
+- 轮次机制：主导方轮次大于实现方就轮到实现方，相等就轮到主导方；后台等待命令自动唤醒。
+- 验收测试归主导方，实现方不得为了通过测试改测试（≈ 设计里的职责分离）。
+- 主导方 review 时跑全量测试、在 iPhone 视口实际操作截图；指南截图必须来自真实流程。
+
+写死、需要通用化的：
+
+| 写死的地方 | 问题 | 改成 |
 | --- | --- | --- |
-| 角色 | `CLAUDE.md` 写死 Claude、Gemini；`AGENTS.md` 符号链接给 Gemini | 没有登记表，没有能力和权限声明，新加入的参与者（如 Codex）没有位置 |
-| 阶段契约 | `future/<slug>/plan/PLAN.md` ≈ plan 阶段的产物；`execution/<slug>/EXECUTION.md` ≈ 交接文档 | 没有必填字段，也没人检查；test 阶段没有独立负责人 |
-| 红线 | push、`deploy-prod.sh all`/`rollback`、生产 SSH 写操作、破坏性数据库操作需要用户确认；`MIGRATE PROD <版本>` 交互门禁 | 按场景逐条写，没有分级；新增动作时不知道该归哪一级 |
-| 共享状态 | git；`PLAN.md` 顶部手写认领；`CLAUDE.md` 手写“当前状态/最近发布” | 认领没有过期时间、不可查询；状态靠手改，必然过时 |
-| 并发 | “同一时间只有一方在 master 工作区修改代码”一句话 | 没有锁或租约，无法检查 |
+| 只有两个角色（主导方 + 实现方） | “拉群”时有多个 agent，比如两个实现方加一个测试方 | 一个协调方 + 任意多个执行方，每个执行方认领一个槽位（实现、测试、review……） |
+| 默认 Claude 主导、Gemini 实现 | 用户随时换人 | 协调方由用户在拉群时指定，没指定就由收到任务的第一个 agent 担任 |
+| 文件名 `HANDOFF-cc.md` / `HANDOFF-gemini.md`，等待命令里写死 | 换人或加人就得改命令 | `HANDOFF-<参与者名>.md`，名字由参与者在协议实例里自报；等待命令参数化 |
+| 轮次只在两方之间比较 | 多方时“轮到谁”说不清 | 星形：每个执行方只和协调方比较；协调方等**本轮被分配到任务的所有执行方**都对齐后再 review |
+| 只有 feature 一种流程 | hotfix 也被要求走完整轮次 | 增加分档，hotfix 可以不开协议实例 |
 
-本仓库 2026-12-12 实际发生的问题（本计划要防住的反例）：
+### 协议之外仍会出问题的地方（2026-12-12 的真实案例）
 
-1. **同一工作区并发提交**：Claude 会话 A 在 master 提交 `aafc842` 后准备 push，期间另一个会话在同一个 master 工作区提交了 `874b9ee`（改 `execution/dou-dizhu-surrender/EXECUTION.md`），被 A 的 push 和发布一起带上线。没有租约，双方都不知道对方存在。
-2. **状态过时**：release `20261212054044-c7dd23de58bf`（v19 → v20）上线后，`CLAUDE.md` 仍写“v20 尚未发布，下次需输入 `MIGRATE PROD 20`”，由后来的会话根据 `/var/lib/scorehub-deploy/releases/*.env` 补录。之后又有 release `20261212090412-ea9115ffce54`（schema v21）上线。
-3. **没有分档**：登录/注册页滚动修复（只改一个前端文件）走了完整的 `check` + `all`，包括维护窗口；“前端小修复”能走什么流程没有定义。
-4. **没有职责分离**：同一个会话写修复、测修复（键盘跟随用模拟 `visualViewport` 测试），没有独立测试者；真机没验证就上线了。
-5. **用户发现的 bug 没有复盘**：注册页在手机上无法下滑，是用户在生产环境发现的；邀请码注册功能上线前有 UI 验收规则，但没拦住。目前没有记录“为什么没拦住”的地方。
+1. **同一工作区并发提交**：一个会话在 master 提交 `aafc842` 后准备 push，期间另一个会话在同一个 master 工作区提交了 `874b9ee`，被一起 push 并发布上线。双方都没走协议，也没有任何机制能发现。
+2. **状态过时**：release `20261212054044-c7dd23de58bf`（v19 → v20）上线后，`CLAUDE.md` 仍写“v20 尚未发布”，是后来的会话根据 `/var/lib/scorehub-deploy/releases/*.env` 补录的。
+3. **没有分档**：只改一个前端文件的修复，走了完整的 `check` + `all`。
+4. **没有职责分离**：同一个会话写修复、测修复，真机没验证就上线了。
+5. **用户发现的 bug 没有复盘**：注册页在手机上无法下滑是用户在生产环境发现的；邀请码注册上线前有 UI 验收规则，但没拦住。
 
-其他事实：
+结论：协议管的是“约好一起做一个任务的多个 agent”，管不到“各自独立、恰好同时在 master 工作区或共享资源上干活的会话”。后者要靠租约和事件日志（第 2 步）。
 
-- 仓库没有 git hook（`core.hooksPath` 未设置，`.git/hooks` 只有 sample）。
-- worktree 已有在 git 公共目录登记信息的先例：`start-dev.sh` 把端口写在 worktree 的 git 目录（`scorehub-dev-port`）。共享状态可以沿用这个思路，放在 `git rev-parse --git-common-dir` 下，所有 worktree 都能看到，也不会产生分支合并冲突。
-- 生产发布 manifest 在 `/var/lib/scorehub-deploy/releases/`，本身就是只追加的发布记录，可以作为事件来源之一。
+### 其他事实
+
+- 仓库没有 git hook（`core.hooksPath` 未设置）。
+- worktree 已有在 git 公共目录登记信息的先例（`start-dev.sh` 的 `scorehub-dev-port`），事件日志沿用这个思路，放在 `$(git rev-parse --git-common-dir)/scorehub-workflow/`。
+- 生产发布 manifest 在 `/var/lib/scorehub-deploy/releases/`，本身就是只追加的发布记录。
 
 ## 设计
 
-### 1. 角色：槽位和填充者分离
+### 1. 参与者与职责
 
-`workflow/actors.yaml`（进版本库）：
+- 不登记参与者。拉群时，每个 agent 在协议实例 `future/<feature>/PROTOCOL.md` 的“参与者”表里自报一个短名（如 `cc`、`gem`、`codex`），以后的 HANDOFF 文件名、提交末尾的 `Co-Authored-By` 都用它。
+- 职责（槽位）：
 
-```yaml
-actors:
-  claude:      { kind: agent, vendor: anthropic, perms: [write_branch, run_tests, run_dev_env] }
-  codex:       { kind: agent, vendor: openai,    perms: [write_branch, run_tests] }
-  antigravity: { kind: agent, vendor: google,    perms: [write_branch, run_tests, run_dev_env] }
-  andy:        { kind: human, perms: [all] }
-```
+| 职责 | 负责 | 约束 |
+| --- | --- | --- |
+| 协调方（1 个） | 计划、协议实例、分配每轮任务、验收测试或指定测试方、review、汇总问题问用户、上线前检查 | 用户指定；没指定就由收到任务的第一个 agent 担任 |
+| 实现方（1 个或多个） | 按分配的子任务写代码、执行记录、自测 | 每人一个 worktree，子任务之间文件不重叠 |
+| 测试方（可选，0 个或多个） | 只依据 PLAN 的验收标准写黑盒测试（Playwright 走页面、调 API） | 不能是同一子任务的实现方；有多个厂家的 agent 时优先选不同厂家 |
 
-- 规则里只出现槽位（`execute.owner`、`test.owner`）和约束，不出现模型名。
-- 同一厂家的多个会话算同一个 actor 的不同实例，事件日志里记录 `actor` 和 `session`；职责分离按会话判断，`vendor` 不同时再加分（见下文 test 阶段）。
-- 每个会话开始时执行 `workflow/wf whoami <actor>` 登记身份；没有登记的会话，脚本拒绝 claim。
+- 没有单独测试方时，由协调方写验收测试（即现有做法），实现方仍不得为了通过测试改测试。
 
-### 2. 红线：按可逆性分三级
+### 2. 交接与轮次（通用化现有机制）
 
-新增动作时只需给它定级，不用再逐条写规则。
+- 每个参与者只写自己的 `future/<feature>/HANDOFF-<短名>.md`，格式不变（第一行 `轮次: N`，第二行 `状态: 进行中 | DONE`，消息只追加）。
+- 星形轮次：
+  - 协调方交出新一轮时，把自己的轮次 +1，并在消息里写明本轮分配：`本轮：gem → 子任务 A；codex → 子任务 B；无任务：xx`。
+  - 执行方：协调方轮次大于自己时轮到自己；处理完（或本轮无任务，直接确认）后把轮次对齐，提交。
+  - 协调方：等本轮被分配到任务的所有执行方都对齐后，再合并、review。
+- 等待命令改成脚本 `workflow/wait-turn.sh <协调方分支> <feature> <自己的短名>`（第 1 步就写，只用 `git show` 和 `sed`，没有其他依赖），不再在文档里写死文件名。
+- 收尾：协调方写 `状态: DONE` 时**同时把轮次 +1**（沿用掼蛋的教训：只改 DONE，对方的等待命令看不到）。
+
+### 3. 红线：按可逆性分三级
 
 | 等级 | 本仓库的动作 | 要求 |
 | --- | --- | --- |
-| L0 可逆 | 改代码、开分支或 worktree、本地提交、跑测试、启动自己的开发容器（`--own-backend`）、写计划和执行记录 | agent 自己做，但改文件前必须持有租约 |
-| L1 可撤销但有成本 | 合并到 master、重建共享开发后端（3002）、改共享配置（`CLAUDE.md`、`docker-compose*.yml`、`release-sh/`、`workflow/`）、往共享开发库写批量数据 | 另一个角色同意：另一个 agent 的 review，或用户同意 |
-| L2 不可逆或对外 | push、生产发布或回滚、生产 migration、生产 SSH 写操作、删除或覆盖数据库、删除分支或 worktree、对外发消息 | 每次由用户拍板，不因自动审批模式而跳过 |
+| L0 可逆 | 改代码、开分支或 worktree、在自己的分支上提交、跑测试、启动自己的开发容器（`--own-backend`）、写计划和执行记录 | agent 自己做 |
+| L1 可撤销但有成本 | 合并到 master、重建共享开发后端（3002）、改共享配置（`CLAUDE.md`、`docs/AI-COLLABORATION.md`、`docker-compose*.yml`、`release-sh/`、`workflow/`）、往共享开发库写批量数据 | **合并到 master 必须由用户同意**（答复 4）；其余由用户同意，或在协议任务中由协调方同意 |
+| L2 不可逆或对外 | push、生产发布或回滚、生产 migration、生产 SSH 写操作、删除或覆盖数据库、删除分支或 worktree、对外发消息 | 每次由用户拍板，不因自动审批模式而跳过；`MIGRATE PROD <版本>` 由用户在交互终端输入 |
 
+- 新增动作时先定级；拿不准就按高一级处理。
 - 红线只能由用户放松；agent 可以提议收紧。
-- push 归为 L2，因为在这个仓库里它几乎等于“即将上线”（服务器只拉 GitHub master）。
 
-### 3. 任务分档
+### 4. 任务分档
 
 | 档位 | 适用 | 流程 |
 | --- | --- | --- |
-| `chore` | 只改 `future/`、`execution/`、文档措辞 | claim → 提交 → release |
-| `hotfix` | 用户发现的 bug，改动小、无 schema 变化 | claim → 修复 + **回归测试** → 独立验证（可以是用户本人或另一个会话）→ merge → 用户签字发布 → 复盘 |
-| `feature` | 新功能、跨模块改动 | plan（用户批准）→ execute（可按子任务并行，各自 worktree）→ test（另一个会话，只按 spec 的验收标准）+ lint（不阻塞）→ merge（L1）→ 发布（L2）|
-| `migration` | 任何 schema 变化 | 在 feature 的基础上：plan 里登记 schema 版本号；test 必须包含 migration 测试和生产副本预演（`deploy-prod.sh check`）；发布时输入 `MIGRATE PROD <版本>` |
+| `chore` | 只改 `future/`、`execution/`、文档措辞 | 直接做，单独提交 |
+| `hotfix` | 用户发现的 bug，改动小、没有 schema 变化 | 不开协议实例；修复 + **回归测试** → 独立验证（可以是用户本人，答复 5）→ 用户同意后合并 → 用户签字发布 → 复盘 |
+| `feature` | 新功能、跨模块改动 | 单人做：按现有 PLAN/EXECUTION 流程，最好由另一个会话做验收测试。多 agent 做：按协议（第 2 节） |
+| `migration` | 任何 schema 变化 | 在 feature 的基础上：PLAN 登记 schema 版本号；测试包含 migration 测试和 `deploy-prod.sh check` 的生产副本预演；发布时用户输入 `MIGRATE PROD <版本>` |
 
-档位在 claim 时声明，脚本据此检查该有的交接文档。
+### 5. 冲突裁决、回环与预算
 
-### 4. 阶段契约
+- 判断对错：要求双方给出能复现的失败用例，谁能复现就听谁的；复现不了或两边都能复现，交给用户。偏好类问题（命名、风格）由协调方定，用户可推翻。
+- 同一子任务的 review 不通过超过 **3 轮**，协调方停下来问用户。
+- 产品规则拿不准：能用默认值继续的，写进 PLAN 并标“待确认”，上线前一次性问用户（沿用现有做法）。
 
-| 阶段 | 输入 | 输出 | 完成标准 | 阻塞 |
-| --- | --- | --- | --- | --- |
-| plan | 需求 | `future/<slug>/plan/PLAN.md`，含验收标准 | 用户批准（feature / migration） | 是 |
-| execute | PLAN.md | 分支或 worktree 上的提交 + `execution/<slug>/EXECUTION.md` 的交接段 | 自测通过，交接段必填字段齐全 | 是 |
-| test | PLAN.md 的验收标准 + 接口或页面 | `execution/<slug>/test-report.md` | 逐条覆盖验收标准；执行者与测试者不是同一个会话 | 是 |
-| lint | 分支 | 警告 | 只记录 | 否 |
-| merge | 通过测试的分支 | master 上的合并提交 | L1：另一个角色同意 | 是 |
-| deploy | master | release | L2：用户签字；`deploy-prod.sh` 自动写事件 | 是 |
-
-交接段必填字段：做了什么、没做什么、改了哪些文件、怎么验证的（命令和结果）、已知问题、下一步给谁。
-
-**测试独立性**的现实做法：同一个仓库里没法真正让测试者看不到实现，所以要求测试者**只依据 PLAN.md 的验收标准写黑盒测试**（Playwright 走页面、调 API），由执行者以外的会话完成；feature / migration 档优先选不同厂家。
-
-### 5. 共享状态：只追加的事件日志 + 文件租约
-
-- 位置：`$(git rev-parse --git-common-dir)/scorehub-workflow/events.jsonl`。所有 worktree 共用、不进版本库，所以不会因为分支不同而冲突，也不会被 `require_clean_worktree` 判为脏文件。代价是 GitHub 上看不到，必要时用 `wf export` 导出快照提交到 `execution/`（见待确认问题 3）。
-- 写入用 `flock` 加锁，每行一个 JSON：`{ts, actor, session, workspace, branch, type, task, files?, ttl?, detail}`。
-- 事件类型：`whoami`、`claim`、`lease`、`heartbeat`、`handoff`、`test_result`、`merge`、`deploy`、`release`、`escalate`、`postmortem`。
-- **租约**：`wf lease <task> <路径或通配符...> --ttl 2h`。同一工作区内，与他人未过期租约重叠的路径拒绝发放；过期自动释放，`wf heartbeat` 续期。不同 worktree 改同一批文件时给出警告（最终会在合并时冲突）。
-- `wf status` 汇总：当前认领、租约、待测试、待合并，以及最近一次生产发布（读 `/var/lib/scorehub-deploy/releases/` 的 manifest）。`CLAUDE.md` 里的“当前状态”“最近生产发布”两段改成指向 `wf status` 和 `deploy-prod.sh status`，不再手写，从根上避免状态过时。
-
-### 6. 强制执行
-
-- `.githooks/pre-commit`（`git config core.hooksPath .githooks`）：暂存的每个文件都必须被当前会话的有效租约覆盖。第一阶段只警告，跑一周后改为拒绝。`chore` 档只能提交 `future/`、`execution/`、`docs/`。
-- `.githooks/pre-push`：检查推送范围内没有别的会话、未经交接的提交，有就列出来并拒绝。2026-12-12 的 `874b9ee` 事件会在这里被拦下。
-- `deploy-prod.sh`：发布成功或失败都追加一条 `deploy` 事件（release id、commit、schema 前后版本）。门禁不变。
-- 所有检查都能被 `--no-verify` 绕过；绕过本身算违规，复盘时会被追查。这一层防的是疏忽，不防恶意。
-
-### 7. 冲突裁决、回环与预算
-
-- 判断对错：要求双方给出能复现的失败用例，谁能复现就听谁的；复现不了或两边都能复现，交给用户。
-- 投票只用于命名、风格等偏好问题；第一版由用户直接定，不做加权。
-- test 失败回到 execute，**最多 3 轮**，之后写 `escalate` 事件并停下来问用户。
-- 租约过期且没有 heartbeat，任务视为释放，其他会话可以接手（先读交接段）。
-
-### 8. 用户发现 bug 的复盘
+### 6. 用户发现 bug 的复盘
 
 - 触发条件：用户在生产环境或验收中发现的 bug。
 - 复盘由**没有参与该任务的会话**写，文件放在 `execution/postmortem/<日期>-<slug>.md`；当事会话只陈述事实（当时看到什么、做了什么判断）。
-- 模板字段：现象、影响、分层归因（plan / execute / test / review / 环境集成，每层回答“为什么没拦住”）、反事实测试（换一个合格的角色大概率能发现吗）、分类（`spec_gap` / `impl_error` / `test_gap` / `review_gap` / `env_integration`）、产出。
-- 产出：**必须**有回归测试。个体疏忽：给对应 agent 的规则文件加一条具体规则。流程问题：修改阶段契约或增加 gate，需要用户批准。同一类问题出现 2 次及以上，按流程问题处理。
-- 第一个复盘对象：2026-12-12 注册页手机端无法下滑、键盘遮挡输入框（邀请码注册已上线，用户在真机上发现）。
+- 模板字段：现象、影响、分层归因（plan / 实现 / 测试 / review / 环境集成，每层回答“为什么没拦住”）、反事实测试（换一个合格的角色大概率能发现吗）、分类（`spec_gap` / `impl_error` / `test_gap` / `review_gap` / `env_integration`）、产出。
+- 产出：**必须**有回归测试。个体疏忽：在规则文件里加一条具体规则。流程问题：修改阶段要求或增加检查，需要用户批准。同一类问题出现 2 次及以上，按流程问题处理。
+- 第一个复盘对象：2026-12-12 注册页手机端无法下滑、键盘遮挡输入框。
 
-### 9. 暂缓项（先记录数据，等数据够了再做）
+### 7. 共享状态、租约与强制执行（第 2 步起，单独确认）
 
-- test quorum ≥ 2、merge 需要 2 个批准：先只对 `migration` 档启用 test quorum 2。
-- 按历史准确率加权投票、奖惩计分、逃逸率统计：事件日志先记录 `test_result`、`postmortem` 的归因字段，积累 20 个以上任务后再评估。
-- token 和费用预算：各工具暴露的用量口径不同，先记录耗时。
+解决协议管不到的“独立会话撞车”（已确认信息中的案例 1、2）：
 
-## 新版 CLAUDE.md 协作章节草稿
+- **事件日志**：`$(git rev-parse --git-common-dir)/scorehub-workflow/events.jsonl`，只追加，`flock` 加锁，所有 worktree 共用，不进版本库（答复 3）。记录认领、租约、交接、合并、发布。
+- **租约**：改共享工作区（主要是 master 工作区）或共享资源（3002 后端、5173 前端、开发库）之前申请，带过期时间；与别人未过期的租约冲突就停下。
+- `deploy-prod.sh` 发布成功或失败都追加一条事件；`wf status` 汇总当前认领、租约和最近一次生产发布。之后 `CLAUDE.md` 的“当前状态”“最近生产发布”改为指向 `wf status` 和 `deploy-prod.sh status`，不再手写。
+- **pre-commit 是什么**（答复 6 的问题）：git 的一种“钩子”，是每次执行 `git commit` 时 git 自动先运行的一小段脚本；脚本报错，这次提交就不会生成。它对所有工具一视同仁（Claude、Gemini、Codex、你自己在终端提交都会触发），所以适合拿来检查规则，而不是只靠各个 agent 自觉。在这里它会做的事：检查这次要提交的文件是否在提交者的租约范围内；不在就提示（或拒绝）。2026-12-12 那次另一个会话在 master 上的提交，就会在这一步被发现。类似地还有 pre-push，在 `git push` 前运行，可以检查要推送的提交里是否混进了别人的、没交接过的提交。限制：`git commit --no-verify` 可以跳过它，所以它防的是疏忽，不防故意绕过。
 
-替换现有“多 AI 协作约定”整节（任务认领、工作区与未提交改动、migration 版本号、开发环境、提交与发布五个小节）：
+### 8. 暂缓项
+
+- 测试和合并都要求 2 个通过：暂不启用，只对 `migration` 档建议安排独立测试方。
+- 加权投票、历史准确率、奖惩计分、逃逸率统计：先在复盘里记录归因字段，积累足够任务后再评估。
+
+## CLAUDE.md 协作章节草稿
+
+用下面的内容替换“多 AI 协作约定”整节（任务认领、工作区与未提交改动、migration 版本号、开发环境、多 AI 分角色协作、提交与发布六个小节）。开发环境的两条和 migration 版本号的规则保留，只去掉模型名：
 
 ```markdown
 ## 多智能体协作
 
-参与者、阶段和红线由 `workflow/` 定义，规则里不写具体模型名。每个会话开始先 `workflow/wf whoami <actor>`，再 `workflow/wf status` 看当前认领和租约。
+本项目随时可能有多个 AI 助手（Claude、Gemini、Codex 等）同时工作。规则只讲职责，不讲具体是哪个模型。
 
-- 红线按可逆性分三级（详见 `workflow/README.md`）：L0 可逆，agent 自己做，但改文件前必须持有租约；L1 可撤销有成本（合并 master、重建共享开发后端、改共享配置），需要另一个角色同意；L2 不可逆或对外（push、生产发布/回滚/migration、生产写操作、删库删分支、对外发消息），每次由用户拍板。红线只能由用户放松。
-- 任务分档：chore / hotfix / feature / migration，在 `wf claim` 时声明；各档的阶段和交接要求见 `workflow/README.md`。
-- 改文件前 `wf lease <task> <路径...>`；与他人未过期租约重叠时停下来，不要改，也不要接手。`git status` 里不属于自己租约的改动不提交、不还原、不 stash。
-- 每个阶段结束写交接段（做了什么、没做什么、改了哪些文件、怎么验证、已知问题、下一步给谁）；交接靠文件，不靠聊天记录。
-- feature / migration 的测试由执行者以外的会话完成，只依据 PLAN.md 的验收标准做黑盒测试；hotfix 必须带回归测试。
-- test 失败最多回到 execute 3 轮，之后停下来问用户。对错之争先要能复现的失败用例，复现不了交给用户。
-- migration 仍在 PLAN.md 登记 schema 版本号；合并时版本号冲突，由后合并的一方顺延。
-- 用户发现的 bug 由没参与该任务的会话写复盘（`execution/postmortem/`），必须补回归测试。
-- 当前状态和最近发布以 `wf status` 和 `deploy-prod.sh status` 为准，不在本文件手写。
+### 红线（按可逆性分级）
+
+- L0 可逆：改代码、开分支或 worktree、在自己的分支上提交、跑测试、启动自己的开发容器、写计划和执行记录。agent 自己做。
+- L1 可撤销但有成本：合并到 master（必须用户同意）、重建共享开发后端（3002）、改共享配置（本文件、`docs/AI-COLLABORATION.md`、`docker-compose*.yml`、`release-sh/`、`workflow/`）、往共享开发库写批量数据（用户同意，或协议任务中由协调方同意）。
+- L2 不可逆或对外：push、生产发布或回滚、生产 migration、生产 SSH 写操作、删除或覆盖数据库、删除分支或 worktree、对外发消息。每次由用户拍板，不因权限设置或自动审批模式而跳过。
+- 新动作拿不准等级时按高一级处理。红线只能由用户放松。
+
+### 任务分档
+
+- chore（只改记录和文档措辞）：直接做，单独提交。
+- hotfix（用户发现的小 bug，无 schema 变化）：修复必须带回归测试；独立验证可以由用户本人做；修完写复盘（见下）。
+- feature：单人按“子功能计划与执行记录”做；多个 agent 一起做时按 `docs/AI-COLLABORATION.md` 的协议。
+- migration：在 feature 基础上，PLAN 登记 schema 版本号（如“占用 v22”）并检查其他 PLAN 没占用；合并时版本号冲突由后合并的一方顺延并重跑 migration 测试；不得修改已发布的 migration；发布时由用户输入 `MIGRATE PROD <版本>`。
+
+### 多个 agent 一起做一个任务
+
+用户把多个 agent 拉进同一个任务（“拉群”）时，直接按 `docs/AI-COLLABORATION.md` 执行，不要另起方案：一个协调方、若干执行方（实现、测试），各用自己的 worktree，只通过各自的 `HANDOFF-<短名>.md` 提交交接，用 `workflow/wait-turn.sh` 等待轮次；用户不当门铃，不操纵别人的会话和工作区。
+
+### 各自独立工作时
+
+- 开始前看 `future/*/plan/PLAN.md` 和 `execution/*/EXECUTION.md`，在自己的 `PLAN.md` 顶部写明负责人、工作区和主要文件；与别人的任务或文件重叠时停下来问用户。
+- `git status` 里不属于本任务的修改和未跟踪文件，视为别人正在进行的工作：不提交、不还原、不删除、不格式化、不 `stash`。
+- 同一时间只有一个会话在 master 工作区修改代码；需要并行时各用自己的 worktree。push 前用 `git log origin/master..master` 核对要推的提交都是自己的或已交接过的。
+- 共享开发后端（3002）和 master Vite（5173）只有一套：在 master 运行 `start-dev.sh` 前确认没人在用，重建后说明容器里跑的是哪个工作区的代码。worktree 用自己登记的端口，改了后端用 `--own-backend`。开发库只有一份，未合并分支的 migration 只在副本上跑。
+- 发现开发环境行为与自己的代码不符时，先检查容器是否被别人重建过。
+
+### 复盘
+
+用户发现的 bug 由没参与该任务的会话写复盘（`execution/postmortem/<日期>-<slug>.md`，模板见 `workflow/templates/postmortem.md`）：分层说明每一层为什么没拦住，做反事实判断，必须补回归测试；需要改流程的结论由用户批准。
+
+### 提交与发布
+
+- 提交信息用中文 `类型: 描述`，末尾 `Co-Authored-By` 标明是哪个 AI。
+- 每次只提交本任务的文件；共享文档只改与本任务相关的段落。
+- 生产发布只由用户指定的一方执行，工作区必须干净；不得为了让 `deploy-prod.sh check` 通过而提交或清理别人的未完成改动。
 ```
 
 ## 实施计划
 
-1. **第 1 步：规则与模板（只改文本）**
-   - 新增 `workflow/README.md`（完整规则）、`workflow/actors.yaml`、`workflow/templates/`（PLAN、交接段、test-report、postmortem 模板）。
-   - `CLAUDE.md` 协作章节替换为上面的草稿；“当前状态”“最近生产发布”两段暂时保留，第 2 步完成后再改为指向 `wf status`。
-   - 档位：`chore`，修改 `CLAUDE.md` 属于 L1，需要用户同意。
-2. **第 2 步：事件日志与租约脚本（只警告）**
-   - `workflow/wf`（bash + `flock` + `jq`，不引入 Node 依赖）：`whoami`、`claim`、`lease`、`heartbeat`、`handoff`、`release`、`status`、`export`。
-   - `workflow/wf.test.sh`：与 `deploy-prod.test.sh` 同样的隔离测试风格，覆盖租约冲突、过期释放、并发写入。
-   - `.githooks/pre-commit` 先只警告；`deploy-prod.sh` 追加 deploy 事件，并同步更新 `deploy-prod.test.sh`。
-3. **第 3 步：转为强制**
-   - 试运行一周没有误报后，pre-commit 改为拒绝，并加上 pre-push 检查。
-   - 同步更新 `~/.gemini/GEMINI.md` 等各工具的本机入口说明（只放“先跑 wf whoami”这类操作提示，不放规则）。
-4. **第 4 步：复盘落地**
-   - 按模板写第一份复盘（注册页滚动与键盘问题），并补上对应的回归测试（Playwright：注册页在 iPhone 视口下能滚到提交按钮；模拟键盘时聚焦的输入框在键盘上方）。
+1. **第 1 步：通用化规则文本（只改文本和一个等待脚本）**
+   - 改写 `docs/AI-COLLABORATION.md`：两角色 → 协调方 + 多个执行方；星形轮次；文件名和等待命令参数化；保留三条底线、每一轮的 review 要求和踩坑记录；加入分档和红线的引用。
+   - 新增 `workflow/wait-turn.sh`（协调方与执行方共用的等待脚本）和 `workflow/templates/`：`PROTOCOL.md`、`HANDOFF.md`、开工指令、`postmortem.md`。
+   - `CLAUDE.md` 协作章节替换为上面的草稿，同时删掉“AI 助手通用约定”里与 L2 重复的那一条（改为引用红线）。
+   - `future/guandan/` 作为历史实例原样保留，不改。
+   - 本步修改 `CLAUDE.md` 和 `docs/AI-COLLABORATION.md` 属于 L1，以用户确认本计划为准。
+2. **第 2 步：事件日志、租约和 git hook（另行确认）**
+   - `workflow/wf`（bash + `flock` + `jq`）：`claim`、`lease`、`heartbeat`、`release`、`status`。
+   - pre-commit 先只提示、不拒绝；pre-push 检查混入的他人提交；`deploy-prod.sh` 追加发布事件；配套隔离测试。
+   - 观察期过后再决定是否改为拒绝，并把 `CLAUDE.md` 的状态段落改为指向 `wf status`。
+3. **第 3 步：第一份复盘**
+   - 按模板写注册页滚动和键盘问题的复盘，并补上回归测试（Playwright：注册页在 iPhone 视口下能滚到提交按钮；模拟键盘时，聚焦的输入框在键盘上方）。
 
 ## 验收标准
 
-- `CLAUDE.md` 协作章节不再出现具体模型名；新增一个参与者时只需改 `workflow/actors.yaml`。
-- 用两个会话在同一个工作区对同一个文件申请租约，第二个被拒绝；租约过期后可以申请。
-- 复现 2026-12-12 的场景：会话 B 在会话 A 的租约之外提交文件，第 2 步给出警告，第 3 步拒绝；A push 时 pre-push 列出 B 未交接的提交并拒绝。
-- 一次生产发布后，不手改任何文件，`wf status` 就能显示最新 release 和 schema 版本。
-- `workflow/wf.test.sh` 与 `release-sh/deploy-prod.test.sh` 全部通过。
-- 第一份复盘按模板完成，附回归测试并能通过。
+- `CLAUDE.md` 和 `docs/AI-COLLABORATION.md` 中，除了举例，规则里不再出现具体模型名或写死的文件名（如 `HANDOFF-cc.md`）。
+- 按新版协议，可以写出“1 个协调方 + 2 个实现方 + 1 个测试方”的协议实例，不需要修改手册本身。
+- `workflow/wait-turn.sh` 用临时分支自测：协调方轮次大于执行方时返回“轮到执行方”；所有被分配的执行方都对齐时返回“轮到协调方”；协调方写 DONE 并把轮次 +1 后，执行方能感知到。
+- 第 2、3 步各自的验收标准在开始前补充。
 
 ## 风险 / 阻塞
 
-- **其他工具不一定遵守**：Gemini、Codex 读的是同一份 `AGENTS.md`（即 `CLAUDE.md`），但会不会真的调用 `wf` 取决于各自的执行情况，所以必须靠 hook 兜底。
-- **流程开销**：租约和交接会拖慢小改动。用 `chore` 和 `hotfix` 档控制，第 2 步只警告不拒绝，给一周观察期。
-- **hook 可以被绕过**：`--no-verify` 无法从技术上禁止，只能靠复盘追查。
-- **事件日志不在 GitHub 上**：服务器重装或 `.git` 损坏会丢失，需要定期 `wf export`，或接受这个风险。
-- **租约粒度**：按路径通配符申请，粒度太粗会互相阻塞，太细又容易漏，需要试运行后调整。
+- **其他工具不一定遵守**：Gemini、Codex 读的是同一份 `AGENTS.md`（即 `CLAUDE.md`），但执行情况取决于各自的工具，所以第 2 步要用 git hook 兜底。
+- **多方轮次更复杂**：执行方多了以后，协调方等待“全部对齐”可能被某一个卡住。处理办法：协调方可以把超时的执行方标为“本轮无任务”，任务重新分配。
+- **改共享规则影响正在进行的工作**：已确认当前没有进行中的协议任务；改之前再查一次 `future/*/HANDOFF-*.md` 的状态。
 
 ## 待确认问题
 
-1. “写得太死”指的是现有 `CLAUDE.md` 的协作约定，还是设计文档里的 YAML 配置？本计划按前者理解。
-2. 参与者名单：Claude、Codex、Antigravity（Gemini）和你本人，是否还有别的？Codex 现在在哪里运行（本机 CLI、云端）？
-3. 事件日志放在 `.git` 公共目录（推荐：不冲突、不弄脏工作区，但 GitHub 上看不到），还是进版本库的 `.workflow/events.jsonl`（可见，但多个 worktree 会冲突）？
-4. L1（合并到 master）的“另一个角色同意”，是否允许由另一个 agent 会话给出，还是必须由你给出？
-5. hotfix 的独立验证由你本人做（例如真机测试）是否可以接受？
-6. pre-commit 从只警告切换到拒绝，观察期一周是否合适？
+1. 第 1 步的范围是否认可：通用化 `docs/AI-COLLABORATION.md`，并用上面的草稿替换 `CLAUDE.md` 协作章节？
+2. 第 2 步的 pre-commit / pre-push 检查（说明见设计第 7 节）要不要做？做的话先“只提示”，观察一段时间再决定是否改为拒绝。
 
 最后更新：2026-12-13
