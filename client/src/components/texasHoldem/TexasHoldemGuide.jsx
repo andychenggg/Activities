@@ -8,6 +8,7 @@ import { useNavigate } from "react-router-dom";
 import { siteInfo } from "../../config/siteInfo";
 import ContactEmail from "../ContactEmail";
 import { TEXAS_CONCEPTS } from "./texasHoldemConcepts";
+import { getTexasBeginnerFaq } from "./texasHoldemFaq";
 import { TEXAS_MODES } from "./texasModes";
 import PlayingCard from "./PlayingCard";
 
@@ -78,13 +79,20 @@ const ONLINE_STEPS = [
     { title: "散场，看「本桌战绩」", text: "创建者在每手结果的下一手倒计时旁点「结束本场」（或右上角 ⋮ 点「结束牌局」），再点「查看战绩」（打到一半也能从 ⋮ →「本桌战绩」查看），“净结果”就是每人输赢了多少筹码；电脑的输赢也单独列出。", images: [["online-settle", "本桌战绩"]] },
 ];
 
-// 规则简介：写法参照线下聚会游戏类公众号——【小标题】分组，术语加粗、括号里一句话解释，下面紧跟一张小图
+// 规则简介：面向完全没玩过德州扑克的新手，先讲基础设定与赢法，再讲流程、下注、牌型、位置和常见问题
+const ONLINE_BASICS = [
+    ["用牌与大小", "去掉大小王共 52 张牌。A 最大、2 最小（A > K > Q > J > 10 > … > 2，和斗地主反过来），花色不分大小。"],
+    ["怎么配牌", "每人发 2 张只有自己能看的底牌，桌中间再分批亮 5 张大家共用的公共牌。比大小时，拿自己的 2 张加桌上的 5 张（共 7 张），凑出最大的 5 张去比——公共牌不是抢走的，你用了别人也能用。"],
+    ["筹码与池子", "下注就是在押“我这把能赢”。这一把所有人扔进桌中间的筹码堆在一起，就叫「底池」（池子），最后赢家全拿走。"],
+    ["怎么算赢", "要么中途把别人都吓得弃牌，只剩你一个直接拿走池子（不用翻完后面的牌、也不用亮牌）；要么 5 张公共牌全翻完，没弃牌的人一起亮牌比大小，谁大归谁。"],
+];
+
 const ONLINE_STREETS = [
-    { name: "翻牌前", text: "每人发两张底牌，只有自己看得到；大盲左手边的人先说话", cards: [] },
-    { name: "翻牌", text: "桌面一次亮出三张公共牌，再下一轮注", cards: ["Ah", "Kh", "5c"] },
-    { name: "转牌", text: "亮出第四张公共牌，再下一轮注", cards: ["2d"] },
-    { name: "河牌", text: "亮出第五张公共牌，最后一轮注", cards: ["8s"] },
-    { name: "摊牌", text: "没弃牌的人亮牌，系统自动比大小、分筹码", cards: [] },
+    { name: "翻牌前（第 1 轮下注）", text: "系统先自动扣大小盲注，再给每人发 2 张底牌（只有自己看得到）；从大盲左手边第一位开始，按顺时针轮流决定怎么下注（俗称“说话”）", cards: [] },
+    { name: "翻牌（第 2 轮下注）", text: "桌面一次亮出 3 张公共牌（全桌共用），再进行一轮下注", cards: ["Ah", "Kh", "5c"] },
+    { name: "转牌（第 3 轮下注）", text: "桌面亮出第 4 张公共牌，再进行一轮下注", cards: ["2d"] },
+    { name: "河牌（第 4 轮下注）", text: "桌面亮出第 5 张公共牌，进行最后一轮下注", cards: ["8s"] },
+    { name: "摊牌（比大小分底池）", text: "如果还有 2 人及以上没弃牌，大家同时亮出底牌，系统自动从各自 7 张里选出最大 5 张比大小、分筹码", cards: [] },
 ];
 
 // 牌型从大到小；hit 为构成牌型的牌（高亮），其余是踢脚
@@ -101,22 +109,22 @@ const HAND_RANKS = [
 ];
 
 const ONLINE_ACTIONS = [
-    ["弃牌", "放弃这一手，已经下的注不退"],
-    ["过牌", "这一轮还没人下注时，不下注也能继续"],
-    ["跟注", "补到和当前最高的下注一样多"],
-    ["加注", "下得比别人多，别人想继续就得补齐"],
-    ["全下", "把剩下的筹码全推进去，之后不用再说话，直接比到摊牌"],
+    ["弃牌", "放弃这一手直接离局，之前已经放进底池的筹码不退"],
+    ["过牌", "这一轮目前还没人下注时，不掏筹码免费看下一张，把行动权交给下一个人"],
+    ["跟注", "这一轮有人下注或加注了，你补上筹码到和当前最高下注一样多，继续留在牌局里"],
+    ["加注", "下得比当前最高下注更多，别人想继续留场就必须至少跟到你这个数"],
+    ["全下", "把剩下的筹码全推进去（筹码不够跟注时也能选），之后不用再行动，直接看完全部公共牌并比到摊牌"],
 ];
 
 const ONLINE_POSITIONS = [
-    ["按钮 D", "翻牌后每一轮都最后说话，能先看完别人怎么下，位置最好"],
-    ["小盲 SB", "按钮左手第一位，发牌前自动下小盲注"],
-    ["大盲 BB", "再下一位，发牌前自动下大盲注"],
+    ["按钮 D", "翻牌后每一轮都最后行动，能先看完别人怎么下再决定，位置最好"],
+    ["小盲 SB", "按钮左手第一位，发牌前自动下小盲注（默认 10），不看牌先交且不退"],
+    ["大盲 BB", "再下一位，发牌前自动下大盲注（默认 20，通常是小盲两倍），不看牌先交且不退"],
 ];
 
 const ONLINE_CAUTIONS = [
-    "比的是自己两张底牌加五张公共牌，七张里挑最好的五张；底牌用上一张、两张或者一张都不用都可以。",
-    "公共牌本身就是最好的五张时，还没弃牌的人平分底池。",
+    "比的是自己 2 张底牌 + 桌面 5 张公共牌，共 7 张里选最好的 5 张；底牌用上 2 张、1 张或者 1 张都不用都可以。",
+    "桌面 5 张公共牌本身就是最大组合时（例如桌面 10-J-Q-K-A 顺子，你手牌 33、对手手牌 44），没弃牌的人平分底池。",
     "限时到了没操作：能过牌就自动过牌，否则自动弃牌。",
 ];
 
@@ -316,13 +324,25 @@ const CardRow = ({ cards, hit = 0 }) => (
     </Stack>
 );
 
+const ONLINE_FAQ = getTexasBeginnerFaq("holdem");
+
 function OnlineRules() {
     return (
         <Box sx={{ mt: 4 }}>
             <SectionTitle>规则简介</SectionTitle>
-            <Typography sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>每人两张自己的底牌，加上桌面五张公共牌，挑最好的五张比大小；谁的牌大，或者别人都弃牌了，底池就归谁。</Typography>
+            <Typography sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>
+                第一次玩德州扑克？先看懂下面 4 件事，就可以直接上桌：
+            </Typography>
+            <Stack spacing={0.75} sx={{ mt: 1 }}>
+                {ONLINE_BASICS.map(([name, text]) => (
+                    <Box key={name} sx={{ p: 1.25, borderRadius: "8px", bgcolor: "#f6fbfa", border: "1px solid #d9efea" }}>
+                        <Typography sx={{ fontSize: 13.5, fontWeight: 900, color: "#102033" }}>{name}</Typography>
+                        <Typography sx={{ mt: 0.25, fontSize: 13, color: "#33445a", lineHeight: 1.7 }}>{text}</Typography>
+                    </Box>
+                ))}
+            </Stack>
 
-            <Bracket>一手牌的流程</Bracket>
+            <Bracket>一手牌的流程（最多 4 轮下注）</Bracket>
             {ONLINE_STREETS.map(street => (
                 <Box key={street.name}>
                     <Term name={street.name} text={street.text} />
@@ -330,23 +350,35 @@ function OnlineRules() {
                 </Box>
             ))}
 
+            <Bracket>轮到你时能做什么（下注规则）</Bracket>
+            <Box sx={{ mb: 1.25, p: 1.25, borderRadius: "8px", bgcolor: "#fff9eb", border: "1px solid #f3e0b2" }}>
+                <Typography sx={{ fontSize: 13, color: "#5c4500", lineHeight: 1.7 }}>
+                    <Box component="b" sx={{ fontWeight: 900, color: "#8a6500" }}>一句话记住下注规则：</Box>
+                    这一轮没人加钱，就能点「过牌」白看下一张；只要有人加钱了，想继续看就必须掏同样多的筹码「跟注」（或把剩下的「全下」）。
+                    <Box component="b" sx={{ fontWeight: 900, color: "#8a6500" }}>不能不加钱、靠上一轮的筹码留着观望</Box>——不想跟就只能「弃牌」，之前扔进池子的筹码也不退了。
+                </Typography>
+            </Box>
+            {ONLINE_ACTIONS.map(([name, text]) => <Term key={name} name={name} text={text} />)}
+            <Box sx={{ mt: 1 }}><Shot name="online-actions" alt="轮到你时的操作按钮" /></Box>
+
             <Bracket>牌型大小（从大到小）</Bracket>
+            <Typography sx={{ mb: 1, fontSize: 13, color: "#33445a", lineHeight: 1.7 }}>
+                先比牌型；牌型一样比点数（<Box component="b" sx={{ fontWeight: 900, color: "#102033" }}>A 最大，2 最小</Box>）；点数也一样再比剩下的单张（踢脚）。花色不分大小。
+            </Typography>
             {HAND_RANKS.map(rank => (
                 <Box key={rank.name}>
                     <Term name={rank.name} text={rank.text} />
                     <CardRow cards={rank.cards} hit={rank.hit} />
                 </Box>
             ))}
-            <Typography sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>因此，先比牌型；牌型一样比点数（A 最大，2 最小）；点数也一样再比剩下的单张。花色不分大小。</Typography>
 
-            <Bracket>轮到你时能做什么</Bracket>
-            {ONLINE_ACTIONS.map(([name, text]) => <Term key={name} name={name} text={text} />)}
-            <Box sx={{ mt: 1 }}><Shot name="online-actions" alt="轮到你时的操作按钮" /></Box>
-
-            <Bracket>位置</Bracket>
+            <Bracket>座位上的 D / SB / BB 是什么（位置与盲注）</Bracket>
+            <Typography sx={{ mb: 0.75, fontSize: 13, color: "#33445a", lineHeight: 1.7 }}>
+                为了防止大家都不肯先放筹码、牌局开不起来，德州规定每手发牌前由两个位置强制先放一笔启动筹码（叫「盲注」）；除了这两个位置，其他人拿到烂牌可以直接弃牌，一分不亏。
+            </Typography>
             {ONLINE_POSITIONS.map(([name, text]) => <Term key={name} name={name} text={text} />)}
             <Box sx={{ mt: 1 }}><Shot name="online-positions" alt="座位上的 D、SB、BB 标记" /></Box>
-            <Typography sx={{ mt: 1, fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>因此，每手按钮顺时针移一位，盲注也跟着轮，大家轮流交；两人单挑时按钮兼小盲。</Typography>
+            <Typography sx={{ mt: 1, fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>每手按钮顺时针移一位，小盲和大盲也跟着轮，大家轮流交；两人单挑时按钮兼小盲。线上对局由系统自动轮转、自动扣除，不用自己操心。</Typography>
 
             <Bracket>注意事项</Bracket>
             <Stack spacing={0.4}>
@@ -357,6 +389,21 @@ function OnlineRules() {
             <Stack spacing={0.4}>
                 {ONLINE_CASES.map(item => <Term key={item.title} name={item.title} text={item.text} />)}
             </Stack>
+
+            <Box sx={{ mt: 4 }}>
+                <SectionTitle>新手常见问题（FAQ）</SectionTitle>
+                <Stack spacing={1.1}>
+                    {ONLINE_FAQ.map((item, index) => (
+                        <Box key={item.q} sx={{ p: 1.35, borderRadius: "8px", bgcolor: "#f8fafc", border: "1px solid #e6edf5" }}>
+                            <Typography sx={{ fontSize: 13.5, fontWeight: 900, color: "#102033", lineHeight: 1.55 }}>
+                                <Box component="span" sx={{ color: TEAL, mr: 0.5 }}>Q{index + 1}.</Box>
+                                {item.q}
+                            </Typography>
+                            <Typography sx={{ mt: 0.4, fontSize: 13, color: "#33445a", lineHeight: 1.7 }}>{item.a}</Typography>
+                        </Box>
+                    ))}
+                </Stack>
+            </Box>
         </Box>
     );
 }

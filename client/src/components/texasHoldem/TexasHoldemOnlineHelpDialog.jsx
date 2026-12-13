@@ -1,14 +1,16 @@
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, Typography } from "@mui/material";
+import { getTexasBeginnerFaq } from "./texasHoldemFaq";
 
 const PLAY_LINES = [
-    "系统洗牌发牌：你的两张底牌只有你自己能看到，公共牌按街翻开。",
-    "你固定坐在牌桌正下方。轮到你时底部出现按钮：弃牌、过牌/跟注、加注（点开后选“最小”“半池”“一池”“全下”或拖滑块，再确认）。",
-    "每条街下完注自动发下一街；摊牌、比牌、分主池边池都由系统完成；每手结果展示 10 秒后自动开始下一手，创建者可以在倒计时旁直接点「下一手」提前开始或「结束本场」；新一手里还能在右上角 ⋮ →「上一手回顾」看亮出的牌和每人输赢，「行动记录」里有每一步。",
-    "按钮位和大小盲每手自动轮转，盲注自动扣除。",
+    "系统洗牌发牌（去大小王 52 张，A 最大、2 最小）：每人 2 张暗底牌，桌面分批亮 5 张全桌共用的公共牌，系统自动从你的 7 张里选最大 5 张比大小。",
+    "你固定坐在牌桌正下方。轮到你时底部出现按钮：弃牌、过牌/跟注、加注（点开后选“最小”“半池”“一池”“全下”或拖滑块，再确认）。每一轮想留场，没人下注可过牌，有人下注则至少跟注或全下。",
+    "每条街下完注自动发下一街；任意一轮只剩 1 人没弃牌就立刻赢走底池，打到摊牌则由系统自动比牌、拆边池并分筹码；每手结果展示 10 秒后自动开始下一手，创建者可在倒计时旁点「下一手」或「结束本场」，新一手里还能在右上角 ⋮ →「上一手回顾」查看亮牌与输赢。",
+    "每手发牌前小盲（SB）和大盲（BB）自动扣启动盲注，按钮位和大小盲每手顺时针轮转；不是大小盲时拿到烂牌可直接弃牌，一分不亏。",
 ];
 
-// 短牌桌：替换“盲注”一句，并在规则最前面说明短牌的不同
-const SHORT_DECK_PLAY_LINE = "每手人人自动交前注，庄位（按钮 D）再交按钮盲；翻牌前从庄位左边开始行动，庄位最后说话；按钮位每手轮转。";
+// 短牌桌：替换发牌与盲注两句，并在规则最前面说明短牌的不同
+const SHORT_DECK_DEAL_LINE = "系统洗牌发牌（去掉 2-5 和大小王共 36 张，A 最大、6 最小）：每人 2 张暗底牌，桌面分批亮 5 张全桌共用的公共牌，系统自动从你的 7 张里选最大 5 张比大小。";
+const SHORT_DECK_PLAY_LINE = "每手人人自动交前注，庄位（按钮 D）再交按钮盲；翻牌前从庄位左边开始行动，庄位最后行动；按钮位每手顺时针轮转。";
 const SHORT_DECK_RULE_LINES = [
     ["短牌是什么", "去掉 2、3、4、5，只用 6 到 A 共 36 张牌，其余打法和普通德州一样。牌少了，大牌出现得更频繁，底池也因为前注更大。"],
     ["牌型大小（Triton 规则）", "同花顺 > 四条 > 同花 > 葫芦 > 三条 > 顺子 > 两对 > 一对 > 高牌。和普通德州相比，同花大于葫芦、三条大于顺子；A-6-7-8-9 是最小的顺子（A 当 5 用）。"],
@@ -49,14 +51,16 @@ function Lines({ items }) {
 
 export default function TexasHoldemOnlineHelpDialog({ open, tab = "play", variant = "holdem", onTabChange, onClose, onOpenGuide }) {
     const shortDeck = variant === "short_deck";
-    const playLines = shortDeck ? [...PLAY_LINES.slice(0, -1), SHORT_DECK_PLAY_LINE] : PLAY_LINES;
+    const playLines = shortDeck ? [SHORT_DECK_DEAL_LINE, ...PLAY_LINES.slice(1, -1), SHORT_DECK_PLAY_LINE] : PLAY_LINES;
     const ruleLines = shortDeck ? [...SHORT_DECK_RULE_LINES, ...RULE_LINES.filter(([title]) => title !== "牌型大小")] : RULE_LINES;
     const botLines = shortDeck ? [...BOT_LINES, ["短牌桌", "电脑按短牌规则估算：只在 36 张牌里模拟、按“同花大于葫芦、三条大于顺子”比牌，起手牌更看重同花和连张。"]] : BOT_LINES;
+    const faqItems = getTexasBeginnerFaq(variant).map((item, index) => [`Q${index + 1}. ${item.q}`, item.a]);
     return (
         <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" PaperProps={{ sx: { borderRadius: "10px" } }}>
             <DialogTitle sx={{ fontWeight: 900, pb: 0.5 }}>{shortDeck ? "线上短牌说明" : "线上对局说明"}</DialogTitle>
-            <Tabs value={tab} onChange={(_, value) => onTabChange?.(value)} sx={{ px: 2 }}>
+            <Tabs value={tab} onChange={(_, value) => onTabChange?.(value)} variant="scrollable" scrollButtons="auto" sx={{ px: 2 }}>
                 <Tab value="play" label="怎么玩" />
+                <Tab value="faq" label="新手 FAQ" />
                 <Tab value="bots" label="电脑怎么出牌？" />
             </Tabs>
             <DialogContent dividers>
@@ -69,6 +73,8 @@ export default function TexasHoldemOnlineHelpDialog({ open, tab = "play", varian
                         </Stack>
                         <Lines items={ruleLines} />
                     </Stack>
+                ) : tab === "faq" ? (
+                    <Lines items={faqItems} />
                 ) : <Lines items={botLines} />}
             </DialogContent>
             <DialogActions sx={{ p: 2 }}>{onOpenGuide && <Button onClick={onOpenGuide} sx={{ mr: "auto" }}>看图文指南</Button>}<Button variant="contained" onClick={onClose}>知道了</Button></DialogActions>
