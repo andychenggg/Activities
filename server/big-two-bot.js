@@ -13,12 +13,15 @@ const {
     createDeck,
     generatePlays,
     identify,
+    resolvePlay,
     strongestBySize,
 } = require('./big-two-cards');
 
 const LEVELS = ['easy', 'normal', 'hard'];
 const LEVEL_LABELS = { easy: '简单', normal: '普通', hard: '困难' };
 const MAX_FOLLOW_CANDIDATES = 60;
+const MAX_PIECE_VARIANTS = 48;
+const MAX_DYNAMIC_TRADES = 2;
 
 const BOT_EXPLANATION = [
     '电脑和你看到的是同一份牌桌信息：自己的手牌、每个人出过的牌、各家剩余张数。服务端从不把别人的手牌交给电脑。',
@@ -45,6 +48,7 @@ const keyOf = cards => cards.slice().sort((a, b) => a - b).join(',');
 
 // 手里能组成的五张牌型（每种只取一个“用小牌”的代表，避免组合爆炸）
 function fiveCandidates(cards) {
+    if (cards.length < 5) return [];
     const groups = byRank(cards);
     const has = new Set(cards);
     const found = new Map();
@@ -141,42 +145,148 @@ function outsideCards(view, level) {
     return createDeck().filter(card => !seen.has(card));
 }
 
+function makeHardBossChecker(unseen, maxOpp) {
+    const strongest = strongestBySize(unseen);
+    return play => play.combo.size > maxOpp
+        || !strongest[play.combo.size] || !beats(strongest[play.combo.size], play.combo);
+}
+
 // 返回判断“这一手外面没人要得起（明大）”的函数
 function bossChecker(view, level) {
+    const oppCounts = opponentCounts(view);
+    if (level === 'hard') return makeHardBossChecker(unseenCards(view), Math.max(...oppCounts));
     const outside = outsideCards(view, level);
     const strongest = strongestBySize(outside);
-    const maxOpp = Math.max(...opponentCounts(view));
-    return play => (level === 'hard' && play.combo.size > maxOpp)
-        || !strongest[play.combo.size] || !beats(strongest[play.combo.size], play.combo);
+    return play => !strongest[play.combo.size] || !beats(strongest[play.combo.size], play.combo);
 }
 
 /* ---------------- 倒推收尾 ---------------- */
 
 const splitSingles = piece => piece.cards.map(card => ({ cards: [card], combo: identify([card]) }));
+const variantSignature = pieces => pieces.map(piece => keyOf(piece.cards)).sort().join('|');
 
-// 拆法的几个变体：原拆法、把某个对子/三条拆成单张、全部拆开（例如 ♠2♥2 拆成两张单张，各当一次回手）
-function pieceVariants(cards) {
-    const base = planHand(cards);
-    const multi = base.filter(piece => piece.combo.size === 2 || piece.combo.size === 3);
-    const variants = [base];
-    multi.forEach(piece => variants.push([...base.filter(item => item !== piece), ...splitSingles(piece)]));
-    if (multi.length > 1) variants.push(base.flatMap(piece => (multi.includes(piece) ? splitSingles(piece) : [piece])));
+// 计算非明大过桥张数多重集的全部非空子集和（bit c = 1 表示某位对手剩 c 张时可能接完截胡）
+function bridgeReachableMask(sizes) {
+    let mask = 0;
+    for (const size of sizes) {
+        if (size > 0 && size <= 13) mask |= ((mask << size) | (1 << size)) & 0x3ffe;
+    }
+    return mask;
+}
+
+function isBridgeSafe(sizes, oppCounts) {
+    if (!sizes.length || !oppCounts.length) return true;
+    const mask = bridgeReachableMask(sizes);
+    return !oppCounts.some(count => count >= 1 && count <= 13 && (mask & (1 << count)) !== 0);
+}
+
+// 识别手牌中应避免被五张牌型吞没的控牌（所有 2、静态单张明大及同点数牌、hard 下场外至多 2 张更大牌的高牌）
+function detectControlCards(cards, boss, unseen = null) {
+    const bossRanks = new Set();
+    const control = new Set();
+    const dynamicThreshold = unseen
+        ? (unseen.length > MAX_DYNAMIC_TRADES ? unseen[unseen.length - 1 - MAX_DYNAMIC_TRADES] : -1)
+        : Infinity;
+    cards.forEach(card => {
+        const rank = cardRank(card);
+        if (rank === RANK_TWO || card > dynamicThreshold) {
+            control.add(card);
+        }
+        if (boss({ cards: [card], combo: identify([card]) })) {
+            control.add(card);
+            bossRanks.add(rank);
+        }
+    });
+    cards.forEach(card => {
+        if (bossRanks.has(cardRank(card))) control.add(card);
+    });
+    return [...control];
+}
+
+// 必胜链搜索专用拆法变体（保护 2 与控牌不被吞进葫芦/同花，三条只拆 1+1+1，严格去重并限制上限）
+function winningPieceVariants(cards, boss, unseen = null) {
+    if (!cards.length) return [[]];
+    const controlCards = detectControlCards(cards, boss, unseen);
+    const controlSet = new Set(controlCards);
+    const twos = cards.filter(card => cardRank(card) === RANK_TWO);
+
+    const seeds = [planHand(cards), restGroups(cards)];
+    if (twos.length > 0 && twos.length < cards.length) {
+        const twoSet = new Set(twos);
+        seeds.push([...planHand(cards.filter(card => !twoSet.has(card))), ...restGroups(twos)]);
+    }
+    if (controlCards.length > twos.length && controlCards.length < cards.length) {
+        seeds.push([...planHand(cards.filter(card => !controlSet.has(card))), ...restGroups(controlCards)]);
+    }
+    fiveCandidates(cards).forEach(five => {
+        const remaining = cards.filter(card => !five.cards.includes(card));
+        seeds.push([five, ...restGroups(remaining)]);
+    });
+
+    const seen = new Set();
+    const variants = [];
+    const pushVariant = (pieces) => {
+        if (variants.length >= MAX_PIECE_VARIANTS) return;
+        const sig = variantSignature(pieces);
+        if (seen.has(sig)) return;
+        seen.add(sig);
+        variants.push(pieces);
+    };
+
+    for (const base of seeds) {
+        if (variants.length >= MAX_PIECE_VARIANTS) break;
+        pushVariant(base);
+
+        const multi = base.filter(piece => piece.combo.size === 2 || piece.combo.size === 3);
+        const controlMulti = multi.filter(piece => piece.cards.some(card => controlSet.has(card)));
+        const otherMulti = multi.filter(piece => !controlMulti.includes(piece));
+
+        let allControlSplit = base;
+        if (controlMulti.length > 0 && controlMulti.length <= 4) {
+            const totalMasks = 1 << controlMulti.length;
+            for (let mask = 1; mask < totalMasks; mask += 1) {
+                const toSplit = new Set(controlMulti.filter((_, idx) => (mask & (1 << idx)) !== 0));
+                const expanded = base.flatMap(piece => (toSplit.has(piece) ? splitSingles(piece) : [piece]));
+                pushVariant(expanded);
+                if (mask === totalMasks - 1) allControlSplit = expanded;
+            }
+        } else if (controlMulti.length > 4) {
+            controlMulti.forEach(piece => {
+                pushVariant(base.flatMap(item => (item === piece ? splitSingles(item) : [item])));
+            });
+            allControlSplit = base.flatMap(piece => (controlMulti.includes(piece) ? splitSingles(piece) : [piece]));
+            pushVariant(allControlSplit);
+        }
+
+        if (controlCards.length >= 2 && otherMulti.length > 0) {
+            for (const piece of otherMulti) {
+                if (variants.length >= MAX_PIECE_VARIANTS) break;
+                pushVariant(allControlSplit.flatMap(item => (item === piece ? splitSingles(item) : [item])));
+            }
+        }
+    }
     return variants;
 }
 
-// 从最后一手倒着算：每一手“要得起的”小牌都要有一手同张数的明大作回手，只有最后一手可以没有回手。
+// 从最后一手倒着算：每一手“要得起的”小牌都要有一手同张数的明大作回手，只有最后一手可以没有回手，
+// 且所有非明大过桥牌的张数子集和不能撞上任何对手剩余张数（防截胡）。
 // 能这样一路出完就返回出牌顺序的依据：spare 是用不着当回手的明大，covered 是有回手的小牌，last 是最后一手。
-function controlLine(pieces, boss) {
+function controlLine(pieces, boss, oppCounts = [], priorBridgeSizes = []) {
     const bosses = pieces.filter(boss);
     const losers = pieces.filter(piece => !boss(piece));
+    if (bosses.length < losers.length - 1) return null;
     const countBySize = list => list.reduce((map, piece) => ({ ...map, [piece.combo.size]: (map[piece.combo.size] || 0) + 1 }), {});
+    const have = countBySize(bosses);
     const lastOptions = losers.length ? losers : [null];
     let best = null;
     lastOptions.forEach(last => {
         const covered = losers.filter(piece => piece !== last);
         const need = countBySize(covered);
-        const have = countBySize(bosses);
         if (Object.keys(need).some(size => (have[size] || 0) < need[size])) return;
+        const bridgeSizes = priorBridgeSizes.length
+            ? [...priorBridgeSizes, ...covered.map(piece => piece.combo.size)]
+            : covered.map(piece => piece.combo.size);
+        if (!isBridgeSafe(bridgeSizes, oppCounts)) return;
         const spareCount = bosses.length - covered.length;
         if (!best || spareCount > best.spareCount
             || (spareCount === best.spareCount && last && best.last && compareCombos(last.combo, best.last.combo) < 0 && last.combo.size === best.last.combo.size)) {
@@ -194,10 +304,10 @@ function controlLine(pieces, boss) {
     return { ...best, bosses, spare };
 }
 
-function findControlLine(cards, boss) {
+function findControlLineFromVariants(variants, boss, oppCounts = []) {
     let best = null;
-    pieceVariants(cards).forEach(pieces => {
-        const line = controlLine(pieces, boss);
+    variants.forEach(pieces => {
+        const line = controlLine(pieces, boss, oppCounts);
         // 先求手数少（对 2 能一起打就不拆），手数一样再求可以先打的明大多
         if (line && (!best || pieces.length < best.pieces.length || (pieces.length === best.pieces.length && line.spareCount > best.spareCount))) {
             best = { ...line, pieces };
@@ -206,32 +316,159 @@ function findControlLine(cards, boss) {
     return best;
 }
 
-function controlMove(view, level, plays, lead) {
-    const hand = view.me.cards;
-    const boss = bossChecker(view, level);
-    const tag = level === 'hard' ? '记牌倒推' : '倒推';
-    if (!lead) {
-        const line = findControlLine(hand, boss);
-        if (!line || line.pieces.length < 2) return null;
-        const lastText = line.last ? `，最后留${line.last.combo.label}走` : '';
-        if (line.spare.length) {
-            const choice = line.spare.slice().sort((a, b) => b.combo.size - a.combo.size || compareCombos(b.combo, a.combo))[0];
-            return playAction(choice, `${tag}：${choice.combo.label}外面没人要得起，先空打它保住出牌权${lastText}`);
+function findControlLine(cards, boss, oppCounts = [], unseen = null) {
+    return findControlLineFromVariants(winningPieceVariants(cards, boss, unseen), boss, oppCounts);
+}
+
+// unseen 严格升序时，O(1) 判断场外是否恰好只有唯一 1 张单牌严格大于 card
+function uniqueHigherUnseen(unseen, card) {
+    const len = unseen.length;
+    if (len === 0 || unseen[len - 1] <= card) return null;
+    if (len >= 2 && unseen[len - 2] > card) return null;
+    return unseen[len - 1];
+}
+
+// 困难模式动态单张逼顶兑子：先出逼顶牌逼出对手场外唯一更大牌，再用绝对明大反压使次大单牌晋升明大
+function dynamicControlLine(pieces, unseen, oppCounts, maxOpp, boss = null, priorBridgeSizes = [], depth = 0) {
+    const currentBoss = boss || makeHardBossChecker(unseen, maxOpp);
+    if (depth > 0) {
+        const settled = controlLine(pieces, currentBoss, oppCounts, priorBridgeSizes);
+        if (settled) return settled;
+    }
+    if (depth >= MAX_DYNAMIC_TRADES) return null;
+
+    const singles = pieces.filter(piece => piece.combo.size === 1).sort((a, b) => b.cards[0] - a.cards[0]);
+    const bossSingles = singles.filter(piece => currentBoss(piece));
+    const nonBossSingles = singles.filter(piece => !currentBoss(piece));
+    if (bossSingles.length < 1 || nonBossSingles.length < 2) return null;
+
+    const firstBlocker = uniqueHigherUnseen(unseen, nonBossSingles[1].cards[0]);
+    if (firstBlocker === null) return null;
+
+    let bait = nonBossSingles[1];
+    for (let idx = 2; idx < nonBossSingles.length; idx += 1) {
+        if (uniqueHigherUnseen(unseen, nonBossSingles[idx].cards[0]) === firstBlocker) {
+            bait = nonBossSingles[idx];
+        } else {
+            break;
         }
-        if (line.covered.length) {
-            const choice = line.covered.slice().sort((a, b) => compareCombos(b.combo, a.combo))[0];
-            const cover = line.bosses.filter(item => item.combo.size === choice.combo.size)
-                .sort((a, b) => compareCombos(a.combo, b.combo))[0];
-            return playAction(choice, `${tag}：先走${choice.combo.label}，被压了还有${cover.combo.label}收回${lastText}`);
+    }
+    const cover = bossSingles[bossSingles.length - 1];
+    const promoted = nonBossSingles[0];
+    const piecesAfter = pieces.filter(piece => piece !== bait && piece !== cover);
+    const unseenAfter = unseen.filter(card => card !== firstBlocker);
+    const nextBridges = [...priorBridgeSizes, 1];
+
+    const lineAfter = dynamicControlLine(piecesAfter, unseenAfter, oppCounts, maxOpp, null, nextBridges, depth + 1);
+    if (!lineAfter) return null;
+
+    return {
+        dynamic: true,
+        bait,
+        cover,
+        promoted,
+        blocker: firstBlocker,
+        lineAfter,
+        last: lineAfter.last,
+        spareCount: lineAfter.spareCount || 0,
+    };
+}
+
+function findDynamicControlLineFromVariants(variants, unseen, oppCounts, boss = null) {
+    const maxOpp = Math.max(...oppCounts);
+    const currentBoss = boss || makeHardBossChecker(unseen, maxOpp);
+    let best = null;
+    variants.forEach(pieces => {
+        const line = dynamicControlLine(pieces, unseen, oppCounts, maxOpp, currentBoss);
+        if (line && (!best || pieces.length < best.pieces.length)) {
+            best = { ...line, pieces };
+        }
+    });
+    return best;
+}
+
+function findDynamicControlLine(cards, unseen, oppCounts) {
+    const boss = makeHardBossChecker(unseen, Math.max(...oppCounts));
+    return findDynamicControlLineFromVariants(winningPieceVariants(cards, boss, unseen), unseen, oppCounts, boss);
+}
+
+function controlMove(view, level, plays, lead) {
+    if (view.hand.required_card !== null && view.hand.required_card !== undefined) return null;
+    const hand = view.me.cards;
+    const oppCounts = opponentCounts(view);
+    const hard = level === 'hard';
+    const unseen = hard ? unseenCards(view) : null;
+    const boss = hard ? makeHardBossChecker(unseen, Math.max(...oppCounts)) : bossChecker(view, level);
+    const tag = hard ? '记牌倒推' : '倒推';
+
+    if (!lead) {
+        const variants = winningPieceVariants(hand, boss, unseen);
+        const line = findControlLineFromVariants(variants, boss, oppCounts);
+        if (line && line.pieces.length >= 2) {
+            const lastText = line.last ? `，最后留${line.last.combo.label}走` : '';
+            if (line.spare.length) {
+                const choice = line.spare.slice().sort((a, b) => b.combo.size - a.combo.size || compareCombos(b.combo, a.combo))[0];
+                return playAction(choice, `${tag}：${choice.combo.label}外面没人要得起，先空打它保住出牌权${lastText}`);
+            }
+            if (line.covered.length) {
+                const choice = line.covered.slice().sort((a, b) => compareCombos(b.combo, a.combo))[0];
+                const cover = line.bosses.filter(item => item.combo.size === choice.combo.size)
+                    .sort((a, b) => compareCombos(a.combo, b.combo))[0];
+                return playAction(choice, `${tag}：先走${choice.combo.label}，被压了还有${cover.combo.label}收回${lastText}`);
+            }
+        }
+        if (hard) {
+            const dyn = findDynamicControlLineFromVariants(variants, unseen, oppCounts, boss);
+            if (dyn && dyn.pieces.length >= 2) {
+                const lastText = dyn.last ? `，最后留${dyn.last.combo.label}走` : '';
+                return playAction(
+                    dyn.bait,
+                    `${tag}：先出${dyn.bait.combo.label}逼出${cardLabel(dyn.blocker)}，有${dyn.cover.combo.label}收回，${dyn.promoted.combo.label}就能做大${lastText}`,
+                );
+            }
         }
         return null;
     }
-    const ordered = plays.slice(0, MAX_FOLLOW_CANDIDATES).sort((a, b) => compareCombos(a.combo, b.combo));
+
+    const candidatePlays = plays || generatePlays(hand, lead.combo, view.hand.required_card);
+    const ordered = candidatePlays.slice(0, MAX_FOLLOW_CANDIDATES).sort((a, b) => compareCombos(a.combo, b.combo));
     for (const play of ordered) {
         if (!boss(play)) continue;
         const rest = hand.filter(card => !play.cards.includes(card));
-        const line = findControlLine(rest, boss);
+        const line = findControlLine(rest, boss, oppCounts, unseen);
         if (line) return playAction(play, `${tag}：用外面没人要得起的${play.combo.label}压住，之后能一路出完`);
+    }
+    if (hard) {
+        for (const play of ordered) {
+            if (!boss(play)) continue;
+            const rest = hand.filter(card => !play.cards.includes(card));
+            const dyn = findDynamicControlLine(rest, unseen, oppCounts);
+            if (dyn) return playAction(play, `${tag}：用外面没人要得起的${play.combo.label}压住，之后逼顶兑子能一路出完`);
+        }
+        if (lead.combo.size === 1) {
+            const maxOpp = Math.max(...oppCounts);
+            for (const play of ordered) {
+                if (boss(play)) continue;
+                const card = play.cards[0];
+                const blocker = uniqueHigherUnseen(unseen, card);
+                if (blocker === null) continue;
+                const rest = hand.filter(item => item !== card);
+                const coverCards = rest.filter(item => item > blocker).sort((a, b) => a - b);
+                if (!coverCards.length) continue;
+                const topCard = coverCards[0];
+                const restAfter = rest.filter(item => item !== topCard);
+                const unseenAfter = unseen.filter(item => item !== blocker);
+                const afterBoss = makeHardBossChecker(unseenAfter, maxOpp);
+                const afterVariants = winningPieceVariants(restAfter, afterBoss, unseenAfter);
+                const canWinAfter = afterVariants.some(piecesAfter => (
+                    controlLine(piecesAfter, afterBoss, oppCounts, [1])
+                    || dynamicControlLine(piecesAfter, unseenAfter, oppCounts, maxOpp, afterBoss, [1], 1)
+                ));
+                if (canWinAfter) {
+                    return playAction(play, `${tag}：先用${play.combo.label}顶上去逼${cardLabel(blocker)}，还有${cardLabel(topCard)}兜底收尾`);
+                }
+            }
+        }
     }
     return null;
 }
@@ -392,6 +629,7 @@ function endgamePlan(view) {
     const hand = view.me.cards;
     const opponents = view.seats.filter(seat => seat.seat_index !== view.me.seat_index);
     const finisher = opponents.slice().sort((a, b) => a.card_count - b.card_count)[0];
+    if (finisher.card_count > 3) return null;
     const myTurns = planHand(hand).length;
     const stuck = (finisher.card_count <= 2 && myTurns >= 3) || (finisher.card_count <= 3 && myTurns >= 5);
     if (!stuck) return null;
@@ -418,20 +656,19 @@ function decideEndgame(view, level, plays, lead, plan) {
         return null;
     }
 
-    const hard = level === 'hard';
     const reasonTail = `${who}只剩 ${left} 张，我跑不了，`;
     if (!lead) {
         const pieces = planHand(hand);
-        const unseen = hard ? unseenCards(view) : [];
-        // 只剩 1 张：不出单张；只剩 2 张：不出对子。都只能出单张时从最大的出。
-        let options = pieces.filter(item => (left === 1 ? item.combo.size > 1 : item.combo.size !== 2));
+        const boss = bossChecker(view, level);
+        // 只剩 1 张：不出单张；只剩 2 张：不出非明大对子。都只能出单张时从最大的出。
+        let options = pieces.filter(item => (left === 1 ? item.combo.size > 1 : item.combo.size !== 2 || boss(item)));
         if (!options.length) {
             const singles = pieces.filter(item => item.combo.size === 1);
             const pool = singles.length ? singles : pieces;
             const top = pool.slice().sort((a, b) => compareCombos(b.combo, a.combo))[0];
             return playAction(top, `${reasonTail}从最大的${top.combo.label}出，顶住他`);
         }
-        options.sort((a, b) => (hard ? (isBoss(b, unseen) ? 1 : 0) - (isBoss(a, unseen) ? 1 : 0) : 0)
+        options.sort((a, b) => (boss(b) ? 1 : 0) - (boss(a) ? 1 : 0)
             || b.cards.length - a.cards.length
             || (a.combo.size === 1 ? compareCombos(b.combo, a.combo) : lowestRank(a) - lowestRank(b)));
         const choice = options[0];
@@ -458,9 +695,11 @@ function decide(view, level = 'normal') {
     const hand = view.me.cards;
     const mySeat = view.me.seat_index;
     const lead = view.hand.lead && view.hand.lead.seat_index !== mySeat ? view.hand.lead : null;
-    const plays = generatePlays(hand, lead ? lead.combo : null, view.hand.required_card);
-    const finishing = plays.find(play => play.cards.length === hand.length);
-    if (finishing) return playAction(finishing, `一手${finishing.combo.label}出完`);
+    if ([1, 2, 3, 5].includes(hand.length)) {
+        const resolved = resolvePlay(hand, lead ? lead.combo : null, view.hand.required_card);
+        if (!resolved.error) return playAction({ cards: resolved.combo.cards, combo: resolved.combo }, `一手${resolved.combo.label}出完`);
+    }
+    const plays = lead ? generatePlays(hand, lead.combo, view.hand.required_card) : [];
     if (safeLevel !== 'easy' && (view.hand.required_card === null || view.hand.required_card === undefined)) {
         const line = controlMove(view, safeLevel, plays, lead);
         if (line) return line;

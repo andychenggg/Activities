@@ -323,3 +323,77 @@ test('托管只按最简单的规则：首出最小单张、跟牌出能压过�
     view = viewOf({ mine, lead: { seat: 3, cards: hand('s2') } });
     assert.equal(bot.autoPlay(view).action, 'pass');
 });
+
+test('倒推防截胡：混合过桥张数子集和拦截（[2, 1] 拦 3 张对手、放行 4 张对手）与跟牌防报单', () => {
+    // ♦2 ♣2 ♥2 已出：hard 下 ♠2 为单张明大，♠A ♥A 为对子明大；持 ♠2 + 对A + ♦3 + 对7 + 888
+    // 过桥集合 S = [2(对7), 1(♦3)]，子集和 Reachable = {1, 2, 3}
+    const playedTwos = [{ seq: 1, seat_index: 1, action: 'play', cards: hand('d2 c2 h2') }];
+    const mine = hand('s2 sA hA d3 d7 c7 d8 c8 h8');
+
+    const unsafeView = viewOf({ mine, history: playedTwos, counts: [9, 3, 8, 8] });
+    const unsafeMove = bot.decide(unsafeView, 'hard');
+    assertLegal(unsafeView, unsafeMove);
+    // 对手剩 3 张时可能握“一对 + 一单”分两轮接完，绝不能走假必胜先垫 ♦3 或 对7
+    assert.notDeepEqual(unsafeMove.cards, [c('d3')]);
+    assert.notDeepEqual(unsafeMove.cards.slice().sort((a, b) => a - b), hand('d7 c7').sort((a, b) => a - b));
+
+    const safeView = viewOf({ mine, history: playedTwos, counts: [9, 4, 8, 8] });
+    const safeMove = bot.decide(safeView, 'hard');
+    assertLegal(safeView, safeMove);
+    assert.match(safeMove.reason, /记牌倒推/);
+
+    // 跟牌回合对手剩 1 张时，同样校验余牌过桥安全性，不误判必胜链
+    const followUnsafe = viewOf({
+        mine: hand('s2 h2 d3 d7 c7'),
+        counts: [5, 1, 7, 7],
+        lead: { seat: 2, cards: [c('sK')] },
+    });
+    const followMove = bot.decide(followUnsafe, 'normal');
+    assertLegal(followUnsafe, followMove);
+    assert.equal(/倒推/.test(followMove.reason), false);
+    assert.deepEqual(followMove.cards, [c('s2')]);
+});
+
+test('残局防剩 2 张：过滤非明大对子但保留明大对 2 优先打出', () => {
+    const view = viewOf({ mine: hand('s2 h2 d3 c4 s7 h7'), counts: [6, 2, 8, 8] });
+    for (const level of ['normal', 'hard']) {
+        const move = bot.decide(view, level);
+        assertLegal(view, move);
+        assert.deepEqual(move.cards.slice().sort((a, b) => a - b), hand('s2 h2').sort((a, b) => a - b), `${level}: ${move.reason}`);
+    }
+});
+
+test('困难模式两级级联逼顶兑子与跟牌逼顶：场外剩 ♥2 与 ♥A 时分两步兑子晋升，普通档不触发', () => {
+    // ♣2(49) 与 ♦A(44) 已出，场外大于 ♠K(43) 的单牌仅 ♥2(50) 与 ♥A(46)
+    // 我方持 ♠2(51) ♦2(48) ♠A(47) ♣A(45) ♠K(43) + 777（对 2 / 对 A 无法覆盖单张或三条，无静态必胜链）
+    // 第 1 层用 ♠A 逼 ♥2（♠2 兜底 → ♦2 晋升明大），第 2 层用 ♠K 逼 ♥A（♦2 兜底 → ♣A 晋升明大），最后留 777
+    const history = [{ seq: 1, seat_index: 1, action: 'play', cards: hand('c2 dA') }];
+    const mine = hand('s2 d2 sA cA sK d7 c7 h7');
+    const safeView = viewOf({ mine, history, counts: [8, 6, 6, 6] });
+    const hardMove = bot.decide(safeView, 'hard');
+    assertLegal(safeView, hardMove);
+    assert.deepEqual(hardMove.cards, [c('sA')], hardMove.reason);
+    assert.match(hardMove.reason, /记牌倒推/);
+
+    // 对手剩 2 张时，两层逼顶 S_total = [1, 1] 子集和含 2，必须拦截
+    const unsafeView = viewOf({ mine, history, counts: [8, 2, 6, 6] });
+    const blockedMove = bot.decide(unsafeView, 'hard');
+    assertLegal(unsafeView, blockedMove);
+    assert.notDeepEqual(blockedMove.cards, [c('sA')]);
+
+    // 普通档不启用动态兑子
+    const normalMove = bot.decide(safeView, 'normal');
+    assertLegal(safeView, normalMove);
+    assert.notDeepEqual(normalMove.cards, [c('sA')]);
+
+    // 跟牌逼顶：桌面出 ♠A，场外仅剩 ♥2 > ♣2，持 ♠2 ♣2 + 777（对手 ≥ 4 张）时跟出 ♣2 逼 ♥2
+    const followBaitView = viewOf({
+        mine: hand('s2 c2 s7 h7 c7'),
+        counts: [5, 5, 6, 6],
+        lead: { seat: 1, cards: [c('sA')] },
+    });
+    const followHard = bot.decide(followBaitView, 'hard');
+    assertLegal(followBaitView, followHard);
+    assert.deepEqual(followHard.cards, [c('c2')], followHard.reason);
+    assert.match(followHard.reason, /记牌倒推/);
+});
