@@ -363,28 +363,29 @@ test('残局防剩 2 张：过滤非明大对子但保留明大对 2 优先打�
     }
 });
 
-test('困难模式两级级联逼顶兑子与跟牌逼顶：场外剩 ♥2 与 ♥A 时分两步兑子晋升，普通档不触发', () => {
-    // ♣2(49) 与 ♦A(44) 已出，场外大于 ♠K(43) 的单牌仅 ♥2(50) 与 ♥A(46)
-    // 我方持 ♠2(51) ♦2(48) ♠A(47) ♣A(45) ♠K(43) + 777（对 2 / 对 A 无法覆盖单张或三条，无静态必胜链）
-    // 第 1 层用 ♠A 逼 ♥2（♠2 兜底 → ♦2 晋升明大），第 2 层用 ♠K 逼 ♥A（♦2 兜底 → ♣A 晋升明大），最后留 777
-    const history = [{ seq: 1, seat_index: 1, action: 'play', cards: hand('c2 dA') }];
-    const mine = hand('s2 d2 sA cA sK d7 c7 h7');
-    const safeView = viewOf({ mine, history, counts: [8, 6, 6, 6] });
+test('困难模式两级级联逼顶兑子与跟牌逼顶：五异点数纯单张两步级联兑子晋升，普通档不触发', () => {
+    // 已出全部 2、♠A ♥A ♣A、♣K ♦K、♣Q ♦Q、♥J ♣J ♦J、全部 10 与 ♠9：
+    // 场外大于 ♥9(26) 的单牌仅 ♠K(43) 与 ♥Q(38)；我方持 ♦A(44) ♥K(42) ♠Q(39) ♠J(35) ♥9(26) + 对7（五张高牌异点数无顺无同花无对子）
+    // 第 1 层用 ♠Q 逼 ♠K（♦A 兜底 → ♥K 晋升明大），第 2 层用 ♥9 逼 ♥Q（♥K 兜底 → ♠J 晋升明大），最后留 对7
+    const played = hand('s2 h2 c2 d2 sA hA cA cK dK cQ dQ hJ cJ dJ s10 h10 c10 d10 s9');
+    const history = [{ seq: 1, seat_index: 1, action: 'play', cards: played }];
+    const mine = hand('dA hK sQ sJ h9 d7 c7');
+    const safeView = viewOf({ mine, history, counts: [7, 6, 6, 6] });
     const hardMove = bot.decide(safeView, 'hard');
     assertLegal(safeView, hardMove);
-    assert.deepEqual(hardMove.cards, [c('sA')], hardMove.reason);
+    assert.deepEqual(hardMove.cards, [c('sQ')], hardMove.reason);
     assert.match(hardMove.reason, /记牌倒推/);
 
     // 对手剩 2 张时，两层逼顶 S_total = [1, 1] 子集和含 2，必须拦截
-    const unsafeView = viewOf({ mine, history, counts: [8, 2, 6, 6] });
+    const unsafeView = viewOf({ mine, history, counts: [7, 2, 6, 6] });
     const blockedMove = bot.decide(unsafeView, 'hard');
     assertLegal(unsafeView, blockedMove);
-    assert.notDeepEqual(blockedMove.cards, [c('sA')]);
+    assert.notDeepEqual(blockedMove.cards, [c('sQ')]);
 
     // 普通档不启用动态兑子
     const normalMove = bot.decide(safeView, 'normal');
     assertLegal(safeView, normalMove);
-    assert.notDeepEqual(normalMove.cards, [c('sA')]);
+    assert.notDeepEqual(normalMove.cards, [c('sQ')]);
 
     // 跟牌逼顶：桌面出 ♠A，场外仅剩 ♥2 > ♣2，持 ♠2 ♣2 + 777（对手 ≥ 4 张）时跟出 ♣2 逼 ♥2
     const followBaitView = viewOf({
@@ -396,4 +397,326 @@ test('困难模式两级级联逼顶兑子与跟牌逼顶：场外剩 ♥2 与 �
     assertLegal(followBaitView, followHard);
     assert.deepEqual(followHard.cards, [c('c2')], followHard.reason);
     assert.match(followHard.reason, /记牌倒推/);
+});
+
+// 构造满足 52 张完整牌堆守恒的中残局真实状态（供多步对抗回归推演）
+function buildConservedState({
+    mine,
+    oppCounts = [6, 6, 6],
+    oppFixed = [[], [], []],
+    playedCards = [],
+    mustStayUnseen = [],
+    currentSeat = 0,
+    lead = null,
+}) {
+    const used = new Set([...mine, ...playedCards]);
+    oppFixed.forEach(list => list.forEach(card => {
+        assert.ok(!used.has(card), `重复分配牌: ${cards.cardLabel(card)}`);
+        used.add(card);
+    }));
+    const leadCards = lead ? lead.cards.slice() : [];
+    leadCards.forEach(card => used.add(card));
+
+    const remainingDesc = cards.createDeck().filter(card => !used.has(card)).sort((a, b) => b - a);
+    const priority = new Set(mustStayUnseen.filter(card => !used.has(card)));
+    const ordered = [
+        ...remainingDesc.filter(card => priority.has(card)),
+        ...remainingDesc.filter(card => !priority.has(card)),
+    ];
+
+    const oppHands = oppFixed.map(list => list.slice());
+    let cursor = 0;
+    for (let i = 0; i < 3; i += 1) {
+        while (oppHands[i].length < oppCounts[i]) {
+            oppHands[i].push(ordered[cursor]);
+            cursor += 1;
+        }
+    }
+    const earlier = [...ordered.slice(cursor), ...playedCards.filter(card => !leadCards.includes(card))];
+    const history = earlier.map((card, idx) => ({
+        seq: idx + 1,
+        seat_index: (idx % 3) + 1,
+        actor: 'human',
+        action: 'play',
+        cards: [card],
+        combo: cards.identify([card]),
+    }));
+
+    let leadObj = null;
+    if (lead) {
+        const combo = cards.identify(leadCards);
+        leadObj = { seat_index: lead.seat, cards: combo.cards, combo };
+        history.push({ seq: history.length + 1, seat_index: lead.seat, actor: 'human', action: 'play', cards: combo.cards, combo });
+    }
+    return {
+        status: 'playing',
+        hands: [cards.sortCards(mine), ...oppHands.map(list => cards.sortCards(list))],
+        dealtHands: [[], [], [], []],
+        leaderSeat: lead ? lead.seat : currentSeat,
+        requiredCard: null,
+        currentSeat,
+        lead: leadObj,
+        passCount: 0,
+        history,
+        playCounts: [1, 1, 1, 1],
+        winnerSeat: null,
+    };
+}
+
+function greedyOpponent(state, seat) {
+    const myHand = state.hands[seat];
+    const lead = state.lead && state.lead.seat_index !== seat ? state.lead.combo : null;
+    const plays = cards.generatePlays(myHand, lead, state.requiredCard);
+    if (!plays.length) return { action: 'pass' };
+    const finish = plays.find(p => p.cards.length === myHand.length);
+    if (finish) return { action: 'play', cards: finish.cards };
+    if (!lead) {
+        const bySize = plays.slice().sort((a, b) => b.combo.size - a.combo.size || cards.compareCombos(b.combo, a.combo));
+        return { action: 'play', cards: bySize[0].cards };
+    }
+    return { action: 'play', cards: plays.at(-1).cards };
+}
+
+function simulateHardAgainst(initialState, policy, label = '') {
+    const state = JSON.parse(JSON.stringify(initialState));
+    let steps = 0;
+    while (state.status === 'playing') {
+        steps += 1;
+        assert.ok(steps < 200, `${label} 步数超限`);
+        const seat = state.currentSeat;
+        const view = deepFreeze(engine.buildSeatView(state, seat));
+        const decision = seat === 0 ? bot.decide(view, 'hard') : policy(state, seat, view);
+        if (seat === 0) assertLegal(view, decision);
+        engine.applyAction(state, seat, { action: decision.action, cards: decision.cards }, {
+            actor: seat === 0 ? 'bot' : 'human',
+            reason: decision.reason || null,
+        });
+    }
+    assert.equal(state.winnerSeat, 0, `${label}: seat 0 应当清空手牌获胜`);
+    assert.equal(state.hands[0].length, 0);
+    return state;
+}
+
+test('隐忍反例 1 [五张尾手隐忍] 持 ♠2 ♣2 ♦2 ♦3 + 葫芦7：对手直接压顶 / 首轮隐忍后出中间牌 / 全程隐忍 均 100% 获胜', () => {
+    const state = buildConservedState({
+        mine: hand('s2 c2 d2 d3 s7 h7 c7 s4 h4'),
+        oppCounts: [6, 6, 6],
+        oppFixed: [hand('h2 d9 c9 h9 s9 d5'), [], []],
+        mustStayUnseen: [c('h2')],
+    });
+    // 1A：对手积极压顶
+    simulateHardAgainst(state, greedyOpponent, '反例1-压顶');
+
+    // 1B：对手首轮对 ♦2 全部 pass；次轮我方出 ♦3 时对手 1 先用中间单牌 ♦5 压（留 ♥2 阻击 ♣2）
+    let passedFirst = false;
+    let playedMid = false;
+    simulateHardAgainst(state, (st, seat) => {
+        if (st.lead && st.lead.seat_index === 0 && st.lead.cards[0] === c('d2')) {
+            passedFirst = true;
+            return { action: 'pass' };
+        }
+        if (seat === 1 && !playedMid && st.lead && st.lead.seat_index === 0 && st.lead.cards[0] === c('d3')) {
+            playedMid = true;
+            return { action: 'play', cards: [c('d5')] };
+        }
+        if (seat !== 1 && st.lead && st.lead.cards[0] === c('d5')) return { action: 'pass' };
+        return greedyOpponent(st, seat);
+    }, '反例1-隐忍+中间单牌');
+    assert.equal(passedFirst, true);
+    assert.equal(playedMid, true);
+
+    // 1C：首轮对 ♦2 全部 pass，次轮对手直接用 ♥2 压 ♦3
+    simulateHardAgainst(state, (st, seat) => {
+        if (st.lead && st.lead.seat_index === 0 && st.lead.cards[0] === c('d2')) return { action: 'pass' };
+        return greedyOpponent(st, seat);
+    }, '反例1-隐忍+直压♥2');
+
+    // 1D：全程隐忍 pass
+    simulateHardAgainst(state, (st, seat) => (st.lead ? { action: 'pass' } : greedyOpponent(st, seat)), '反例1-全pass');
+});
+
+test('隐忍反例 2 [高过桥单张 > 对子尾手] 持 ♠2 ♠A ♠K ♦10 + 对7：首轮 ♠K 被 pass 后次轮必先走 ♦10 而非对 7', () => {
+    const state = buildConservedState({
+        mine: hand('s2 sA sK d10 d7 c7'),
+        oppCounts: [6, 6, 6],
+        oppFixed: [hand('h2 sQ d9 c9 h9 s9'), [], []],
+        playedCards: hand('d2 c2 hA cA dA'),
+        mustStayUnseen: [c('h2'), c('sQ')],
+    });
+    // 2A：直接压顶
+    simulateHardAgainst(state, greedyOpponent, '反例2-压顶');
+
+    // 2B：首轮对 ♠K 全 pass；次轮我方出 ♦10 时对手 1 出中间单牌 ♠Q，再对 ♠A 出 ♥2
+    let midTriggered = false;
+    simulateHardAgainst(state, (st, seat) => {
+        if (st.lead && st.lead.seat_index === 0 && st.lead.cards[0] === c('sK')) return { action: 'pass' };
+        if (seat === 1 && !midTriggered && st.lead && st.lead.seat_index === 0 && st.lead.cards[0] === c('d10')) {
+            midTriggered = true;
+            return { action: 'play', cards: [c('sQ')] };
+        }
+        if (seat !== 1 && st.lead && st.lead.cards[0] === c('sQ')) return { action: 'pass' };
+        return greedyOpponent(st, seat);
+    }, '反例2-隐忍+中间牌♠Q');
+    assert.equal(midTriggered, true);
+
+    // 2C：全程隐忍 pass
+    simulateHardAgainst(state, (st, seat) => (st.lead ? { action: 'pass' } : greedyOpponent(st, seat)), '反例2-全pass');
+});
+
+test('隐忍反例 3 [minOpp === 3 隐忍与 3 张全单对手中间牌跟逼] 绝不白扔唯一顶牌 ♠2，且对手出中间牌剩 2 张时跟逼稳赢', () => {
+    // 3-I：对手 1（3 张）持 ♥2 + 对9
+    const statePairThreat = buildConservedState({
+        mine: hand('s2 sA sK d3 d7 c7'),
+        oppCounts: [3, 6, 6],
+        oppFixed: [hand('h2 d9 c9'), [], []],
+        playedCards: hand('d2 c2 hA cA dA'),
+        mustStayUnseen: [c('h2')],
+    });
+    simulateHardAgainst(statePairThreat, greedyOpponent, '反例3I-压顶');
+    simulateHardAgainst(statePairThreat, (st, seat) => {
+        if (st.lead && st.lead.seat_index === 0 && st.lead.cards[0] === c('sK')) return { action: 'pass' };
+        return greedyOpponent(st, seat);
+    }, '反例3I-首轮隐忍');
+
+    // 3-II：对手 1（3 张）持 ♥2 + ♠Q + ♦8（3 张单牌）：首轮 pass ♠K，次轮用 ♦8 压 ♦3（剩 2 张），再用 ♥2 压 ♠A（剩 1 张）
+    const stateTripleSingles = buildConservedState({
+        mine: hand('s2 sA sK d3 d7 c7'),
+        oppCounts: [3, 6, 6],
+        oppFixed: [hand('h2 sQ d8'), [], []],
+        playedCards: hand('d2 c2 hA cA dA'),
+        mustStayUnseen: [c('h2'), c('sQ')],
+    });
+    let usedD8 = false;
+    simulateHardAgainst(stateTripleSingles, (st, seat) => {
+        if (st.lead && st.lead.seat_index === 0 && st.lead.cards[0] === c('sK')) return { action: 'pass' };
+        if (seat === 1 && !usedD8 && st.lead && st.lead.seat_index === 0 && st.lead.cards[0] === c('d3')) {
+            usedD8 = true;
+            return { action: 'play', cards: [c('d8')] };
+        }
+        if (seat !== 1 && st.lead && st.lead.cards[0] === c('d8')) return { action: 'pass' };
+        return greedyOpponent(st, seat);
+    }, '反例3II-3张对手出中间牌剩2张跟逼');
+    assert.equal(usedD8, true);
+});
+
+test('隐忍反例 4 [两级级联五张尾手隐忍] 原反例 ♠2 ♦2 ♠A ♣A ♠K + 葫芦7 及纯单张两级级联在隐忍/中间牌/压顶全分支均 100% 获胜', () => {
+    // 4-I：Review 原反例（♣2 ♦A 已出，持 ♠2 ♦2 ♠A ♣A ♠K + 葫芦7，保留明大对 A 先走受保护低单 ♠K 仅 5 手稳赢）
+    const stateOrig = buildConservedState({
+        mine: hand('s2 d2 sA cA sK s7 h7 c7 s4 h4'),
+        oppCounts: [6, 6, 6],
+        oppFixed: [hand('h2 hA d9 c9 h9 s9'), [], []],
+        playedCards: hand('c2 dA'),
+        mustStayUnseen: [c('h2'), c('hA')],
+    });
+    simulateHardAgainst(stateOrig, greedyOpponent, '反例4I-压顶');
+    // 首轮隐忍 pass，次轮或遇到单张时先用中间牌 ♥A 阻击、留 ♥2 反压
+    let origUsedHeartAce = false;
+    simulateHardAgainst(stateOrig, (st, seat) => {
+        if (st.history.filter(e => e.seat_index === 0 && e.action === 'play').length === 1 && st.lead && st.lead.seat_index === 0) {
+            return { action: 'pass' };
+        }
+        if (seat === 1 && !origUsedHeartAce && st.lead && st.lead.seat_index === 0 && st.lead.combo.size === 1 && c('hA') > st.lead.cards[0]) {
+            origUsedHeartAce = true;
+            return { action: 'play', cards: [c('hA')] };
+        }
+        if (seat !== 1 && st.lead && st.lead.cards[0] === c('hA')) return { action: 'pass' };
+        return greedyOpponent(st, seat);
+    }, '反例4I-首轮隐忍');
+    // 首轮不隐忍，直接用中间牌 ♥A 压 ♠K（留 ♥2 再压 ♦2）
+    let origMidDirect = false;
+    simulateHardAgainst(stateOrig, (st, seat) => {
+        if (seat === 1 && !origMidDirect && st.lead && st.lead.seat_index === 0 && st.lead.cards[0] === c('sK')) {
+            origMidDirect = true;
+            return { action: 'play', cards: [c('hA')] };
+        }
+        if (seat !== 1 && st.lead && st.lead.cards[0] === c('hA')) return { action: 'pass' };
+        return greedyOpponent(st, seat);
+    }, '反例4I-中间牌♥A压♠K');
+    assert.equal(origMidDirect, true);
+    simulateHardAgainst(stateOrig, (st, seat) => (st.lead ? { action: 'pass' } : greedyOpponent(st, seat)), '反例4I-全pass');
+
+    // 4-II：五异点数纯两级单张级联（♦A ♥K ♠Q ♠J ♥9 + 葫芦7，场外大于 ♥9 仅 ♠K 与 ♥Q，无任何对子捷径）
+    const statePureCascade = buildConservedState({
+        mine: hand('dA hK sQ sJ h9 s7 h7 c7 s4 h4'),
+        oppCounts: [6, 6, 6],
+        oppFixed: [hand('sK hQ d8 c8 h8 s8'), [], []],
+        playedCards: hand('s2 h2 c2 d2 sA hA cA cK dK cQ dQ hJ cJ dJ s10 h10 c10 d10 s9'),
+        mustStayUnseen: [c('sK'), c('hQ')],
+    });
+    // 积极压顶两级兑子
+    simulateHardAgainst(statePureCascade, greedyOpponent, '反例4II-两级压顶');
+    // 第 1 轮对 ♠Q 全 pass；第 2 轮我方必出 ♥9，对手 1 用中间牌 ♥Q 压（留 ♠K 再压 ♥K）
+    let usedHeartQueen = false;
+    simulateHardAgainst(statePureCascade, (st, seat) => {
+        if (st.lead && st.lead.seat_index === 0 && st.lead.cards[0] === c('sQ')) return { action: 'pass' };
+        if (seat === 1 && !usedHeartQueen && st.lead && st.lead.seat_index === 0 && st.lead.cards[0] === c('h9')) {
+            usedHeartQueen = true;
+            return { action: 'play', cards: [c('hQ')] };
+        }
+        if (seat !== 1 && st.lead && st.lead.cards[0] === c('hQ')) return { action: 'pass' };
+        return greedyOpponent(st, seat);
+    }, '反例4II-隐忍1轮+出♥Q');
+    assert.equal(usedHeartQueen, true);
+    // 连续隐忍 ♠Q 与 ♥9 两轮后，第 3 轮我方必出 ♠J，对手 1 用 ♥Q 压（留 ♠K 再压 ♥K）
+    let thirdRoundQueen = false;
+    simulateHardAgainst(statePureCascade, (st, seat) => {
+        if (st.lead && st.lead.seat_index === 0 && (st.lead.cards[0] === c('sQ') || st.lead.cards[0] === c('h9'))) {
+            return { action: 'pass' };
+        }
+        if (seat === 1 && !thirdRoundQueen && st.lead && st.lead.seat_index === 0 && st.lead.cards[0] === c('sJ')) {
+            thirdRoundQueen = true;
+            return { action: 'play', cards: [c('hQ')] };
+        }
+        if (seat !== 1 && st.lead && st.lead.cards[0] === c('hQ')) return { action: 'pass' };
+        return greedyOpponent(st, seat);
+    }, '反例4II-隐忍2轮+出♥Q');
+    assert.equal(thirdRoundQueen, true);
+    // 全程隐忍 pass
+    simulateHardAgainst(statePureCascade, (st, seat) => (st.lead ? { action: 'pass' } : greedyOpponent(st, seat)), '反例4II-全pass');
+});
+
+test('隐忍反例 5 [跟牌逼顶被 pass 后续走 + 假跟牌逼顶 Minimax 拦截]', () => {
+    // 5-I：上家（座位 3）首出 ♠A，我方持 ♠2 ♣2 ♥A ♦3 + 葫芦7（♦2 已出）
+    const state = buildConservedState({
+        mine: hand('s2 c2 hA d3 s7 h7 c7 s4 h4'),
+        oppCounts: [6, 6, 6],
+        oppFixed: [hand('h2 sK d9 c9 h9 s9'), [], []],
+        playedCards: [c('d2')],
+        mustStayUnseen: [c('h2'), c('sK')],
+        currentSeat: 0,
+        lead: { seat: 3, cards: [c('sA')] },
+    });
+    // 5A：跟出 ♣2 后对手直接用 ♥2 反压
+    simulateHardAgainst(state, greedyOpponent, '反例5-直接反压♥2');
+
+    // 5B：跟出 ♣2 后三家全部 pass；次轮我方首出 ♦3，对手 1 用中间牌 ♠K 压，我方跟 ♥A 逼 ♥2 收尾
+    let midKingUsed = false;
+    simulateHardAgainst(state, (st, seat) => {
+        if (st.lead && st.lead.seat_index === 0 && st.lead.cards[0] === c('c2')) return { action: 'pass' };
+        if (seat === 1 && !midKingUsed && st.lead && st.lead.seat_index === 0 && st.lead.cards[0] === c('d3')) {
+            midKingUsed = true;
+            return { action: 'play', cards: [c('sK')] };
+        }
+        if (seat !== 1 && st.lead && st.lead.cards[0] === c('sK')) return { action: 'pass' };
+        return greedyOpponent(st, seat);
+    }, '反例5-跟逼被pass+次轮中间牌♠K');
+    assert.equal(midKingUsed, true);
+
+    // 5C：全程隐忍 pass
+    simulateHardAgainst(state, (st, seat) => (st.lead ? { action: 'pass' } : greedyOpponent(st, seat)), '反例5-全pass');
+
+    // 5-II（Minimax 反向校验）：场外同时有 ♥2 与 ♦2（可组对 2）时，持 ♠2 ♣2 + 对A + 对6 + 对7 跟 ♠A：
+    // 若只看兑子分支（假设对手拆 ♥2 压 ♣2）会误以为 对A 能晋升对子明大；但对手握 对2 隐忍 pass 后我方必败，必须拦截！
+    const falseFollowState = buildConservedState({
+        mine: hand('s2 c2 hA cA d6 c6 d7 c7'),
+        oppCounts: [6, 6, 6],
+        oppFixed: [hand('h2 d2 d9 c9 h9 s9'), [], []],
+        mustStayUnseen: [c('h2'), c('d2')],
+        currentSeat: 0,
+        lead: { seat: 3, cards: [c('sA')] },
+    });
+    const falseFollowView = deepFreeze(engine.buildSeatView(falseFollowState, 0));
+    const falseFollowDecision = bot.decide(falseFollowView, 'hard');
+    assertLegal(falseFollowView, falseFollowDecision);
+    assert.equal(/记牌倒推/.test(falseFollowDecision.reason), false, `隐忍分支必败时不得误判动态必胜: ${falseFollowDecision.reason}`);
 });

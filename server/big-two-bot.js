@@ -22,6 +22,7 @@ const LEVEL_LABELS = { easy: '简单', normal: '普通', hard: '困难' };
 const MAX_FOLLOW_CANDIDATES = 60;
 const MAX_PIECE_VARIANTS = 48;
 const MAX_DYNAMIC_TRADES = 2;
+const MAX_DYNAMIC_DEPTH = 4;
 
 const BOT_EXPLANATION = [
     '电脑和你看到的是同一份牌桌信息：自己的手牌、每个人出过的牌、各家剩余张数。服务端从不把别人的手牌交给电脑。',
@@ -328,49 +329,130 @@ function uniqueHigherUnseen(unseen, card) {
     return unseen[len - 1];
 }
 
-// 困难模式动态单张逼顶兑子：先出逼顶牌逼出对手场外唯一更大牌，再用绝对明大反压使次大单牌晋升明大
-function dynamicControlLine(pieces, unseen, oppCounts, maxOpp, boss = null, priorBridgeSizes = [], depth = 0) {
+function canWinFromPieces(pieces, unseen, oppCounts, maxOpp, boss, priorBridgeSizes, tradesUsed, depth) {
     const currentBoss = boss || makeHardBossChecker(unseen, maxOpp);
-    if (depth > 0) {
-        const settled = controlLine(pieces, currentBoss, oppCounts, priorBridgeSizes);
-        if (settled) return settled;
-    }
-    if (depth >= MAX_DYNAMIC_TRADES) return null;
+    const settled = controlLine(pieces, currentBoss, oppCounts, priorBridgeSizes);
+    if (settled) return { dynamic: false, line: settled, last: settled.last, spareCount: settled.spareCount };
+    return dynamicControlLine(pieces, unseen, oppCounts, maxOpp, currentBoss, priorBridgeSizes, tradesUsed, depth);
+}
+
+// 困难模式动态单张必胜链（含 Minimax 隐忍 pass 分支完备校验）：
+// 1) 直接逼顶（场外无中间单牌）：出 bait 逼唯一更大牌 topBlocker，同时校验对手出 topBlocker 兑子与三家全 pass 隐忍双分支；
+// 2) 受 {y1, cover} 连环保护的低单先手：当场外大于 y1 的单牌仅有唯一 topBlocker 且握有 cover > topBlocker > y1 时，
+//    先走低单 lowBait，完备校验（a）全 pass、（b）直压 topBlocker、（c1）压中间牌后对 y1 全 pass、（c2）压中间牌后再用 topBlocker 压 y1 四条分支。
+function dynamicControlLine(pieces, unseen, oppCounts, maxOpp, boss = null, priorBridgeSizes = [], tradesUsed = 0, depth = 0) {
+    if (depth >= MAX_DYNAMIC_DEPTH || tradesUsed >= MAX_DYNAMIC_TRADES) return null;
+    const currentBoss = boss || makeHardBossChecker(unseen, maxOpp);
 
     const singles = pieces.filter(piece => piece.combo.size === 1).sort((a, b) => b.cards[0] - a.cards[0]);
     const bossSingles = singles.filter(piece => currentBoss(piece));
     const nonBossSingles = singles.filter(piece => !currentBoss(piece));
     if (bossSingles.length < 1 || nonBossSingles.length < 2) return null;
 
-    const firstBlocker = uniqueHigherUnseen(unseen, nonBossSingles[1].cards[0]);
-    if (firstBlocker === null) return null;
+    const y1 = nonBossSingles[0];
+    const topBlocker = uniqueHigherUnseen(unseen, y1.cards[0]);
+    if (topBlocker === null) return null;
 
-    let bait = nonBossSingles[1];
-    for (let idx = 2; idx < nonBossSingles.length; idx += 1) {
-        if (uniqueHigherUnseen(unseen, nonBossSingles[idx].cards[0]) === firstBlocker) {
-            bait = nonBossSingles[idx];
-        } else {
-            break;
+    const cover = bossSingles[bossSingles.length - 1];
+    const unseenLen = unseen.length;
+    const secondUnseen = unseenLen >= 2 ? unseen[unseenLen - 2] : -1;
+    const thirdUnseen = unseenLen >= 3 ? unseen[unseenLen - 3] : -1;
+
+    // 模式 1：直接逼顶兑子（不存在介于 bait 与 y1 之间的场外单牌）
+    if (secondUnseen <= nonBossSingles[1].cards[0]) {
+        let bait = nonBossSingles[1];
+        for (let idx = 2; idx < nonBossSingles.length; idx += 1) {
+            if (secondUnseen <= nonBossSingles[idx].cards[0]) {
+                bait = nonBossSingles[idx];
+            } else {
+                break;
+            }
+        }
+        const piecesAfterTrade = pieces.filter(piece => piece !== bait && piece !== cover);
+        const unseenAfterTrade = unseen.filter(card => card !== topBlocker);
+        const tradeBridges = [...priorBridgeSizes, 1];
+        const tradeWin = canWinFromPieces(
+            piecesAfterTrade, unseenAfterTrade, oppCounts, maxOpp, null, tradeBridges, tradesUsed + 1, depth + 1,
+        );
+        if (tradeWin) {
+            const piecesAfterDuck = pieces.filter(piece => piece !== bait);
+            const duckWin = canWinFromPieces(
+                piecesAfterDuck, unseen, oppCounts, maxOpp, currentBoss, priorBridgeSizes, tradesUsed, depth + 1,
+            );
+            if (duckWin) {
+                return {
+                    dynamic: true,
+                    kind: 'direct_bait',
+                    bait,
+                    cover,
+                    promoted: y1,
+                    blocker: topBlocker,
+                    lineAfter: tradeWin,
+                    last: tradeWin.last,
+                    spareCount: tradeWin.spareCount || 0,
+                };
+            }
         }
     }
-    const cover = bossSingles[bossSingles.length - 1];
-    const promoted = nonBossSingles[0];
-    const piecesAfter = pieces.filter(piece => piece !== bait && piece !== cover);
-    const unseenAfter = unseen.filter(card => card !== firstBlocker);
-    const nextBridges = [...priorBridgeSizes, 1];
 
-    const lineAfter = dynamicControlLine(piecesAfter, unseenAfter, oppCounts, maxOpp, null, nextBridges, depth + 1);
-    if (!lineAfter) return null;
+    // 模式 2：受 {y1, cover} 连环保护的低单先手（仅针对场外存在至少 1 张中间牌的低单）
+    const firstLowIdx = nonBossSingles.findIndex((piece, idx) => idx >= 1 && secondUnseen > piece.cards[0]);
+    if (firstLowIdx === -1) return null;
+    let lowBait = nonBossSingles[firstLowIdx];
+    const hasUniqueMid = thirdUnseen <= lowBait.cards[0];
+    if (hasUniqueMid) {
+        for (let idx = firstLowIdx + 1; idx < nonBossSingles.length; idx += 1) {
+            if (thirdUnseen <= nonBossSingles[idx].cards[0]) {
+                lowBait = nonBossSingles[idx];
+            } else {
+                break;
+            }
+        }
+    }
+
+    const bridges1 = [...priorBridgeSizes, 1];
+    const bridges2 = [...priorBridgeSizes, 1, 1];
+    const useUniqueMid = hasUniqueMid && (tradesUsed + 2 <= MAX_DYNAMIC_TRADES);
+    const midBlocker = useUniqueMid ? secondUnseen : null;
+
+    // 分支 (c2)：对手出中间单牌压 lowBait → 我方跟 y1 → 对手出 topBlocker 反压 → 我方用 cover 收回
+    const piecesC2 = pieces.filter(piece => piece !== lowBait && piece !== y1 && piece !== cover);
+    const unseenC2 = useUniqueMid
+        ? unseen.filter(card => card !== topBlocker && card !== midBlocker)
+        : unseen.filter(card => card !== topBlocker);
+    const tradesC2 = useUniqueMid ? tradesUsed + 2 : tradesUsed + 1;
+    const winC2 = canWinFromPieces(piecesC2, unseenC2, oppCounts, maxOpp, null, bridges2, tradesC2, depth + 1);
+    if (!winC2) return null;
+
+    // 分支 (c1)：对手出中间单牌压 lowBait → 我方跟 y1 → 三家全 pass
+    const piecesC1 = pieces.filter(piece => piece !== lowBait && piece !== y1);
+    const unseenC1 = useUniqueMid ? unseen.filter(card => card !== midBlocker) : unseen;
+    const bossC1 = useUniqueMid ? null : currentBoss;
+    const tradesC1 = useUniqueMid ? tradesUsed + 1 : tradesUsed;
+    const winC1 = canWinFromPieces(piecesC1, unseenC1, oppCounts, maxOpp, bossC1, bridges1, tradesC1, depth + 1);
+    if (!winC1) return null;
+
+    // 分支 (b)：对手直接出 topBlocker 压 lowBait → 我方用 cover 收回
+    const piecesB = pieces.filter(piece => piece !== lowBait && piece !== cover);
+    const unseenB = unseen.filter(card => card !== topBlocker);
+    const winB = canWinFromPieces(piecesB, unseenB, oppCounts, maxOpp, null, bridges1, tradesUsed + 1, depth + 1);
+    if (!winB) return null;
+
+    // 分支 (a)：三家对手对 lowBait 全部隐忍 pass
+    const piecesA = pieces.filter(piece => piece !== lowBait);
+    const winA = canWinFromPieces(piecesA, unseen, oppCounts, maxOpp, currentBoss, priorBridgeSizes, tradesUsed, depth + 1);
+    if (!winA) return null;
 
     return {
         dynamic: true,
-        bait,
+        kind: 'protected_low',
+        bait: lowBait,
         cover,
-        promoted,
-        blocker: firstBlocker,
-        lineAfter,
-        last: lineAfter.last,
-        spareCount: lineAfter.spareCount || 0,
+        promoted: y1,
+        blocker: topBlocker,
+        lineAfter: winC2,
+        last: winC2.last,
+        spareCount: winC2.spareCount || 0,
     };
 }
 
@@ -387,9 +469,9 @@ function findDynamicControlLineFromVariants(variants, unseen, oppCounts, boss = 
     return best;
 }
 
-function findDynamicControlLine(cards, unseen, oppCounts) {
-    const boss = makeHardBossChecker(unseen, Math.max(...oppCounts));
-    return findDynamicControlLineFromVariants(winningPieceVariants(cards, boss, unseen), unseen, oppCounts, boss);
+function findDynamicControlLine(cards, unseen, oppCounts, boss = null) {
+    const currentBoss = boss || makeHardBossChecker(unseen, Math.max(...oppCounts));
+    return findDynamicControlLineFromVariants(winningPieceVariants(cards, currentBoss, unseen), unseen, oppCounts, currentBoss);
 }
 
 function controlMove(view, level, plays, lead) {
@@ -421,10 +503,10 @@ function controlMove(view, level, plays, lead) {
             const dyn = findDynamicControlLineFromVariants(variants, unseen, oppCounts, boss);
             if (dyn && dyn.pieces.length >= 2) {
                 const lastText = dyn.last ? `，最后留${dyn.last.combo.label}走` : '';
-                return playAction(
-                    dyn.bait,
-                    `${tag}：先出${dyn.bait.combo.label}逼出${cardLabel(dyn.blocker)}，有${dyn.cover.combo.label}收回，${dyn.promoted.combo.label}就能做大${lastText}`,
-                );
+                const reason = dyn.kind === 'protected_low'
+                    ? `${tag}：先走${dyn.bait.combo.label}，有${dyn.promoted.combo.label}和${dyn.cover.combo.label}连环护航${lastText}`
+                    : `${tag}：先出${dyn.bait.combo.label}逼出${cardLabel(dyn.blocker)}，有${dyn.cover.combo.label}收回，${dyn.promoted.combo.label}就能做大${lastText}`;
+                return playAction(dyn.bait, reason);
             }
         }
         return null;
@@ -442,7 +524,7 @@ function controlMove(view, level, plays, lead) {
         for (const play of ordered) {
             if (!boss(play)) continue;
             const rest = hand.filter(card => !play.cards.includes(card));
-            const dyn = findDynamicControlLine(rest, unseen, oppCounts);
+            const dyn = findDynamicControlLine(rest, unseen, oppCounts, boss);
             if (dyn) return playAction(play, `${tag}：用外面没人要得起的${play.combo.label}压住，之后逼顶兑子能一路出完`);
         }
         if (lead.combo.size === 1) {
@@ -460,11 +542,17 @@ function controlMove(view, level, plays, lead) {
                 const unseenAfter = unseen.filter(item => item !== blocker);
                 const afterBoss = makeHardBossChecker(unseenAfter, maxOpp);
                 const afterVariants = winningPieceVariants(restAfter, afterBoss, unseenAfter);
-                const canWinAfter = afterVariants.some(piecesAfter => (
-                    controlLine(piecesAfter, afterBoss, oppCounts, [1])
-                    || dynamicControlLine(piecesAfter, unseenAfter, oppCounts, maxOpp, afterBoss, [1], 1)
+                const canWinIfTraded = afterVariants.some(piecesAfter => Boolean(
+                    canWinFromPieces(piecesAfter, unseenAfter, oppCounts, maxOpp, afterBoss, [1], 1, 1),
                 ));
-                if (canWinAfter) {
+                if (!canWinIfTraded) continue;
+
+                // Minimax 隐忍校验：三家对手对跟牌逼顶全部 pass 后，我方下轮持 rest 在原 unseen 下首出亦须必胜
+                const canWinIfDucked = Boolean(
+                    findControlLine(rest, boss, oppCounts, unseen)
+                    || findDynamicControlLine(rest, unseen, oppCounts, boss),
+                );
+                if (canWinIfDucked) {
                     return playAction(play, `${tag}：先用${play.combo.label}顶上去逼${cardLabel(blocker)}，还有${cardLabel(topCard)}兜底收尾`);
                 }
             }
