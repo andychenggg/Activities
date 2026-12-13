@@ -1,6 +1,6 @@
 # SQLite WAL 与后端性能基础优化：执行记录
 
-状态：已合并到 master（合并提交 f8dc735），未 push，未发布
+状态：已上线（release `20261212054044-c7dd23de58bf`，合并提交 `f8dc735`，最后更新 2026-12-13）
 负责：Claude
 工作区：`.claude/worktrees/sqlite-wal-perf`（分支 `claude/sqlite-wal-perf`，基于 master `55542b6`）
 计划：`future/sqlite-wal-performance/plan/PLAN.md`

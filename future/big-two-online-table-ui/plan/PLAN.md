@@ -5,7 +5,7 @@
 计划改动的主要文件：`client/src/utils/bigTwoArrange.js`（新增，理牌）、`client/src/components/bigTwo/online/BigTwoOnlineTable.jsx`、`PlayingCard.jsx`、`CardCounter.jsx`、`OnlineDialogs.jsx`（历史记录牌宽），`client/src/utils/bigTwoCards.js`，`docs/USER.md`、`docs/DEVELOPER.md`
 schema：不涉及
 
-状态：实现完成，待验收（2026-12-11），执行记录见 `execution/big-two-online-table-ui/EXECUTION.md`
+状态：已上线（release `20261212054044-c7dd23de58bf`），执行记录见 `execution/big-two-online-table-ui/EXECUTION.md`
 
 ## 与其他任务的重叠
 
@@ -42,4 +42,4 @@ schema：不涉及
 
 - 与 jj-card-table-ui 第三步文件重叠（见上）。
 
-最后更新：2026-12-11
+最后更新：2026-12-13

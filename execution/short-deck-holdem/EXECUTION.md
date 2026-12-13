@@ -2,7 +2,7 @@
 
 ## 状态
 
-- 状态：用户验收通过，已合并 master（`48f9aaf`，2026-12-12）；未 push、未发布（发布含 migration v20，需输入 `MIGRATE PROD 20`）
+- 状态：已上线（release `20261212054044-c7dd23de58bf`，合并提交 `48f9aaf`，schema v20，最后更新 2026-12-13）
 - 负责：Claude
 - 工作区：`/root/code/Activities/.claude/worktrees/texas-holdem-immersive-experience-3c8b5c`（分支 `claude/short-deck-holdem`）
 - 对应计划：`future/short-deck-holdem/plan/PLAN.md`

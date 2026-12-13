@@ -1,6 +1,6 @@
 # 执行记录：线上锄大D牌桌界面优化
 
-状态：已合并到 master（2026-12-12，合并提交 8f56fa9），未 push、未发布；无 migration，前后端都有改动（后端 `big-two-bot.js`、`big-two-online-routes.js`）
+状态：已上线（release `20261212054044-c7dd23de58bf`，合并提交 `8f56fa9`，最后更新 2026-12-13）；无 migration，前后端都有改动（后端 `big-two-bot.js`、`big-two-online-routes.js`）
 计划：`future/big-two-online-table-ui/plan/PLAN.md`
 
 ## 已完成
@@ -58,4 +58,4 @@
 
 - worktree 分支 `claude/poker-image-assets-00cabf` 分四个提交（牌桌界面、电脑策略、指南、文档记录），`--no-ff` 合并到 master（8f56fa9），无冲突。
 - 合并后 master 上：后端 `npm test` 182/182 通过；前端 lint 0 错误（1 个原有警告）、build 通过。
-- 未 push、未发布；共享开发后端 3002 未重建，仍跑合并前的代码。
+- 已上线生产（release `20261212054044-c7dd23de58bf`）；共享开发后端 3002 已于 2026-12-13 迁移至 v21 并按 master 最新代码重建。

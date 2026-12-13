@@ -5,7 +5,7 @@
 计划改动的主要文件：新增 `client/src/components/texasHoldem/online/*`（全屏牌桌、座位、操作条、菜单与弹窗）、`client/src/pages/TexasHoldemOnlineGame.jsx`；小改 `client/src/App.jsx`（全屏路由）、`client/src/pages/TexasHoldemGame.jsx`、`TexasHoldemPublic.jsx`、`TexasHoldemHome.jsx`、`Dashboard.jsx`（线上桌跳全屏路由）、`client/src/components/texasHoldem/PlayingCard.jsx`（改用牌面图）、`client/scripts/capture-texas-holdem-guide.cjs`、指南与文档
 schema：不需要新 migration（纯前端改造）
 
-状态：已合并 master（2026-12-12，`cc6a347`），待推送与发布（见 `execution/texas-holdem-immersive/EXECUTION.md`）
+状态：已上线（release `20261212054044-c7dd23de58bf`，合并提交 `cc6a347`，见 `execution/texas-holdem-immersive/EXECUTION.md`）
 
 ## 背景
 
@@ -70,4 +70,4 @@ schema：不需要新 migration（纯前端改造）
 - 10 人桌在竖屏手机上座位拥挤，需要紧凑座位样式。
 - 指南截图脚本依赖 `data-guide` 选择器，需同步改写。
 
-最后更新：2026-12-11
+最后更新：2026-12-13

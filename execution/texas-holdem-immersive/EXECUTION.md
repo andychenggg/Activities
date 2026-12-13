@@ -2,7 +2,7 @@
 
 ## 状态
 
-- 状态：已合并 master（2026-12-12，合并提交 `cc6a347`），未推送、未发布
+- 状态：已上线（release `20261212054044-c7dd23de58bf`，合并提交 `cc6a347`，最后更新 2026-12-13）
 - 负责：Claude
 - 工作区：`/root/code/Activities/.claude/worktrees/texas-holdem-immersive-experience-3c8b5c`（分支 `claude/texas-holdem-immersive-experience-3c8b5c`）
 - 对应计划：`future/texas-holdem-immersive/plan/PLAN.md`

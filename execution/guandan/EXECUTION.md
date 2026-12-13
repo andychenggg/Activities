@@ -1,6 +1,6 @@
 # 掼蛋：线上对局 — 执行记录
 
-- 状态：第 7 轮完成，等待 CC 最终验收与上线
+- 状态：已上线（release `20261212090412-ea9115ffce54`，schema v21，最后更新 2026-12-13）
 - 计划：`future/guandan/plan/PLAN.md`
 - 协作协议：`future/guandan/PROTOCOL.md`
 - 实现分支：`create_worktree_initial`（`/root/.gemini/antigravity/worktrees/Activities/create_worktree_initial`）
@@ -53,7 +53,7 @@
 
 ## 待办
 
-- 等待 CC 最终验收与合并上线。
+- 无（已合并至 master 并随 release `20261212090412-ea9115ffce54` 上线）。
 
 ## 涉及文件
 
