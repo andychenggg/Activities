@@ -72,10 +72,10 @@ fi
 # ---------- 5 ----------
 section "5. 修复前的开发库备份存在且完好"
 found=0
-for f in $(ls -1t server/db-data-dev/accounting-dev.db.bak.* 2>/dev/null); do
+for f in $(ls -1t server/db-data-dev/accounting-dev.db.bak.* 2>/dev/null | grep -vE -- '-(wal|shm)$'); do
   [[ "$(stat -c %Y "$f")" -ge "$BASELINE_EPOCH" ]] || continue
   read -r ic ver < <(python3 -c 'import sqlite3,sys
-c=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True)
+c=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro&immutable=1",uri=True)  # immutable：不生成 -wal/-shm
 ic=c.execute("pragma integrity_check").fetchone()[0]
 v=c.execute("select max(version) from schema_migrations").fetchone()[0]
 print(ic,v)' "$f" 2>/dev/null || echo "error ?")
@@ -123,8 +123,7 @@ print(" ".join(out))')"
   added="$(git diff -U0 "$BASE" HEAD -- "$f" | grep '^+[^+]' | cut -c2-)"
   while IFS= read -r a; do
     [[ -z "$a" ]] && continue
-    grep -qE '最后更新|更新时间' <<<"$a" && continue
-    if grep -qE "$STALE" <<<"$a" && ! grep -qE '已上线|已发布|待确认' <<<"$a"; then fail "$f 改后仍是过期状态：$(cut -c1-120 <<<"$a")"; fi
+    if ! grep -qE '最后更新|更新时间' <<<"$a" && grep -qE "$STALE" <<<"$a" && ! grep -qE '已上线|已发布|待确认' <<<"$a"; then fail "$f 改后仍是过期状态：$(cut -c1-120 <<<"$a")"; fi
     for rel in $(grep -oE '[0-9]{14}-[0-9a-f]{12}' <<<"$a"); do
       [[ -f "/var/lib/scorehub-deploy/releases/$rel.env" ]] || fail "$f 引用的 release $rel 在 /var/lib/scorehub-deploy/releases/ 里不存在"
     done
