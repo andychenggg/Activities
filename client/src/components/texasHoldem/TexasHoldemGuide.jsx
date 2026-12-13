@@ -19,67 +19,15 @@ const TEAL = TEXAS_MODES.online.color;
 // 脚本用临时库启动真实后端、按真实命令打完几手牌后截图，图上的按钮、底池和边池数字与实际使用完全一致。
 const shot = (name) => `/guide/texas-holdem/${name}.jpg`;
 
-const INTRO_LINES = [
-    `我是 ${siteInfo.author.name}，做了这个德州扑克记分工具`,
-    "朋友聚会有扑克牌，却没有筹码？",
-    "每人用自己的手机当筹码，下多少填多少",
-    "主池、边池、谁该拿多少，系统自动算",
-    "无需下载，打开链接就能入座",
-];
-
-// 两种玩法分开讲：选上面的标签切换
 const MODE_TABS = [
-    { value: "offline", label: "线下记分", sub: "有扑克牌" },
-    { value: "online", label: "线上对局", sub: "没有扑克牌" },
+    { value: "rules", label: "游戏规则", sub: "牌型与流程", color: BLUE, bg: "#f4f8ff" },
+    { value: "offline", label: "线下记分", sub: "有扑克牌", color: BLUE, bg: TEXAS_MODES.offline.bg },
+    { value: "online", label: "线上对局", sub: "没有扑克牌", color: TEAL, bg: TEXAS_MODES.online.bg },
+    { value: "faq", label: "常见问题", sub: "FAQ", color: BLUE, bg: "#f4f8ff" },
 ];
 
-const STEPS = [
-    { title: "建局，把链接发到群里", text: "规则用默认就行，点「创建并进入牌桌」，复制牌桌上方的邀请链接。", images: [["step-create", "建局弹窗"], ["step-invite", "复制邀请链接、开始第一手"]] },
-    { title: "朋友打开链接，坐下", text: "输入昵称进入观战，点空座位的「坐下」。人齐后创建者点「开始第一手」，盲注自动扣。", images: [["step-join", "输入昵称"], ["step-sit", "点空座坐下"]] },
-    { title: "每条街下完注，各填各的", text: "填这条街自己一共下了多少（含盲注）→「提交记录」。全员「确认本街」后，创建者选「下一街」或「进入 Take」。", images: [["step-street", "填本街总入池"], ["step-review", "全员复核本街"]] },
-    { title: "摊牌后，赢家填拿走多少", text: "赢家填底池总数、输家填 0，大家「确认 Take」。核对筹码后「继续牌局」打下一手。", images: [["step-take", "Take 分底池"]] },
-    { title: "散场，看净结果", text: "创建者点「结束牌局」，统计表里“净结果”就是每人输赢了多少筹码。", images: [["step-settle", "牌局统计"]] },
-];
+/* ---------------- 一、游戏规则（面向零基础新手，与如何开局操作分离） ---------------- */
 
-const DEFAULT_RULES = [
-    ["每人 1000 筹码，盲注 10/20", "默认 · 朋友局", "起手 50 个大盲，一晚上打两三个小时不会很快有人输光。"],
-    ["快速局 500 / 深筹局 2000", "高级设置", "时间少选快速局（25 个大盲）；熟手想多打几条街选深筹局（100 个大盲）。"],
-    ["座位数 默认 6", "座位可以空着", "最多 10 人。人到了再坐，中途来的人从下一手开始。"],
-    ["按钮、盲注自动轮转", "不用自己记", "创建者坐 1 号位当第一手按钮，之后每手顺时针轮转；盲注全程固定，不收前注。"],
-];
-
-const SPECIAL_CASES = [
-    { title: "有人全下：自动拆边池", text: "阿强全下 940、小明全下 840、阿杰跟到 940：主池 2,520 三人都能赢，边池 200 只有阿强和阿杰能赢。", image: "case-sidepot" },
-    { title: "一样大：平分底池", text: "底池 80，小明和阿强牌一样大，各填 40。", image: "case-split" },
-];
-
-const FEATURES = [
-    { title: "规则说明随时看", text: "牌桌右上角「怎么玩」，打到一半忘了怎么填也不慌。", where: "牌桌页 → 怎么玩", image: "feature-help" },
-    { title: "记错了能改", text: "提交后按钮变「修改记录」；进了 Take 还能「返回街道选择」；手末由创建者按桌上实际筹码兜底修正。", where: "牌桌页 → 手末筹码调整与确认", image: "feature-adjust" },
-    { title: "输光了：补码或借", text: "全员投票补一份初始筹码；或者向别人借，全桌确认后入账，结算时自动算进净结果。", where: "手末处理 → 投票全员补码 / 创建者初始化借贷", image: "feature-loan" },
-    { title: "散场链接变战绩页", text: "牌局结束后，同一个邀请链接只能查看整局统计，直接发群里不怕被改。", where: "结束牌局后的邀请链接", image: "feature-readonly" },
-    { title: "改筹码和盲注", text: "建局时展开「高级设置」，选预设或自己填筹码、小盲、大盲，随时「恢复默认」。", where: "创建新牌局 → 高级设置", image: "feature-advanced" },
-];
-
-// 线上对局：系统发牌、手机直接打，截图同样来自真实后端和真实电脑行动
-const ONLINE_INTRO = [
-    "朋友不在一起，或者手边没有扑克牌？",
-    "系统洗牌发牌，每人手机上只看得到自己的两张底牌",
-    "下注点按钮就行，比牌、拆边池、分筹码全自动",
-    "人不够还能加电脑，三档难度",
-];
-
-const ONLINE_STEPS = [
-    { title: "建局时选「线上对局」", text: "其余默认就行：每人 1000 筹码、盲注 10/20、每步限时 30 秒。", images: [["online-create", "建局时选线上对局"]] },
-    { title: "把邀请链接发到群里，朋友点空座位坐下", text: "等待开局时点桌心的「邀请」（开局后在右上角 ⋮ →「复制邀请链接」）。朋友打开、输入昵称，点空座位的「+」就坐下，不用注册登录。", images: [["online-invite", "复制邀请链接"], ["online-sit", "朋友点空座坐下"]] },
-    { title: "人不够？空座位加电脑，再「开始第一手」", text: "创建者点空座位的「+」选电脑难度；至少 2 人（电脑也算）且至少 1 名真人才能开始，之后每手自动发牌。", images: [["online-add-bot", "空座位加电脑"]] },
-    { title: "轮到你时点一个按钮", text: "牌桌全屏，你在正下方，底牌和按钮固定在屏幕底部。「弃牌」「过牌/跟注」一点即可；点「加注」弹出面板，选「最小」「半池」「一池」「全下」或拖滑块，再点确认。超时能过牌就自动过牌，否则弃牌。", images: [["online-turn", "轮到你时的下注按钮"]] },
-    { title: "自动比牌、自动分池", text: "摊牌时所有没弃牌的人同时亮牌，系统比大小、拆边池、把筹码分给赢家；结果停 10 秒后自动发下一手，创建者也可以直接点「下一手」或「结束本场」。", images: [["online-result", "摊牌结果"]] },
-    { title: "没看清？看「上一手回顾」", text: "新一手开始后，右上角 ⋮ →「上一手回顾」能看上一手的公共牌、亮出的底牌和每人输赢；「行动记录」里有每一步。", images: [["online-last-hand", "上一手回顾"]] },
-    { title: "散场，看「本桌战绩」", text: "创建者在每手结果的下一手倒计时旁点「结束本场」（或右上角 ⋮ 点「结束牌局」），再点「查看战绩」（打到一半也能从 ⋮ →「本桌战绩」查看），“净结果”就是每人输赢了多少筹码；电脑的输赢也单独列出。", images: [["online-settle", "本桌战绩"]] },
-];
-
-// 规则简介：面向完全没玩过德州扑克的新手，先讲基础设定与赢法，再讲流程、下注、牌型、位置和常见问题
 const ONLINE_BASICS = [
     ["用牌与大小", "去掉大小王共 52 张牌。A 最大、2 最小（A > K > Q > J > 10 > … > 2，和斗地主反过来），花色不分大小。"],
     ["怎么配牌", "每人发 2 张只有自己能看的底牌，桌中间再分批亮 5 张大家共用的公共牌。比大小时，拿自己的 2 张加桌上的 5 张（共 7 张），凑出最大的 5 张去比——公共牌不是抢走的，你用了别人也能用。"],
@@ -122,10 +70,23 @@ const ONLINE_POSITIONS = [
     ["大盲 BB", "再下一位，发牌前自动下大盲注（默认 20，通常是小盲两倍），不看牌先交且不退"],
 ];
 
+const SHORT_DECK_RULES = [
+    ["36 张牌，最多 6 人", "去掉 2、3、4、5，只保留 6 到 A；起手强牌更多、波动更大。"],
+    ["前注 + 按钮盲", "不设小盲/大盲：每手人人交一份「前注」（直接进底池），庄位 D 再交一份「按钮盲」（默认前注 2 倍，高级设置可改）。翻牌前从庄位左边先说话、庄位最后说话。"],
+    ["Triton 牌型大小", "同花 > 葫芦，三条 > 顺子（其余与普通德州一致）；A 可作 5 组成最小顺子 A-6-7-8-9。"],
+];
+
+const DEFAULT_RULES = [
+    ["每人 1000 筹码，盲注 10/20", "默认 · 朋友局", "起手 50 个大盲，一晚上打两三个小时不会很快有人输光。"],
+    ["快速局 500 / 深筹局 2000", "高级设置", "时间少选快速局（25 个大盲）；熟手想多打几条街选深筹局（100 个大盲）。"],
+    ["座位数 默认 6", "座位可以空着", "常规德州最多 10 人（短牌最多 6 人）。人到了再坐，中途来的人从下一手开始。"],
+    ["按钮、盲注自动轮转", "不用自己记", "创建者坐 1 号位当第一手按钮，之后每手顺时针移一位，两人单挑时按钮兼小盲；盲注全程固定，不涨盲。"],
+];
+
 const ONLINE_CAUTIONS = [
     "比的是自己 2 张底牌 + 桌面 5 张公共牌，共 7 张里选最好的 5 张；底牌用上 2 张、1 张或者 1 张都不用都可以。",
     "桌面 5 张公共牌本身就是最大组合时（例如桌面 10-J-Q-K-A 顺子，你手牌 33、对手手牌 44），没弃牌的人平分底池。",
-    "限时到了没操作：能过牌就自动过牌，否则自动弃牌。",
+    "线上限时到了没操作：能过牌就自动过牌，否则自动弃牌。",
 ];
 
 const ONLINE_CASES = [
@@ -134,17 +95,67 @@ const ONLINE_CASES = [
     { title: "三人以上有人全下", text: "系统自动拆主池和边池，筹码投得不够的人赢不了边池。" },
 ];
 
+/* ---------------- 二、如何开启：线下记分 ---------------- */
+
+const INTRO_LINES = [
+    `我是 ${siteInfo.author.name}，做了这个德州扑克记分工具`,
+    "朋友聚会有扑克牌，却没有筹码？",
+    "每人用自己的手机当筹码，下多少填多少",
+    "主池、边池、谁该拿多少，系统自动算",
+    "无需下载，打开链接就能入座",
+];
+
+const STEPS = [
+    { title: "建局，把链接发到群里", text: "规则用默认就行，点「创建并进入牌桌」，复制牌桌上方的邀请链接。", images: [["step-create", "建局弹窗"], ["step-invite", "复制邀请链接、开始第一手"]] },
+    { title: "朋友打开链接，坐下", text: "输入昵称进入观战，点空座位的「坐下」。人齐后创建者点「开始第一手」，盲注自动扣。", images: [["step-join", "输入昵称"], ["step-sit", "点空座坐下"]] },
+    { title: "每条街下完注，各填各的", text: "填这条街自己一共下了多少（含盲注）→「提交记录」。全员「确认本街」后，创建者选「下一街」或「进入 Take」。", images: [["step-street", "填本街总入池"], ["step-review", "全员复核本街"]] },
+    { title: "摊牌后，赢家填拿走多少", text: "赢家填底池总数、输家填 0，大家「确认 Take」。核对筹码后「继续牌局」打下一手。", images: [["step-take", "Take 分底池"]] },
+    { title: "散场，看净结果", text: "创建者点「结束牌局」，统计表里“净结果”就是每人输赢了多少筹码。", images: [["step-settle", "牌局统计"]] },
+];
+
+const SPECIAL_CASES = [
+    { title: "有人全下：自动拆边池", text: "阿强全下 940、小明全下 840、阿杰跟到 940：主池 2,520 三人都能赢，边池 200 只有阿强和阿杰能赢。", image: "case-sidepot" },
+    { title: "一样大：平分底池", text: "底池 80，小明和阿强牌一样大，各填 40。", image: "case-split" },
+];
+
+const FEATURES = [
+    { title: "规则说明随时看", text: "牌桌右上角「怎么玩」，打到一半忘了怎么填也不慌。", where: "牌桌页 → 怎么玩", image: "feature-help" },
+    { title: "记错了能改", text: "提交后按钮变「修改记录」；进了 Take 还能「返回街道选择」；手末由创建者按桌上实际筹码兜底修正。", where: "牌桌页 → 手末筹码调整与确认", image: "feature-adjust" },
+    { title: "输光了：补码或借", text: "全员投票补一份初始筹码；或者向别人借，全桌确认后入账，结算时自动算进净结果。", where: "手末处理 → 投票全员补码 / 创建者初始化借贷", image: "feature-loan" },
+    { title: "散场链接变战绩页", text: "牌局结束后，同一个邀请链接只能查看整局统计，直接发群里不怕被改。", where: "结束牌局后的邀请链接", image: "feature-readonly" },
+    { title: "改筹码和盲注", text: "建局时展开「高级设置」，选预设或自己填筹码、小盲、大盲，随时「恢复默认」。", where: "创建新牌局 → 高级设置", image: "feature-advanced" },
+];
+
+/* ---------------- 三、如何开启：线上对局 ---------------- */
+
+const ONLINE_INTRO = [
+    "朋友不在一起，或者手边没有扑克牌？",
+    "系统洗牌发牌，每人手机上只看得到自己的两张底牌",
+    "下注点按钮就行，比牌、拆边池、分筹码全自动",
+    "人不够还能加电脑，三档难度",
+];
+
+const ONLINE_STEPS = [
+    { title: "建局时选「线上对局」", text: "其余默认就行：每人 1000 筹码、盲注 10/20、每步限时 30 秒；想玩短牌在玩法里切换「短牌」。", images: [["online-create", "建局时选线上对局"]] },
+    { title: "把邀请链接发到群里，朋友点空座位坐下", text: "等待开局时点桌心的「邀请」（开局后在右上角 ⋮ →「复制邀请链接」）。朋友打开、输入昵称，点空座位的「+」就坐下，不用注册登录。", images: [["online-invite", "复制邀请链接"], ["online-sit", "朋友点空座坐下"]] },
+    { title: "人不够？空座位加电脑，再「开始第一手」", text: "创建者点空座位的「+」选电脑难度；至少 2 人（电脑也算）且至少 1 名真人才能开始。", images: [["online-add-bot", "空座位加电脑"]] },
+    { title: "轮到你时点一个按钮", text: "牌桌全屏，你在正下方，底牌和按钮固定在屏幕底部。「弃牌」「过牌/跟注」一点即可；点「加注」弹出面板，选「最小」「半池」「一池」「全下」或拖滑块，再点确认。超时能过牌就自动过牌，否则弃牌。", images: [["online-turn", "轮到你时的下注按钮"]] },
+    { title: "自动比牌、自动分池", text: "摊牌时所有没弃牌的人同时亮牌，系统比大小、拆边池、把筹码分给赢家；每手结束后由创建者点「下一手」继续或点「结束本场」。", images: [["online-result", "摊牌结果"]] },
+    { title: "没看清？看「上一手回顾」", text: "新一手开始后，右上角 ⋮ →「上一手回顾」能看上一手的公共牌、亮出的底牌和每人输赢；「行动记录」里有每一步。", images: [["online-last-hand", "上一手回顾"]] },
+    { title: "散场，看「本桌战绩」", text: "创建者在每手结果处点「结束本场」（或右上角 ⋮ 点「结束牌局」），再点「查看战绩」（打到一半也能从 ⋮ →「本桌战绩」查看），“净结果”就是每人输赢了多少筹码；电脑的输赢也单独列出。", images: [["online-settle", "本桌战绩"]] },
+];
+
 const ONLINE_RULES = [
     ["每人 1000 筹码，盲注 10/20", "默认 · 高级设置可改", "盲注每手自动扣，全程不涨；按钮每手顺时针移一位，两人单挑时按钮兼小盲。"],
     ["每步限时 30 秒", "高级设置可选 15/60 秒", "超时能过牌就自动过牌，否则弃牌；连续两手超时会自动暂离。"],
-    ["什么时候发下一手", "结果停 10 秒后自动发", "创建者可点「下一手」提前开始。要求至少 2 名有筹码的玩家（电脑也算）且至少 1 名真人在座，有电脑输光时要先由创建者选补码或移走；发不了时桌心会写明原因，条件满足就接着发。"],
+    ["什么时候发下一手", "房主点「下一手」开始", "每手结束后不倒计时自动开局，由创建者选择「下一手」或「结束本场」。要求至少 2 名有筹码的玩家（电脑也算）且至少 1 名真人在座，有电脑输光时先由创建者选补码或移走。"],
     ["游客可以坐下", "牌桌设置里可关", "关掉后没登录的人只能观战。"],
 ];
 
 const ONLINE_FEATURES = [
     { title: "想玩短牌：建局时玩法选「短牌」", text: "去掉 2-5 只用 36 张牌，人人交前注、庄位交按钮盲，同花大于葫芦、三条大于顺子，最多 6 人；电脑也按短牌打。", where: "创建新牌局 → 线上对局 → 玩法「短牌」", image: "online-short-deck" },
     { title: "临时有事：创建者「暂停」", text: "倒计时冻结、电脑不行动、不开下一手；点「继续」从剩余时间接着打。", where: "牌桌右上角 ⏸ / ▶", image: "online-pause" },
-    { title: "电脑会偷看牌吗？不会", text: "电脑只拿到和你一样的座位视角：自己的底牌、公共牌和公开下注记录。三档难度各自怎么想，点「电脑怎么出牌？」查看。", where: "牌桌右上角 ⋮ → 电脑怎么出牌？", image: "online-bot-help" },
+    { title: "查看电脑出牌思路", text: "电脑只拿到和你一样的座位视角，看不到别人未亮底牌；三档难度各自怎么想，点「电脑怎么出牌？」查看。", where: "牌桌右上角 ⋮ → 电脑怎么出牌？", image: "online-bot-help" },
 ];
 
 const ONLINE_NOTES = [
@@ -153,15 +164,43 @@ const ONLINE_NOTES = [
     ["对手全下比你少", "你最多输他那么多，多出来的筹码会退回你手里，结果框里写着“你本手 ±X，剩 Y 筹码”。"],
 ];
 
+/* ---------------- 四、常见问题 FAQ（大白话答疑：新手困惑 + 牌桌操作） ---------------- */
+
+const EXTRA_FAQ = [
+    {
+        q: "线上电脑会偷看我的底牌或还没发的牌吗？",
+        a: "绝对不会！服务端给每个座位发数据时都会严格裁剪，电脑拿到的视角和你一模一样：只有它自己的两张底牌、桌面上已经翻出来的公共牌和大家的下注记录，别人的暗牌和牌堆它一张都看不见。想了解三档电脑怎么思考，随时在牌桌右上角菜单点「电脑怎么出牌？」就能看。",
+    },
+    {
+        q: "线下记分填「本街总入池」的时候，大盲 20 跟注到 60 应该填 40 还是 60？",
+        a: "填 60！这里填的是“你在这一轮一共往池子里放了多少”，不是“你刚才又补了多少”。翻牌前系统自动扣掉的小盲 10、大盲 20 已经算在里面了，服务端保存时会自动把盲注扣掉，不会重复算你两遍钱。",
+    },
+    {
+        q: "筹码输光了还能接着玩吗？怎么补码或借筹码？",
+        a: "能接着玩。线上对局输光后点「申请补码」，只要桌上其他真人都点头同意，就会给你补上一份初始筹码（计入买入）；如果是电脑输光了，房主在弹窗里选「补码」或「移走」就行。线下记分则可以在每手结束时发起「投票全员补码」，或者由房主记一笔玩家之间的借贷，大家确认后散场会自动算进净结果。",
+    },
+    {
+        q: "朋友没注册账号能上桌吗？打到一半有事离开怎么办？",
+        a: "不用注册！把邀请链接发到微信群，朋友点开起个昵称就能直接坐下或观战（房主也能在牌桌设置里改成仅登录用户可坐下，或者点「轮换链接」让旧链接失效）。中途你有事走开几分钟，点菜单里的「暂离」就能保住座位和筹码；要是全桌都想停下来等一等，房主点右上角的暂停键就能把倒计时冻住。",
+    },
+    {
+        q: "短牌德州和普通德州玩起来有什么不一样？",
+        a: "短牌把 2、3、4、5 全抽掉了，只留 6 到 A 共 36 张牌（最多 6 个人玩），好牌撞好牌特别刺激。它没有大小盲，改成每把人人都交一份「前注」，坐庄位（D）的人再多交一份「按钮盲」，翻牌前由庄位左手边先说话、庄位最后说话；另外比大小的时候记住两件事就行：短牌里**同花比葫芦大**、**三条比顺子大**，而且 A 可以当 5 凑出最小的顺子 A-6-7-8-9。",
+    },
+];
+
+const FAQ_ITEMS = [...getTexasBeginnerFaq("holdem"), ...EXTRA_FAQ];
+
 const MORE_GAMES = [
     { label: "斗地主记分", path: "/games/dou-dizhu" },
     { label: "锄大D记分", path: "/games/big-two" },
+    { label: "掼蛋", path: "/games/guandan" },
     { label: "桌球记分", path: "/games/billiards" },
     { label: "活动算账", path: "/accounting" },
 ];
 
-function SectionTitle({ children }) {
-    const line = { flex: 1, height: "1px", background: `linear-gradient(90deg, transparent, ${BLUE}66)` };
+function SectionTitle({ children, color = BLUE }) {
+    const line = { flex: 1, height: "1px", background: `linear-gradient(90deg, transparent, ${color}66)` };
     return (
         <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 1.75 }}>
             <Box sx={line} />
@@ -249,66 +288,8 @@ function FitBoxes({ fit, notFit }) {
     );
 }
 
-function OfflineGuide({ onCreate }) {
-    return (
-        <>
-            <Stack spacing={0.5} alignItems="center" sx={{ mb: 2, textAlign: "center" }}>
-                {INTRO_LINES.map(line => <Typography key={line} sx={{ fontSize: 14, color: "#33445a" }}>{line}</Typography>)}
-                <Typography sx={{ pt: 0.5, fontSize: 12.5, color: "#a3afbf" }}>下面的图都是真实页面截图，照着点就行</Typography>
-            </Stack>
-            <Shot name="overview-table" alt="德州扑克牌桌页：座位、当前手底池和本街记录" />
-            <FitBoxes fit="2-10 人线下打德州，桌上有一副扑克牌，但没有筹码或懒得数筹码；每个人都带着手机。" notFit="锦标赛（涨盲、前注）；一个人替全桌记账（每人要用自己的手机提交）。没有扑克牌请看上面的「线上对局」。" />
-
-            <Box sx={{ mt: 4 }}>
-                <SectionTitle>五步上手</SectionTitle>
-                <StepList steps={STEPS} color={BLUE} />
-                {onCreate && <Box sx={{ mt: 2.5, textAlign: "center" }}><Button variant="contained" startIcon={<AddIcon />} onClick={onCreate}>现在就建一局</Button></Box>}
-            </Box>
-
-            <Box sx={{ mt: 4 }}>
-                <SectionTitle>默认规则</SectionTitle>
-                <Typography sx={{ mb: 1.25, fontSize: 13.5, color: "#33445a" }}>建局时一个都不用改，下面是默认值和适合的场景：</Typography>
-                <RuleList rules={DEFAULT_RULES} />
-                <Note>这里的筹码只是记分用的数字，散场后怎么处理由你们自己约定。</Note>
-            </Box>
-
-            <Box sx={{ mt: 4 }}>
-                <SectionTitle>怎么填才不出错</SectionTitle>
-                <Stack spacing={1.1}>
-                    {TEXAS_CONCEPTS.map(item => (
-                        <Box key={item.name}>
-                            <Typography sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>
-                                <Box component="span" sx={{ fontWeight: 900, color: BLUE }}>【{item.name}】</Box>
-                                <Box component="b" sx={{ fontWeight: 900, color: "#102033" }}>（{item.scene}）</Box>{item.text}
-                            </Typography>
-                            {item.example && <Typography sx={{ fontSize: 12.5, color: "#8a6500", lineHeight: 1.6 }}>{item.example}</Typography>}
-                        </Box>
-                    ))}
-                </Stack>
-
-                <Typography sx={{ mt: 2.25, mb: 1, fontSize: 13.5, fontWeight: 900, color: BLUE }}>【特殊案例】</Typography>
-                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>
-                    {SPECIAL_CASES.map(item => (
-                        <Box key={item.title}>
-                            <Typography sx={{ fontSize: 13.5, fontWeight: 900, color: "#102033" }}>{item.title}</Typography>
-                            <Typography sx={{ mt: 0.25, mb: 0.75, fontSize: 12.5, color: "#66758a" }}>{item.text}</Typography>
-                            <Shot name={item.image} alt={item.title} />
-                        </Box>
-                    ))}
-                </Box>
-            </Box>
-
-            <Box sx={{ mt: 4 }}>
-                <SectionTitle>你可能不知道的功能</SectionTitle>
-                <FeatureGrid features={FEATURES} color={BLUE} />
-                <Note>创建者可以「踢出」玩家，任何人都能「站起」回到观战；担心链接外传就点「轮换链接」，旧链接立即失效。</Note>
-            </Box>
-        </>
-    );
-}
-
-const Bracket = ({ children }) => (
-    <Typography sx={{ mt: 2.25, mb: 1, fontSize: 13.5, fontWeight: 900, color: TEAL }}>【{children}】</Typography>
+const Bracket = ({ children, color = BLUE }) => (
+    <Typography sx={{ mt: 2.25, mb: 1, fontSize: 13.5, fontWeight: 900, color }}>【{children}】</Typography>
 );
 
 const Term = ({ name, text }) => (
@@ -324,12 +305,10 @@ const CardRow = ({ cards, hit = 0 }) => (
     </Stack>
 );
 
-const ONLINE_FAQ = getTexasBeginnerFaq("holdem");
-
-function OnlineRules() {
+function RulesGuide({ onSwitchTab }) {
     return (
-        <Box sx={{ mt: 4 }}>
-            <SectionTitle>规则简介</SectionTitle>
+        <Box>
+            <SectionTitle>德州扑克基本规则</SectionTitle>
             <Typography sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>
                 第一次玩德州扑克？先看懂下面 4 件事，就可以直接上桌：
             </Typography>
@@ -380,6 +359,24 @@ function OnlineRules() {
             <Box sx={{ mt: 1 }}><Shot name="online-positions" alt="座位上的 D、SB、BB 标记" /></Box>
             <Typography sx={{ mt: 1, fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>每手按钮顺时针移一位，小盲和大盲也跟着轮，大家轮流交；两人单挑时按钮兼小盲。线上对局由系统自动轮转、自动扣除，不用自己操心。</Typography>
 
+            <Box sx={{ mt: 4 }}>
+                <SectionTitle color={TEAL}>短牌德州规则差异（线上专属）</SectionTitle>
+                <Stack spacing={0.6}>
+                    {SHORT_DECK_RULES.map(([name, text]) => (
+                        <Typography key={name} sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>
+                            ·<Box component="b" sx={{ fontWeight: 900, color: "#102033" }}>{name}</Box>：{text}
+                        </Typography>
+                    ))}
+                </Stack>
+            </Box>
+
+            <Box sx={{ mt: 4 }}>
+                <SectionTitle>默认筹码与盲注</SectionTitle>
+                <Typography sx={{ mb: 1.25, fontSize: 13.5, color: "#33445a" }}>建局时一个都不用改，下面是默认值和适合的场景：</Typography>
+                <RuleList rules={DEFAULT_RULES} />
+                <Note>这里的筹码只是记分用的数字，散场后怎么处理由你们自己约定。</Note>
+            </Box>
+
             <Bracket>注意事项</Bracket>
             <Stack spacing={0.4}>
                 {ONLINE_CAUTIONS.map(text => <Typography key={text} sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>· {text}</Typography>)}
@@ -390,25 +387,73 @@ function OnlineRules() {
                 {ONLINE_CASES.map(item => <Term key={item.title} name={item.title} text={item.text} />)}
             </Stack>
 
-            <Box sx={{ mt: 4 }}>
-                <SectionTitle>新手常见问题（FAQ）</SectionTitle>
-                <Stack spacing={1.1}>
-                    {ONLINE_FAQ.map((item, index) => (
-                        <Box key={item.q} sx={{ p: 1.35, borderRadius: "8px", bgcolor: "#f8fafc", border: "1px solid #e6edf5" }}>
-                            <Typography sx={{ fontSize: 13.5, fontWeight: 900, color: "#102033", lineHeight: 1.55 }}>
-                                <Box component="span" sx={{ color: TEAL, mr: 0.5 }}>Q{index + 1}.</Box>
-                                {item.q}
-                            </Typography>
-                            <Typography sx={{ mt: 0.4, fontSize: 13, color: "#33445a", lineHeight: 1.7 }}>{item.a}</Typography>
-                        </Box>
-                    ))}
+            {onSwitchTab && (
+                <Stack direction="row" spacing={1} justifyContent="center" sx={{ mt: 2.5 }} flexWrap="wrap" useFlexGap>
+                    <Button size="small" variant="outlined" onClick={() => onSwitchTab("offline")}>查看如何开启线下记分</Button>
+                    <Button size="small" variant="contained" sx={{ bgcolor: TEAL, "&:hover": { bgcolor: TEAL } }} onClick={() => onSwitchTab("online")}>查看如何开启线上对局</Button>
                 </Stack>
-            </Box>
+            )}
         </Box>
     );
 }
 
-function OnlineGuide({ onCreate }) {
+function OfflineGuide({ onCreate, onSwitchTab }) {
+    return (
+        <>
+            <Stack spacing={0.5} alignItems="center" sx={{ mb: 2, textAlign: "center" }}>
+                {INTRO_LINES.map(line => <Typography key={line} sx={{ fontSize: 14, color: "#33445a" }}>{line}</Typography>)}
+                <Typography sx={{ pt: 0.5, fontSize: 12.5, color: "#a3afbf" }}>下面的图都是真实页面截图，照着点就行</Typography>
+            </Stack>
+            <Shot name="overview-table" alt="德州扑克牌桌页：座位、当前手底池和本街记录" />
+            <FitBoxes fit="2-10 人线下打德州，桌上有一副扑克牌，但没有筹码或懒得数筹码；每个人都带着手机。" notFit="锦标赛（涨盲、前注）；一个人替全桌记账（每人要用自己的手机提交）。没有扑克牌请看上面的「线上对局」。" />
+
+            <Box sx={{ mt: 4 }}>
+                <SectionTitle>五步开启线下记分</SectionTitle>
+                <StepList steps={STEPS} color={BLUE} />
+                {onCreate && <Box sx={{ mt: 2.5, textAlign: "center" }}><Button variant="contained" startIcon={<AddIcon />} onClick={() => onCreate("offline")}>现在就建一局线下记分</Button></Box>}
+            </Box>
+
+            <Box sx={{ mt: 4 }}>
+                <SectionTitle>怎么填才不出错</SectionTitle>
+                <Stack spacing={1.1}>
+                    {TEXAS_CONCEPTS.map(item => (
+                        <Box key={item.name}>
+                            <Typography sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>
+                                <Box component="span" sx={{ fontWeight: 900, color: BLUE }}>【{item.name}】</Box>
+                                <Box component="b" sx={{ fontWeight: 900, color: "#102033" }}>（{item.scene}）</Box>{item.text}
+                            </Typography>
+                            {item.example && <Typography sx={{ fontSize: 12.5, color: "#8a6500", lineHeight: 1.6 }}>{item.example}</Typography>}
+                        </Box>
+                    ))}
+                </Stack>
+
+                <Typography sx={{ mt: 2.25, mb: 1, fontSize: 13.5, fontWeight: 900, color: BLUE }}>【特殊案例】</Typography>
+                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>
+                    {SPECIAL_CASES.map(item => (
+                        <Box key={item.title}>
+                            <Typography sx={{ fontSize: 13.5, fontWeight: 900, color: "#102033" }}>{item.title}</Typography>
+                            <Typography sx={{ mt: 0.25, mb: 0.75, fontSize: 12.5, color: "#66758a" }}>{item.text}</Typography>
+                            <Shot name={item.image} alt={item.title} />
+                        </Box>
+                    ))}
+                </Box>
+            </Box>
+
+            <Box sx={{ mt: 4 }}>
+                <SectionTitle>线下记分实用功能</SectionTitle>
+                <FeatureGrid features={FEATURES} color={BLUE} />
+                <Note>
+                    创建者可以「踢出」玩家，任何人都能「站起」回到观战；担心链接外传就点「轮换链接」，旧链接立即失效。牌型大小与流程详见
+                    {onSwitchTab ? <Button size="small" onClick={() => onSwitchTab("rules")} sx={{ p: 0, minWidth: 0, ml: 0.5, fontSize: 12.5, fontWeight: 800, verticalAlign: "baseline" }}>「游戏规则」</Button> : "「游戏规则」"}
+                    ，常见疑问见
+                    {onSwitchTab ? <Button size="small" onClick={() => onSwitchTab("faq")} sx={{ p: 0, minWidth: 0, ml: 0.5, fontSize: 12.5, fontWeight: 800, verticalAlign: "baseline" }}>「常见问题」</Button> : "「常见问题」"}。
+                </Note>
+            </Box>
+        </>
+    );
+}
+
+function OnlineGuide({ onCreate, onSwitchTab }) {
     return (
         <>
             <Stack spacing={0.5} alignItems="center" sx={{ mb: 2, textAlign: "center" }}>
@@ -418,21 +463,19 @@ function OnlineGuide({ onCreate }) {
             <FitBoxes fit="2-10 人想打德州，但不在一起或没带扑克牌；人不够可以加电脑凑桌。每人用自己的手机。" notFit="锦标赛（涨盲、前注）；全是电脑的单机练习（至少要一名真人）。有扑克牌、想线下面对面打，请看「线下记分」。" />
 
             <Box sx={{ mt: 4 }}>
-                <SectionTitle>七步上手</SectionTitle>
+                <SectionTitle color={TEAL}>七步开启线上对局</SectionTitle>
                 <StepList steps={ONLINE_STEPS} color={TEAL} />
                 {onCreate && <Box sx={{ mt: 2.5, textAlign: "center" }}><Button variant="contained" startIcon={<AddIcon />} onClick={() => onCreate("online")} sx={{ bgcolor: TEAL, "&:hover": { bgcolor: TEAL } }}>建一局线上对局</Button></Box>}
             </Box>
 
-            <OnlineRules />
-
             <Box sx={{ mt: 4 }}>
-                <SectionTitle>默认设置</SectionTitle>
+                <SectionTitle color={TEAL}>线上对局默认设置</SectionTitle>
                 <RuleList rules={ONLINE_RULES} />
                 <Note>和线下记分不同：不用填本街总入池，也没有 Take，系统算好每一笔；统计和净结果的算法与线下一致。</Note>
             </Box>
 
             <Box sx={{ mt: 4 }}>
-                <SectionTitle>打到一半会遇到的事</SectionTitle>
+                <SectionTitle color={TEAL}>牌桌实用功能与操作</SectionTitle>
                 <FeatureGrid features={ONLINE_FEATURES} color={TEAL} />
                 <Stack spacing={1} sx={{ mt: 1.5 }}>
                     {ONLINE_NOTES.map(([title, text]) => (
@@ -441,21 +484,47 @@ function OnlineGuide({ onCreate }) {
                         </Typography>
                     ))}
                 </Stack>
+                <Note>
+                    牌型大小、位置与短牌规则详见
+                    {onSwitchTab ? <Button size="small" onClick={() => onSwitchTab("rules")} sx={{ p: 0, minWidth: 0, ml: 0.5, fontSize: 12.5, fontWeight: 800, color: TEAL, verticalAlign: "baseline" }}>「游戏规则」</Button> : "「游戏规则」"}
+                    ，高频疑问见
+                    {onSwitchTab ? <Button size="small" onClick={() => onSwitchTab("faq")} sx={{ p: 0, minWidth: 0, ml: 0.5, fontSize: 12.5, fontWeight: 800, color: TEAL, verticalAlign: "baseline" }}>「常见问题」</Button> : "「常见问题」"}。
+                </Note>
             </Box>
         </>
     );
 }
 
-export default function TexasHoldemGuide({ open, onToggle, onCreate, tab = "offline", onTabChange }) {
+function FaqGuide() {
+    return (
+        <Box>
+            <SectionTitle>常见问题 FAQ</SectionTitle>
+            <Stack spacing={1.25}>
+                {FAQ_ITEMS.map(item => (
+                    <Box key={item.q} sx={{ p: 1.5, borderRadius: 2, border: "1px solid #e3ecf8", bgcolor: "#f9fbff" }}>
+                        <Stack direction="row" spacing={1} alignItems="flex-start">
+                            <Box sx={{ px: 0.7, py: 0.1, mt: 0.15, borderRadius: 1, bgcolor: BLUE, color: "#fff", fontSize: 11.5, fontWeight: 900, flexShrink: 0 }}>Q</Box>
+                            <Typography sx={{ fontWeight: 900, fontSize: 14, color: "#102033", lineHeight: 1.5 }}>{item.q}</Typography>
+                        </Stack>
+                        <Typography sx={{ mt: 0.75, pl: 3.5, fontSize: 13, color: "#33445a", lineHeight: 1.7 }}>{item.a}</Typography>
+                    </Box>
+                ))}
+            </Stack>
+        </Box>
+    );
+}
+
+export default function TexasHoldemGuide({ open, onToggle, onCreate, tab = "rules", onTabChange }) {
     const navigate = useNavigate();
-    const accent = tab === "online" ? TEAL : BLUE;
+    const activeTab = MODE_TABS.some(item => item.value === tab) ? tab : "rules";
+    const accent = activeTab === "online" ? TEAL : BLUE;
     return (
         <Paper elevation={0} data-guide="guide" sx={{ mb: 2.5, borderRadius: "12px", border: "1px solid #dfe7f0", overflow: "hidden", bgcolor: "#fff" }}>
             <Stack direction="row" alignItems="center" spacing={1.25} sx={{ px: { xs: 2, md: 3 }, py: 1.75, borderBottom: open ? "1px solid #e3ecf8" : 0, bgcolor: "#f4f8ff" }}>
                 <AutoStoriesOutlinedIcon sx={{ color: BLUE }} />
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Typography sx={{ fontWeight: 900, color: "#102033" }}>德州扑克指南</Typography>
-                    {!open && <Typography sx={{ fontSize: 12.5, color: "#8491a3" }} noWrap>线下记分（有扑克牌）和线上对局（没有扑克牌）分别怎么玩</Typography>}
+                    {!open && <Typography sx={{ fontSize: 12.5, color: "#8491a3" }} noWrap>游戏规则、如何开启线下记分 / 线上对局及常见问题</Typography>}
                 </Box>
                 <Button size="small" onClick={onToggle} endIcon={open ? <ExpandLessIcon /> : <ExpandMoreIcon />} sx={{ flexShrink: 0 }}>
                     {open ? "收起" : "展开指南"}
@@ -463,33 +532,30 @@ export default function TexasHoldemGuide({ open, onToggle, onCreate, tab = "offl
             </Stack>
             <Collapse in={open} unmountOnExit>
                 <Tabs
-                    value={tab}
+                    value={activeTab}
                     onChange={(_, value) => onTabChange?.(value)}
                     variant="fullWidth"
                     data-guide="guide-tabs"
                     sx={{ borderBottom: "1px solid #e3ecf8", "& .MuiTabs-indicator": { bgcolor: accent, height: 3 } }}
                 >
-                    {MODE_TABS.map(item => {
-                        const mode = TEXAS_MODES[item.value];
-                        const { Icon } = mode;
-                        return (
-                            <Tab
-                                key={item.value}
-                                value={item.value}
-                                icon={<Icon fontSize="small" />}
-                                iconPosition="start"
-                                label={<Box sx={{ textAlign: "left", lineHeight: 1.25 }}><Box component="span" sx={{ display: "block", fontWeight: 900, fontSize: 14 }}>{item.label}</Box><Box component="span" sx={{ display: "block", fontSize: 11.5, opacity: 0.8 }}>{item.sub}</Box></Box>}
-                                sx={{ minHeight: 58, textTransform: "none", color: "#66758a", "&.Mui-selected": { color: mode.color, bgcolor: mode.bg } }}
-                            />
-                        );
-                    })}
+                    {MODE_TABS.map(item => (
+                        <Tab
+                            key={item.value}
+                            value={item.value}
+                            label={<Box sx={{ lineHeight: 1.2 }}><Box component="span" sx={{ display: "block", fontWeight: 900, fontSize: { xs: 12.5, sm: 14 } }}>{item.label}</Box><Box component="span" sx={{ display: "block", fontSize: { xs: 10.5, sm: 11.5 }, opacity: 0.8 }}>{item.sub}</Box></Box>}
+                            sx={{ minWidth: 0, px: { xs: 0.5, sm: 1.5 }, minHeight: 54, textTransform: "none", color: "#66758a", "&.Mui-selected": { color: item.color, bgcolor: item.bg } }}
+                        />
+                    ))}
                 </Tabs>
                 <Box sx={{ px: { xs: 2, md: 3 }, py: { xs: 2.5, md: 3 }, maxWidth: 860, mx: "auto" }}>
-                    {tab === "online" ? <OnlineGuide onCreate={onCreate} /> : <OfflineGuide onCreate={onCreate} />}
+                    {activeTab === "rules" && <RulesGuide onSwitchTab={onTabChange} />}
+                    {activeTab === "offline" && <OfflineGuide onCreate={onCreate} onSwitchTab={onTabChange} />}
+                    {activeTab === "online" && <OnlineGuide onCreate={onCreate} onSwitchTab={onTabChange} />}
+                    {activeTab === "faq" && <FaqGuide />}
 
                     {/* 结尾：号召 + 网址 + 关注作者 + 更多玩法 */}
                     <Stack alignItems="center" spacing={0.6} sx={{ mt: 4, pt: 3, borderTop: "1px dashed #cfdcef", textAlign: "center" }}>
-                        <Typography sx={{ fontSize: 15, fontWeight: 900, color: "#102033" }}>{tab === "online" ? "叫上朋友，没带牌也能开一桌" : "叫上牌友，下次打德州就用它记筹码吧"}</Typography>
+                        <Typography sx={{ fontSize: 15, fontWeight: 900, color: "#102033" }}>{activeTab === "online" ? "叫上朋友，没带牌也能开一桌" : "叫上牌友，下次打德州就用它记筹码吧"}</Typography>
                         <Typography sx={{ fontSize: 13, color: "#66758a" }}>记住网址，手机浏览器打开就能用</Typography>
                         <Typography sx={{ fontSize: 14, fontWeight: 900, color: accent }}>{siteInfo.siteUrl}</Typography>
                         <Typography sx={{ pt: 1, fontSize: 13, color: "#66758a" }}>觉得好用？关注作者、提建议，就是对我最好的鼓励～</Typography>

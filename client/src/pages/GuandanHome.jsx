@@ -47,6 +47,7 @@ export default function GuandanHome() {
     const [guideOpen, setGuideOpen] = useState(() => {
         try { return window.localStorage.getItem("scorehub.guandan.guideCollapsed") !== "1"; } catch { return true; }
     });
+    const [guideTab, setGuideTab] = useState("rules");
 
     const toggleGuide = () => {
         setGuideOpen(prev => {
@@ -95,22 +96,29 @@ export default function GuandanHome() {
     };
 
     return (
-        <Container maxWidth="md" sx={{ py: { xs: 2, sm: 3 } }}>
-            <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "center" }} justifyContent="space-between" spacing={1.5} sx={{ mb: 2.5 }}>
-                <Box>
-                    <Typography variant="h5" sx={{ fontWeight: 900, color: "#102033" }}>掼蛋</Typography>
-                    <Typography sx={{ fontSize: 13.5, color: "#66758a", mt: 0.25 }}>
-                        4 人两队线上对局，两副牌 108 张，打 2 起、进贡还贡接风、打过 A 获胜。
-                    </Typography>
-                </Box>
-                <Button variant="contained" size="large" startIcon={<AddIcon />} onClick={() => { setCreateError(""); setCreateOpen(true); }}>
-                    新建线上牌局
-                </Button>
-            </Stack>
+        <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", bgcolor: "#f6f8fb", py: { xs: 2, sm: 3 } }}>
+            <Container maxWidth="md">
+                <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "center" }} justifyContent="space-between" spacing={1.5} sx={{ mb: 2.5 }}>
+                    <Box>
+                        <Typography variant="h5" sx={{ fontWeight: 900, color: "#102033" }}>掼蛋</Typography>
+                        <Typography sx={{ fontSize: 13.5, color: "#66758a", mt: 0.25 }}>
+                            4 人两队线上对局，两副牌 108 张，打 2 起、进贡还贡接风、打过 A 获胜。
+                        </Typography>
+                    </Box>
+                    <Button variant="contained" size="large" startIcon={<AddIcon />} onClick={() => { setCreateError(""); setCreateOpen(true); }}>
+                        新建线上牌局
+                    </Button>
+                </Stack>
 
-            {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+                {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-            <GuandanGuide open={guideOpen} onToggle={toggleGuide} />
+                <GuandanGuide
+                    open={guideOpen}
+                    onToggle={toggleGuide}
+                    tab={guideTab}
+                    onTabChange={setGuideTab}
+                    onCreate={() => { setCreateError(""); setCreateOpen(true); }}
+                />
 
             {loading ? (
                 <Box sx={{ display: "grid", placeItems: "center", py: 6 }}>
@@ -220,6 +228,7 @@ export default function GuandanHome() {
                     </Button>
                 </DialogActions>
             </Dialog>
-        </Container>
+            </Container>
+        </Box>
     );
 }

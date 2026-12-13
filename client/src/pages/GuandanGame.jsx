@@ -44,14 +44,16 @@ export default function GuandanGame() {
     }, [load]);
 
     if (loading) {
-        return <Box sx={{ display: "grid", placeItems: "center", py: 8 }}><CircularProgress /></Box>;
+        return <Box sx={{ flex: 1, display: "grid", placeItems: "center", bgcolor: "#f6f8fb", py: 8 }}><CircularProgress /></Box>;
     }
     if (!detail) {
         return (
-            <Container maxWidth="md" sx={{ py: 4 }}>
-                <Alert severity="error" sx={{ mb: 2 }}>{error || "牌局不存在"}</Alert>
-                <Button variant="outlined" onClick={() => navigate("/games/guandan")}>返回掼蛋列表</Button>
-            </Container>
+            <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", bgcolor: "#f6f8fb", py: 4 }}>
+                <Container maxWidth="md">
+                    <Alert severity="error" sx={{ mb: 2 }}>{error || "牌局不存在"}</Alert>
+                    <Button variant="outlined" onClick={() => navigate("/games/guandan")}>返回掼蛋列表</Button>
+                </Container>
+            </Box>
         );
     }
 
@@ -61,7 +63,8 @@ export default function GuandanGame() {
     const team1Names = [1, 3].map(seat => players.find(p => p.seat_index === seat)?.name).filter(Boolean).join(" / ") || "待入座";
 
     return (
-        <Container maxWidth="md" sx={{ py: { xs: 2, sm: 3 } }}>
+        <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", bgcolor: "#f6f8fb", py: { xs: 2, sm: 3 } }}>
+            <Container maxWidth="md">
             <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 2 }}>
                 <Button startIcon={<ArrowBackIcon />} onClick={() => navigate("/games/guandan")}>
                     返回列表
@@ -142,6 +145,7 @@ export default function GuandanGame() {
                     ))}
                 </Stack>
             )}
-        </Container>
+            </Container>
+        </Box>
     );
 }
