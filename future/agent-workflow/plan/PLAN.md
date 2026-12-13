@@ -2,11 +2,21 @@
 
 负责：Claude
 工作区：master 工作区 `/root/code/Activities`（本阶段只写计划，不改代码）
-计划改动的主要文件：`docs/AI-COLLABORATION.md`（通用化）、`CLAUDE.md`（“多 AI 协作约定”章节）、新增 `workflow/templates/`；第 2 步起才涉及 `workflow/wf`、`.githooks/`、`release-sh/deploy-prod.sh`
+计划改动的主要文件：`docs/AI-COLLABORATION.md`（重写为群聊协作手册）、`CLAUDE.md`（“多 AI 协作约定”章节）
 schema 版本：不占用
-状态：计划修订版待用户确认（未开始执行）
+状态：第 1 步执行中（2026-12-13 用户确认方向：废弃 git 交接协议，改为群聊协作）
 
 原始设计：[`design-v0.md`](design-v0.md)（用户 2026-12-12 撰写的《多智能体开发流程设计》，含阶段图 `stages.png`）。本计划是把它落到 ScoreHub 的版本，取舍理由写在各节里。
+
+## 方向变更（2026-12-13，以本节为准）
+
+用户明确：**不再使用 `docs/AI-COLLABORATION.md` 的 git 交接协议**（HANDOFF 文件、轮次、后台等待命令）。用户现在可以把多个 agent 拉进同一个群聊，agent 之间可以直接互相通信，所以交接和“轮到谁”改为在群里直接沟通。
+
+因此本计划下文中的这些内容**作废**：设计第 1 节的自报短名和 HANDOFF 文件、第 2 节“交接与轮次”、`workflow/wait-turn.sh`、协议模板，以及 CLAUDE.md 草稿中与协议有关的部分。
+
+仍然保留并落地的：红线按可逆性分级（合并 master、push、发布由用户拍板）、任务分档、测试与实现职责分离、各用自己的 worktree、对错之争拿证据、回环上限、用户发现 bug 后的复盘、关键结论写进 `PLAN.md`/`EXECUTION.md`（群聊记录不一定能跨会话保存，恢复上下文仍然靠文件）。
+
+第 1 步改为：把 `docs/AI-COLLABORATION.md` 重写为简短的群聊协作手册，并替换 `CLAUDE.md` 协作章节；`future/guandan/` 作为历史记录保留。第 2 步（事件日志、租约、git hook）是否还需要，等群聊模式跑一段时间后再定。
 
 ## 用户答复（2026-12-13）
 
