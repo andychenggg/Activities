@@ -81,7 +81,7 @@ export default function BigTwoHome() {
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const [guidePref, setGuidePref] = useState(readGuidePref);
     const [createMode, setCreateMode] = useState("offline");
-    const [guideTab, setGuideTab] = useState("offline");
+    const [guideTab, setGuideTab] = useState("rules");
     const [onlineForm, setOnlineForm] = useState({ turnSeconds: 30, allowGuests: true });
     const [form, setForm] = useState({
         name: "锄大D牌局",

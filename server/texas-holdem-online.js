@@ -240,8 +240,8 @@ function finishHand(db, game, handId, state) {
     const active = db.prepare(`SELECT * FROM texas_holdem_seats WHERE game_id = ? AND status = 'seated' ORDER BY seat_index`).all(game.id);
     const hand = db.prepare(`SELECT button_seat FROM texas_holdem_hands WHERE id = ?`).get(handId);
     const nextButton = getNextButtonSeat(active, hand.button_seat);
-    const displayMs = state.result?.uncontested ? UNCONTESTED_DISPLAY_MS : SHOWDOWN_DISPLAY_MS;
-    db.prepare(`UPDATE texas_holdem_games SET button_seat = ?, online_next_hand_at = ? WHERE id = ?`).run(nextButton, nowMs() + displayMs, game.id);
+    // 一手结束后不再倒计时自动开下一手，由创建者手动选择“下一手”或“结束本场”
+    db.prepare(`UPDATE texas_holdem_games SET button_seat = ?, online_next_hand_at = NULL WHERE id = ?`).run(nextButton, game.id);
 }
 
 function createOnlineHand(db, game) {
@@ -356,11 +356,7 @@ function advanceOnlineGame(db, gameId) {
                 changed = true;
                 continue;
             }
-            if (game.online_next_hand_at != null && Number(game.online_next_hand_at) <= nowMs() && createOnlineHand(db, game)) {
-                changed = true;
-                game = getGame(db, gameId);
-                continue;
-            }
+            // 不再倒计时自动发下一手，等待创建者通过 deal_next_hand 决定进入下一手或结束牌局
             break;
         }
         if (changed) bumpRevision(db, gameId, 'online_advance');
@@ -644,7 +640,7 @@ function buildOnlineView(db, game, viewerParticipantId) {
         action_timeout_seconds: Number(game.action_timeout_seconds),
         guest_can_sit: Boolean(game.guest_can_sit),
         server_now_ms: nowMs(),
-        next_hand_at_ms: game.online_next_hand_at == null ? null : Number(game.online_next_hand_at),
+        next_hand_at_ms: null,
         result_display_ms: last?.result?.uncontested ? UNCONTESTED_DISPLAY_MS : SHOWDOWN_DISPLAY_MS,
         paused: game.online_paused_at != null,
         paused_at_ms: game.online_paused_at == null ? null : Number(game.online_paused_at),

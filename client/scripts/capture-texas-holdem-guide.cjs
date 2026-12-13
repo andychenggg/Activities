@@ -577,6 +577,7 @@ const tableSection = (page) => page.locator("div.MuiPaper-root").filter({ has: p
             const shown = await page.locator("[data-guide=online-result]").waitFor({ timeout: 6000 }).then(() => true).catch(() => false);
             if (shown) break;
             if (attempt >= 4) throw new Error("没有截到摊牌结果");
+            await driver.command("小明", "deal_next_hand");
             await playUntil((snap) => Boolean(snap.online.hand));
         }
         await highlight(page.locator("[data-guide=online-result]"), "自动比牌分池");
@@ -586,7 +587,8 @@ const tableSection = (page) => page.locator("div.MuiPaper-root").filter({ has: p
         await shot(page.locator(".MuiDialog-paper").first(), "online-bot-help");
         await page.keyboard.press("Escape");
 
-        // 下一手开始后：右上角菜单「上一手回顾」
+        // 房主手动开下一手后：右上角菜单「上一手回顾」
+        await driver.command("小明", "deal_next_hand");
         await playUntil((snap) => snap.online.hand && snap.online.last_hand);
         page = await tableView("小明");
         await openTableMenu(page, "上一手回顾");

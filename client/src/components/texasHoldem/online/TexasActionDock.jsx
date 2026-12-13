@@ -32,7 +32,7 @@ function RaisePanel({ legal, hand, disabled, onAct, onClose, landscape }) {
             {presets.map(([label, amount]) => <Button key={label} size="small" variant={raiseTo === amount ? "contained" : "outlined"} color={label === "全下" ? "error" : "warning"} onClick={() => setValue(amount)}
                 sx={{ flex: 1, minWidth: 0, px: 0.5, fontWeight: 900, ...(raiseTo === amount ? {} : { color: "#fde68a", borderColor: "rgba(253,230,138,.5)" }) }}>{label}</Button>)}
         </Stack>
-        <Slider value={raiseTo} min={legal.min_to} max={legal.max_to} step={Math.max(1, Math.round(hand.big_blind / 2))} onChange={(_, next) => setValue(next)} aria-label={verb}
+        <Slider value={raiseTo} min={legal.min_to} max={legal.max_to} step={Math.max(1, Math.round((hand.big_blind || 2) / 2))} onChange={(_, next) => setValue(next)} aria-label={verb}
             sx={{ mt: 0.5, color: "#fbbf24", "& .MuiSlider-thumb": { width: 22, height: 22 } }} />
         <Button fullWidth variant="contained" color={isAllIn ? "error" : "warning"} disabled={disabled}
             onClick={() => (isAllIn ? onAct("all_in") : onAct(legal.is_bet ? "bet" : "raise", raiseTo))}

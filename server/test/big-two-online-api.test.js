@@ -235,20 +235,20 @@ test('online big two: lobby, privacy, bots, turn order, scoring and guest rules'
         assert.deepEqual(replay.hands, finalState.hands);
         assert.ok(finalState.history.filter(item => item.actor === 'bot').every(item => item.reason), '电脑每步都有理由');
 
-        // 准备 → 下一把，上一把的赢家首出且不再要求方块 3
+        // 一把结束后不倒计时自动开下一把；游客无权开下一把；房主点「下一把」开启第 2 把，上一把的赢家首出且不再要求方块 3
         let snapshot = (await views[0]()).data;
-        const aliceReady = await aliceCommand({ command: 'ready', expectedRevision: snapshot.game.revision });
-        assert.equal(aliceReady.response.status, 200);
-        assert.equal(aliceReady.data.snapshot.table.hand.status, 'finished');
-        const guestReady = await guestCommand({ command: 'ready', expectedRevision: aliceReady.data.snapshot.game.revision });
-        assert.equal(guestReady.response.status, 200);
-        assert.equal(guestReady.data.snapshot.hand.number, finished.hand.number + 1);
+        assert.equal(snapshot.hand.next_hand_at_ms, null);
+        const guestNext = await guestCommand({ command: 'next_hand', expectedRevision: snapshot.game.revision });
+        assert.equal(guestNext.response.status, 403);
+        const hostNext = await aliceCommand({ command: 'next_hand', expectedRevision: snapshot.game.revision });
+        assert.equal(hostNext.response.status, 200);
+        assert.equal(hostNext.data.snapshot.hand.number, finished.hand.number + 1);
         const secondState = latestState(gameId);
         assert.equal(secondState.leaderSeat, finalState.winnerSeat);
         assert.equal(secondState.requiredCard, null);
 
         // 托管：手动开启后由电脑代打，再关掉即恢复
-        snapshot = guestReady.data.snapshot;
+        snapshot = hostNext.data.snapshot;
         const autoOn = await guestCommand({ command: 'set_auto', on: true, expectedRevision: snapshot.game.revision });
         assert.equal(autoOn.data.snapshot.players[1].auto_play, true);
         const autoOff = await guestCommand({ command: 'set_auto', on: false, expectedRevision: autoOn.data.snapshot.game.revision });
@@ -354,6 +354,9 @@ test('one human and three bots can play several full hands through the service',
             const hand = snap.table.hand;
             if (hand.status === 'finished') {
                 rounds = snap.summary.round_count;
+                if (rounds < 4) {
+                    service.executeCommand(id, me, { command: 'next_hand', expectedRevision: snap.game.revision }, now);
+                }
                 continue;
             }
             if (hand.current_seat !== 0) continue;

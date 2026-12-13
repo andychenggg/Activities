@@ -228,13 +228,7 @@ function createOnlineService(db) {
             const state = JSON.parse(hand.state_json);
             const seats = getSeats(game.id);
             if (state.status === 'finished') {
-                const humans = seats.filter(seat => !Number(seat.is_bot) && !Number(seat.auto_play));
-                const allReady = humans.length > 0 && humans.every(seat => Number(seat.ready));
-                if (now >= Number(hand.finished_ms) + timing.resultDelayMs || allReady) {
-                    startHand(game, engine.nextSeat(state.firstBidder), now);
-                    bumpRevision(game);
-                    continue;
-                }
+                // 一把结束后不倒计时自动开下一把，由创建者手动选择“下一把”或“结束牌局”
                 return;
             }
             if (state.status === 'redeal') {
@@ -339,9 +333,9 @@ function createOnlineService(db) {
         })();
     }
 
-    // 托管开关、暂停/继续、准备、结束牌局只表达意图，与当前局面无关，不做乐观锁比较
+    // 托管开关、暂停/继续、下一把、结束牌局只表达意图，与当前局面无关，不做乐观锁比较
     // 地主投降也一样：电脑刚出过牌不影响投降的意图，能否投降由引擎按当前局面判断
-    const INTENT_COMMANDS = new Set(['set_auto', 'pause', 'resume', 'ready', 'end_game', 'surrender']);
+    const INTENT_COMMANDS = new Set(['set_auto', 'pause', 'resume', 'ready', 'next_hand', 'end_game', 'surrender']);
 
     function executeCommand(gameId, identityInput, body, now = Date.now()) {
         return db.transaction(() => {
@@ -431,10 +425,18 @@ function createOnlineService(db) {
                 throw new OnlineError(409, '牌局还没开始');
             }
 
-            const seat = requireSeat(identity);
             const hand = getLatestHand(game.id);
             const state = JSON.parse(hand.state_json);
             const paused = game.online_paused_at_ms !== null;
+            if (command === 'next_hand') {
+                requireOwner(identity);
+                if (paused) throw new OnlineError(409, '牌局已暂停，继续后才能操作');
+                if (state.status !== 'finished') throw new OnlineError(409, '这一把还没结束');
+                startHand(game, engine.nextSeat(state.firstBidder), now);
+                return { revision: bumpRevision(game) };
+            }
+
+            const seat = requireSeat(identity);
             if (command === 'pause') {
                 if (Number(seat.is_bot)) throw new OnlineError(403, '电脑不能暂停');
                 if (paused) throw new OnlineError(409, '牌局已经暂停');
@@ -572,7 +574,7 @@ function createOnlineService(db) {
                     number: hand.hand_number,
                     turn_started_ms: Number(hand.turn_started_ms),
                     deadline_ms: hand.turn_deadline_ms === null ? null : Number(hand.turn_deadline_ms),
-                    next_hand_at_ms: hand.status === 'finished' ? Number(hand.finished_ms) + timing.resultDelayMs : null,
+                    next_hand_at_ms: null,
                     abandoned: hand.status === 'abandoned',
                 } : null,
                 table,

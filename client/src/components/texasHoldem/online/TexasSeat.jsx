@@ -106,13 +106,13 @@ export default function TexasSeat({
             </Typography>
             <Typography noWrap sx={{ color: "#fcd34d", fontSize: 11, fontWeight: 900, lineHeight: 1.25 }}>{numberText(stack)}</Typography>
         </Box>
-        <Box sx={{ minHeight: 18, mt: 0.25, display: "flex", flexDirection: "column", alignItems: "center", gap: "2px" }}>
+        <Box sx={{ position: "relative", height: 18, mt: 0.25, display: "flex", alignItems: "center", justifyContent: "center" }}>
             {winAmount > 0
                 ? <Box key={`w${handId}`} sx={{ px: 0.7, borderRadius: "9px", bgcolor: "#fbbf24", color: "#422006", fontSize: 10.5, fontWeight: 900, lineHeight: "18px", whiteSpace: "nowrap", ...pop }}>赢 +{numberText(winAmount)}</Box>
                 : bubble ? <Box key={lastAction.seq} sx={{ px: 0.7, borderRadius: "9px", bgcolor: bubble.bg, color: bubble.fg, fontSize: 10.5, fontWeight: 900, lineHeight: "18px", whiteSpace: "nowrap", ...pop }}>{bubble.text}</Box>
                 : statusText ? <Box sx={{ px: 0.7, borderRadius: "9px", bgcolor: "rgba(0,0,0,.45)", color: "#e2e8f0", fontSize: 10.5, fontWeight: 800, lineHeight: "18px", whiteSpace: "nowrap" }}>{statusText}</Box>
                 : null}
-            {handName && <Box sx={{ px: 0.6, borderRadius: "8px", bgcolor: "rgba(255,255,255,.92)", color: "#0f3d3a", fontSize: 10, fontWeight: 900, lineHeight: "16px", whiteSpace: "nowrap" }}>{handName}</Box>}
+            {handName && <Box sx={{ position: "absolute", top: "calc(100% + 2px)", left: "50%", transform: "translateX(-50%)", px: 0.6, borderRadius: "8px", bgcolor: "rgba(255,255,255,.92)", color: "#0f3d3a", fontSize: 10, fontWeight: 900, lineHeight: "16px", whiteSpace: "nowrap" }}>{handName}</Box>}
         </Box>
     </ButtonBase>;
 }

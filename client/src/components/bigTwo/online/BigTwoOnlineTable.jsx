@@ -17,7 +17,7 @@ import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import GridViewIcon from "@mui/icons-material/GridView";
 import { fullViewportHeight } from "../../../utils/viewport";
 import { describeBigTwoRules } from "../../../utils/bigTwoScoring";
-import { BOT_LEVEL_LABELS, CARD_RATIO, cardLabel, cardRank, preloadCardImages, seatRelation, sortCards, withBotFaces } from "../../../utils/bigTwoCards";
+import { BOT_LEVEL_LABELS, CARD_RATIO, areCardImagesReady, cardLabel, cardRank, preloadCardImages, seatRelation, sortCards, withBotFaces } from "../../../utils/bigTwoCards";
 import PlayingCard, { CardRow } from "./PlayingCard";
 import OnlineLobby from "./OnlineLobby";
 import { BotExplainDialog, HistoryDrawer, RulesDialog } from "./OnlineDialogs";
@@ -55,7 +55,11 @@ function currentTrick(history) {
 }
 
 function useViewportSize() {
-    const read = () => ({ w: window.innerWidth, h: window.innerHeight });
+    const read = () => ({
+        w: window.innerWidth,
+        h: window.innerHeight,
+        screenMax: Math.max(window.screen?.width || 0, window.screen?.height || 0),
+    });
     const [size, setSize] = useState(read);
     useEffect(() => {
         const update = () => setSize(read());
@@ -103,10 +107,10 @@ function Avatar({ player, size = 38 }) {
 }
 
 // “不要”这类状态气泡：大字胶囊，一眼看到谁过了
-function SeatBubble({ text, compact }) {
+function SeatBubble({ text, compact, slim = false }) {
     const ui = useContext(UiScale);
     if (!text) return null;
-    return <Box sx={{ px: compact ? 2 : 2.6, py: compact ? 0.5 : 0.8, borderRadius: "999px", bgcolor: "rgba(40,12,6,.6)", color: "#f8fafc", fontSize: scaled(compact ? 20 : 24, ui), fontWeight: 900, lineHeight: 1.2, letterSpacing: 2, whiteSpace: "nowrap", border: "2px solid rgba(255,255,255,.35)", boxShadow: "0 3px 10px rgba(0,0,0,.25)" }}>{text}</Box>;
+    return <Box sx={{ px: slim ? 1.4 : compact ? 2 : 2.6, py: slim ? 0.3 : compact ? 0.5 : 0.8, borderRadius: "999px", bgcolor: "rgba(40,12,6,.6)", color: "#f8fafc", fontSize: slim ? 14.5 : scaled(compact ? 20 : 24, ui), fontWeight: 900, lineHeight: 1.2, letterSpacing: slim ? 1 : 2, whiteSpace: "nowrap", border: "2px solid rgba(255,255,255,.35)", boxShadow: "0 3px 10px rgba(0,0,0,.25)" }}>{text}</Box>;
 }
 
 // 轮到谁就在谁出牌的位置放一个大闹钟，最后 5 秒变橙色并跳动；暂停时 now 固定，闹钟停住。
@@ -167,13 +171,31 @@ function MiniPanel({ player, seat, score, active, deadline, now, turnSeconds, wi
     </Stack>;
 }
 
-// dense：横屏矮屏时标签并进张数那一行，面板只占两行高
-function OpponentPanel({ player, seat, relation, showRelation = true, score, active, deadline, now, turnSeconds, align = "left", maxWidth = "100%", dense = false }) {
+// dense：横屏矮屏时标签并进张数那一行，面板只占两行高；slim：手机极矮横屏再缩小头像与标签省高度
+function OpponentPanel({ player, seat, relation, showRelation = true, score, active, deadline, now, turnSeconds, align = "left", maxWidth = "100%", dense = false, slim = false }) {
     const ui = useContext(UiScale);
     const count = seat?.card_count ?? 0;
     const last = count === 1;
     const reverse = align === "right";
     const textAlign = align === "center" ? "left" : align;
+    if (slim) {
+        const chipSx = (key) => ({ height: 17, fontSize: 10.5, fontWeight: 800, "& .MuiChip-label": { px: 0.6 }, ...TAG_COLORS[key] });
+        return <Stack direction={reverse ? "row-reverse" : "row"} spacing={0.55} alignItems="center" sx={{ minWidth: 0, maxWidth }}>
+            <Countdown active={active} deadline={deadline} now={now} total={turnSeconds} size={36}><Avatar player={player} size={30} /></Countdown>
+            <Box sx={{ minWidth: 0, textAlign }}>
+                <Stack direction={reverse ? "row-reverse" : "row"} spacing={0.4} alignItems="center">
+                    <Typography noWrap sx={{ color: "#fff", fontWeight: 900, fontSize: 12.5, lineHeight: 1.2 }}>{player?.name || "空位"}</Typography>
+                    <Box sx={countSx(count, 11.5)}>{last ? "剩1张" : `${count}张`}</Box>
+                </Stack>
+                <Stack direction={reverse ? "row-reverse" : "row"} spacing={0.35} alignItems="center" sx={{ mt: 0.25 }} flexWrap="nowrap">
+                    {score !== null && score !== undefined && <Chip size="small" label={`罚${score}`} sx={chipSx("score")} />}
+                    {player?.auto_play && <Chip size="small" label="托管" sx={chipSx("auto")} />}
+                    {!player?.auto_play && player?.is_bot && <Chip size="small" label={BOT_LEVEL_LABELS[player.bot_level]} sx={chipSx("bot")} />}
+                    {player && !player.is_bot && !player.online && <Chip size="small" label="离线" sx={chipSx("offline")} />}
+                </Stack>
+            </Box>
+        </Stack>;
+    }
     const avatar = dense ? 36 : scaled(56, ui);
     const chips = seatTags(player, score).map(tag => <Chip key={tag.key} size="small" label={tag.label} sx={tagSx(dense ? 0.9 : ui, tag.key)} />);
     return <Stack direction={reverse ? "row-reverse" : "row"} spacing={0.9} alignItems="center" sx={{ minWidth: 0, maxWidth }}>
@@ -191,21 +213,22 @@ function OpponentPanel({ player, seat, relation, showRelation = true, score, act
 }
 
 // 某个座位在本轮的最近动作：要压的那手（当前最大）正常显示并标牌型，已被压过的牌变淡
-function SeatAction({ entry, leadSeat, cardWidth, compact }) {
+function SeatAction({ entry, leadSeat, cardWidth, compact, slim = false }) {
     const ui = useContext(UiScale);
     if (!entry) return null;
-    if (entry.action === "pass") return <SeatBubble compact={compact} text="不要" />;
+    if (entry.action === "pass") return <SeatBubble compact={compact} slim={slim} text="不要" />;
     if (entry.action !== "play") return null;
     const isLead = entry.seat_index === leadSeat;
+    const labelH = Math.ceil(scaled(12.5, ui) * 1.35);
     return <Stack alignItems="center" spacing={0.3} sx={{ width: "100%", minWidth: 0 }}>
-        <CardRow cards={entry.cards} size={cardWidth} overlap={0.78} fit dimmed={!isLead} sx={{ width: "100%" }} />
-        {!compact && isLead && <Typography sx={{ color: "rgba(255,255,255,.9)", fontSize: scaled(12.5, ui), fontWeight: 800, textShadow }}>{entry.combo?.label}</Typography>}
+        <CardRow cards={entry.cards} size={cardWidth} overlap={0.74} fit dimmed={!isLead} sx={{ width: "100%" }} />
+        {!compact && <Typography sx={{ minHeight: labelH, color: "rgba(255,255,255,.9)", fontSize: scaled(12.5, ui), fontWeight: 800, lineHeight: 1.35, textShadow }}>{isLead ? (entry.combo?.label || "") : ""}</Typography>}
     </Stack>;
 }
 
 // 一把结束：在各家出牌位置摊开剩下的牌并标出本把罚分；先出完的那家留着最后一手
 // inline：得分和“剩 N 张”放一行（横屏矮屏、竖屏四家挤在一起时），省高度
-function FinishedSeat({ cards, lastPlay, result, won, cardWidth, compact, inline = compact }) {
+function FinishedSeat({ cards, lastPlay, result, won, cardWidth, compact, inline = compact, slim = false }) {
     const ui = useContext(UiScale);
     const shown = cards.length ? sortCards(cards) : lastPlay?.cards || [];
     const headline = won ? "赢" : result ? `罚 ${result.penalty}` : null;
@@ -213,9 +236,18 @@ function FinishedSeat({ cards, lastPlay, result, won, cardWidth, compact, inline
     const detail = cards.length
         ? `剩 ${cards.length} 张${result?.caught_twos ? ` · 抓2×${result.caught_twos}` : ""}`
         : `出完了${lastPlay?.combo?.label ? ` · ${lastPlay.combo.label}` : ""}`;
+    if (slim) {
+        return <Stack direction="row" alignItems="center" justifyContent="center" spacing={0.6} sx={{ width: "100%", minWidth: 0 }}>
+            {shown.length > 0 && <CardRow cards={shown} size={Math.min(cardWidth, 34)} overlap={0.74} fit sx={{ flex: "0 1 auto", minWidth: 0 }} />}
+            <Stack spacing={0} sx={{ flex: "0 0 auto", textAlign: "left" }}>
+                {headline && <Typography sx={{ fontSize: 13.5, fontWeight: 900, lineHeight: 1.15, color, textShadow, whiteSpace: "nowrap" }}>{headline}</Typography>}
+                <Typography sx={{ color: cards.length ? "rgba(255,255,255,.88)" : "#fde68a", fontSize: 11, fontWeight: 800, lineHeight: 1.2, whiteSpace: "nowrap", textShadow }}>{detail}</Typography>
+            </Stack>
+        </Stack>;
+    }
     return <Stack alignItems="center" spacing={0.3} sx={{ width: "100%", minWidth: 0 }}>
         {!inline && headline && <Typography sx={{ fontSize: scaled(26, ui), fontWeight: 900, lineHeight: 1.1, color, textShadow }}>{headline}</Typography>}
-        {shown.length > 0 && <CardRow cards={shown} size={cardWidth} overlap={0.78} fit sx={{ width: "100%" }} />}
+        {shown.length > 0 && <CardRow cards={shown} size={cardWidth} overlap={0.74} fit sx={{ width: "100%" }} />}
         <Typography sx={{ color: cards.length ? "rgba(255,255,255,.88)" : "#fde68a", fontSize: scaled(compact ? 12 : 13, ui), fontWeight: 800, whiteSpace: "nowrap", textShadow }}>
             {inline && headline && <Box component="span" sx={{ mr: 0.8, fontSize: scaled(compact ? 18 : 22, ui), fontWeight: 900, color }}>{headline}</Box>}
             {detail}
@@ -223,22 +255,35 @@ function FinishedSeat({ cards, lastPlay, result, won, cardWidth, compact, inline
     </Stack>;
 }
 
-// 一把结束时我的操作区：谁赢了 + 我本把罚分（大字）、一行计分说明、大的“准备”按钮和自动开始倒计时
-function ResultBar({ snapshot, mySeat, now, onReady, busy, compact }) {
-    const { table, summary, players, hand, game } = snapshot;
+// 一把结束时我的操作区：谁赢了 + 我本把罚分（大字）、一行计分说明、房主“下一把 / 结束牌局”或等待房主提示
+function ResultBar({ snapshot, mySeat, onNextHand, onEnd, busy, compact, slim = false }) {
+    const { table, summary, players, hand, game, viewer } = snapshot;
     const round = summary?.last_round;
     const winnerSeat = table.hand.winner_seat;
     const me = players.find(player => player.seat_index === mySeat);
     const nameOf = seat => players.find(player => player.seat_index === seat)?.name || `${seat + 1} 号`;
     const mine = round?.results?.find(item => item.seat_index === mySeat) || null;
-    const nextIn = hand.next_hand_at_ms ? Math.max(0, Math.ceil((hand.next_hand_at_ms - now) / 1000)) : null;
+    const canManage = Boolean(viewer?.can_manage);
     const ui = Math.min(1.5, useContext(UiScale));
-    const big = scaled(compact ? 20 : 24, ui);
+    const big = slim ? 14.5 : scaled(compact ? 20 : 24, ui);
     const iWon = mySeat !== null && winnerSeat === mySeat;
     const myLine = me ? (iWon ? "你先出完，赢了！" : mine ? `你被罚 ${mine.penalty} 分` : null) : null;
     const explain = mine && !iWon
         ? `第 ${round?.round_number ?? hand.number} 把 · 你剩 ${mine.remaining_cards} 张${mine.caught_twos ? `，抓 2 ×${mine.caught_twos}` : ""} · 下一把由 ${nameOf(winnerSeat)} 先出`
         : `第 ${round?.round_number ?? hand.number} 把 · 其余三家按剩牌罚分 · 下一把由 ${nameOf(winnerSeat)} 先出`;
+    if (slim) {
+        return <Stack data-guide="result" direction="row" alignItems="center" justifyContent="center" spacing={1} sx={{ width: "100%", minWidth: 0 }}>
+            <EmojiEventsIcon sx={{ color: "#fde047", fontSize: 18, flex: "0 0 auto" }} />
+            {!iWon && <Typography noWrap sx={{ color: "#fff", fontSize: 13.5, fontWeight: 900, textShadow }}>{nameOf(winnerSeat)} 先出完</Typography>}
+            {myLine && <Typography noWrap sx={{ color: iWon || !mine?.penalty ? "#fde047" : "#fca5a5", fontSize: 13.5, fontWeight: 900, textShadow }}>{myLine}</Typography>}
+            {game.status === "active" && (canManage ? <>
+                <Button variant="contained" color="warning" disabled={busy || game.paused} onClick={onNextHand}
+                    sx={{ minWidth: 72, height: 28, px: 1.4, fontSize: 13, fontWeight: 900, borderRadius: "999px", whiteSpace: "nowrap", boxShadow: "0 2px 6px rgba(0,0,0,.28)" }}>下一把</Button>
+                <Button variant="outlined" disabled={busy} onClick={onEnd}
+                    sx={{ minWidth: 72, height: 28, px: 1.2, fontSize: 12.5, fontWeight: 800, borderRadius: "999px", whiteSpace: "nowrap", color: "#fecaca", borderColor: "rgba(254,202,202,.6)", "&:hover": { borderColor: "#fecaca", bgcolor: "rgba(254,202,202,.1)" } }}>结束牌局</Button>
+            </> : <Typography noWrap sx={{ color: "rgba(255,255,255,.85)", fontSize: 12, fontWeight: 700 }}>等待房主开始下一把</Typography>)}
+        </Stack>;
+    }
     return <Stack data-guide="result" direction={compact ? "row" : "column"} alignItems="center" justifyContent="center" spacing={compact ? 2 : 0.7} sx={{ width: "100%" }}>
         <Stack direction="row" alignItems="center" justifyContent="center" columnGap={1} useFlexGap flexWrap="wrap">
             <EmojiEventsIcon sx={{ color: "#fde047", fontSize: big + 8 }} />
@@ -246,10 +291,13 @@ function ResultBar({ snapshot, mySeat, now, onReady, busy, compact }) {
             {myLine && <Typography sx={{ color: iWon || !mine?.penalty ? "#fde047" : "#fca5a5", fontSize: big, fontWeight: 900, textShadow }}>{myLine}</Typography>}
         </Stack>
         {!compact && <Typography sx={{ color: "rgba(255,255,255,.82)", fontSize: scaled(13, ui), textAlign: "center" }}>{explain}</Typography>}
-        {game.status === "active" && <Stack direction="row" alignItems="center" spacing={1.5}>
-            {me && !me.auto_play && <Button variant="contained" color="warning" disabled={busy || me.ready} onClick={onReady}
-                sx={{ minWidth: scaled(120, ui), height: scaled(compact ? 46 : 52, ui), fontSize: scaled(compact ? 19 : 21, ui), fontWeight: 900, letterSpacing: 1, borderRadius: "999px", boxShadow: "0 3px 8px rgba(0,0,0,.28)", "&.Mui-disabled": { color: "rgba(255,255,255,.7)", bgcolor: "rgba(71,85,105,.7)" } }}>{me.ready ? "等其他人" : "准备"}</Button>}
-            {nextIn !== null && <Typography sx={{ color: "rgba(255,255,255,.85)", fontSize: scaled(compact ? 13 : 14, ui), fontWeight: 700 }}>{nextIn} 秒后自动开始下一把</Typography>}
+        {game.status === "active" && <Stack direction="row" alignItems="center" spacing={1.2}>
+            {canManage ? <>
+                <Button variant="contained" color="warning" disabled={busy || game.paused} onClick={onNextHand}
+                    sx={{ minWidth: scaled(112, ui), height: scaled(compact ? 42 : 48, ui), fontSize: scaled(compact ? 17 : 19, ui), fontWeight: 900, letterSpacing: 1, borderRadius: "999px", boxShadow: "0 3px 8px rgba(0,0,0,.28)" }}>下一把</Button>
+                <Button variant="outlined" disabled={busy} onClick={onEnd}
+                    sx={{ minWidth: scaled(96, ui), height: scaled(compact ? 42 : 48, ui), fontSize: scaled(15, ui), fontWeight: 800, borderRadius: "999px", color: "#fecaca", borderColor: "rgba(254,202,202,.6)", "&:hover": { borderColor: "#fecaca", bgcolor: "rgba(254,202,202,.1)" } }}>结束牌局</Button>
+            </> : <Typography sx={{ color: "rgba(255,255,255,.85)", fontSize: scaled(compact ? 13 : 14, ui), fontWeight: 700 }}>等待房主开始下一把</Typography>}
         </Stack>}
     </Stack>;
 }
@@ -257,7 +305,7 @@ function ResultBar({ snapshot, mySeat, now, onReady, busy, compact }) {
 // 手牌：点一张选/取消；按住横向划过一串牌，松手后自动提出其中的牌型（顺子、同花、葫芦、对子等）。
 // 牌挨紧：相邻两张只错开约 1/5 牌宽，只露左上角点数和花色；张数变少时仍紧密居中。
 // breaks：理牌后每组最后一张的下标，组与组之间多留一点空
-function HandFan({ cards, breaks = new Set(), selected, onToggle, onSwipe, cardWidth, disabled }) {
+function HandFan({ cards, breaks = new Set(), selected, onToggle, onSwipe, cardWidth, disabled, wideStep = false }) {
     const ref = useRef(null);
     const drag = useRef(null);
     const [preview, setPreview] = useState(() => new Set());
@@ -270,7 +318,8 @@ function HandFan({ cards, breaks = new Set(), selected, onToggle, onSwipe, cardW
         return () => observer.disconnect();
     }, []);
     const gap = breaks.size ? Math.round(cardWidth * 0.12) : 0;
-    const step = cards.length > 1 ? Math.min(cardWidth * 0.21, (width - cardWidth - 4 - gap * breaks.size) / (cards.length - 1)) : 0;
+    const maxStepRatio = wideStep ? 0.38 : 0.25;
+    const step = cards.length > 1 ? Math.min(cardWidth * maxStepRatio, (width - cardWidth - 4 - gap * breaks.size) / (cards.length - 1)) : 0;
     const cardAt = (x, y) => {
         const element = document.elementFromPoint(x, y)?.closest?.("[data-card]");
         if (!element || !ref.current?.contains(element)) return null;
@@ -335,11 +384,16 @@ function HandFan({ cards, breaks = new Set(), selected, onToggle, onSwipe, cardW
 // 理牌按钮：把顺子 / 同花 / 葫芦 / 四条 / 同花顺理到最左边；同一个按钮连按换下一种；“复原”恢复原来的排序
 function ArrangeBar({ available, active, canReset, onArrange, onReset, columns = 6, size = "md", scale = 1 }) {
     // 做显眼：浅色胶囊 + 描边，在红色桌面上一眼能看到；当前理的牌型填成琥珀色
-    const base = { md: { height: 38, fontSize: 16, px: 1.1 }, lg: { height: 44, fontSize: 18, px: 1.8, minWidth: 84 }, compact: { height: 36, fontSize: 16, px: 1.4, minWidth: 68 } }[size];
+    const base = {
+        md: { height: 38, fontSize: 16, px: 1.1 },
+        lg: { height: 44, fontSize: 18, px: 1.8, minWidth: 84 },
+        compact: { height: 36, fontSize: 16, px: 1.4, minWidth: 68 },
+        slim: { height: 26, fontSize: 12, px: 0.9, minWidth: 50 },
+    }[size];
     const dims = { ...base, height: scaled(base.height, scale), fontSize: scaled(base.fontSize, scale), ...(base.minWidth ? { minWidth: scaled(base.minWidth, scale) } : {}) };
-    const pill = { minWidth: 0, ...dims, borderRadius: "999px", fontWeight: 900, letterSpacing: 1, whiteSpace: "nowrap", lineHeight: 1, boxShadow: "0 2px 6px rgba(0,0,0,.28)" };
+    const pill = { minWidth: 0, ...dims, borderRadius: "999px", fontWeight: 900, letterSpacing: size === "slim" ? 0.5 : 1, whiteSpace: "nowrap", lineHeight: 1, boxShadow: "0 2px 6px rgba(0,0,0,.28)" };
     const disabled = { color: "rgba(255,255,255,.4)", bgcolor: "rgba(0,0,0,.22)", borderColor: "transparent", boxShadow: "none" };
-    return <Box data-guide="arrange" sx={{ display: "grid", gridTemplateColumns: `repeat(${columns}, auto)`, gap: size === "md" ? 0.7 : 1, justifyContent: "center" }}>
+    return <Box data-guide="arrange" sx={{ display: "grid", gridTemplateColumns: `repeat(${columns}, auto)`, gap: size === "slim" ? 0.5 : size === "md" ? 0.7 : 1, justifyContent: "center" }}>
         {ARRANGE_TYPES.map(item => {
             const on = active === item.key;
             return <Button key={item.key} disabled={!available[item.key]} onClick={() => onArrange(item.key)}
@@ -352,7 +406,14 @@ function ArrangeBar({ available, active, canReset, onArrange, onReset, columns =
 
 // 牌的尺寸：手牌按 13 张、每张露出约 1/5 牌宽算宽度，同时不超过屏高约 21%（横屏矮屏 28%）、上限 130px；
 // 出过的牌按剩余高度算（竖屏桌面上下两排 + 我的一排，横屏一排 + 我的一排）。
-function cardSizes(viewport, compact, landscape, ui = 1) {
+function cardSizes(viewport, compact, landscape, ui = 1, shortLandscape = false) {
+    if (shortLandscape) {
+        // 手机矮横屏：把记牌器合并进 34px 顶栏、头像移到手牌左侧、理牌放手牌右侧后，手牌可以占屏高 34%，又大又宽好点击
+        const availW = Math.max(260, viewport.w - 60 - 116 - 24);
+        const handWidth = Math.max(54, Math.floor(Math.min(availW / (1 + 0.25 * 12), (viewport.h * 0.34) / CARD_RATIO, 118)));
+        const playWidth = Math.max(32, Math.min(44, Math.floor((viewport.h * 0.16) / CARD_RATIO)));
+        return { handWidth, playWidth };
+    }
     const handWidth = Math.max(40, Math.floor(Math.min((viewport.w - 16) / (1 + 0.19 * 12), (viewport.h * (compact ? 0.28 : 0.21)) / CARD_RATIO, scaled(130, ui))));
     const handBlock = Math.round(handWidth * CARD_RATIO * 1.18) + 6;
     // 竖屏：标题 + 记牌器 + 对家面板；横屏：记牌器和对家同一排
@@ -361,16 +422,45 @@ function cardSizes(viewport, compact, landscape, ui = 1) {
         : 50 + scaled(34, ui) + scaled(86, ui) + 30 + handBlock + scaled(40, Math.min(ui, 1.5)) + scaled(46, Math.min(ui, 1.5));
     const rows = landscape ? 2 : 3;
     const playHeight = Math.max(0, viewport.h - fixed) / rows;
-    // 出过的牌比手牌小一号：约 0.62 倍（横屏矮屏本身就受高度限制）
-    const playWidth = Math.max(36, Math.min(Math.round(handWidth * (compact ? 0.8 : 0.62)), Math.floor(playHeight / CARD_RATIO)));
+    // 出过的牌比手牌小一号；竖屏扣掉牌型文字和行距，避免对家和左右两家出牌上下粘连
+    const maxPlayH = landscape ? playHeight : Math.max(56, playHeight - 14);
+    const playRatio = compact ? 0.8 : landscape ? 0.62 : 0.58;
+    const playWidth = Math.max(36, Math.min(Math.round(handWidth * playRatio), Math.floor(maxPlayH / CARD_RATIO)));
     return { handWidth, playWidth };
 }
 
 export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteUrl, onRotateInvite, onSit, onRefresh, summaryPath, onNavigate }) {
-    const compact = useMediaQuery("(max-height: 520px)");
+    const mediaCompact = useMediaQuery("(max-height: 520px)");
     const viewport = useViewportSize();
+    const landscape = viewport.w > viewport.h;
+    const shortLandscape = landscape && viewport.h <= 450;
+    const compact = mediaCompact || shortLandscape;
+    const insetSides = !(landscape && viewport.screenMax > 0 && viewport.screenMax - viewport.w > 24);
+    const sidePad = (fallback) => ({
+        pl: insetSides ? `max(${fallback}, env(safe-area-inset-left))` : fallback,
+        pr: insetSides ? `max(${fallback}, env(safe-area-inset-right))` : fallback,
+    });
     const now = useServerClock(snapshot.server_now_ms);
-    useEffect(() => { preloadCardImages(); }, []);
+    const [cardsReady, setCardsReady] = useState(() => areCardImagesReady());
+    useEffect(() => {
+        let active = true;
+        const fallback = window.setTimeout(() => { if (active) setCardsReady(true); }, 3000);
+        preloadCardImages().then(() => { if (active) setCardsReady(true); });
+        return () => { active = false; window.clearTimeout(fallback); };
+    }, []);
+    // 同步 html/body 背景为牌桌深红，避免 iOS 横屏安全区外露白边
+    useEffect(() => {
+        const html = document.documentElement;
+        const body = document.body;
+        const prevHtml = html.style.backgroundColor;
+        const prevBody = body.style.backgroundColor;
+        html.style.backgroundColor = "#561a10";
+        body.style.backgroundColor = "#561a10";
+        return () => {
+            html.style.backgroundColor = prevHtml;
+            body.style.backgroundColor = prevBody;
+        };
+    }, []);
     const [selected, setSelected] = useState(() => new Set());
     const [hintIndex, setHintIndex] = useState(0);
     const [busy, setBusy] = useState(false);
@@ -498,6 +588,17 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
         </TableShell>;
     }
 
+    if (!cardsReady) {
+        return <TableShell snapshot={snapshot} onBack={onBack} compact={compact} slim={shortLandscape} insetSides={insetSides} onMenu={event => setMenuAnchor(event.currentTarget)}>
+            <Box sx={{ flex: 1, display: "grid", placeItems: "center" }}>
+                <Stack alignItems="center" spacing={1.2}>
+                    <CircularProgress sx={{ color: "#fde68a" }} />
+                    <Typography sx={{ color: "rgba(255,255,255,.88)", fontSize: 13.5, fontWeight: 800 }}>正在加载牌面…</Typography>
+                </Stack>
+            </Box>
+        </TableShell>;
+    }
+
     const myTurn = mySeat !== null && status === "playing" && table.hand.current_seat === mySeat;
     const lead = table?.hand.lead && table.hand.lead.seat_index !== mySeat ? table.hand.lead : null;
     const mustLead = myTurn && !lead;
@@ -583,15 +684,14 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
         return `等 ${nameOf(table.hand.current_seat)} 出牌`;
     })();
 
-    const landscape = viewport.w > viewport.h;
     // 放大系数：手机 1，1280×800 约 1.4，最多 1.8；横屏矮屏高度不够，固定 1；按钮最多放大 1.5 倍
     const ui = compact ? 1 : Math.min(1.8, Math.max(1, Math.min(viewport.w / 390, viewport.h / 560)));
     const buttonUi = Math.min(1.5, ui);
-    const { handWidth, playWidth } = cardSizes(viewport, compact, landscape, ui);
-    const clockSize = compact ? 34 : scaled(52, ui);
+    const { handWidth, playWidth } = cardSizes(viewport, compact, landscape, ui, shortLandscape);
+    const clockSize = shortLandscape ? 28 : compact ? 34 : scaled(52, ui);
     const miniWidth = scaled(80, ui);
-    const myAvatar = compact ? 32 : scaled(50, ui);
-    const sideWidth = compact ? 170 : scaled(190, ui);
+    const myAvatar = shortLandscape ? 30 : compact ? 32 : scaled(50, ui);
+    const sideWidth = shortLandscape ? 148 : compact ? 170 : scaled(190, ui);
     const finished = status === "finished";
     const leadSeat = table?.hand.lead?.seat_index ?? null;
     const lastRound = summary?.last_round;
@@ -599,61 +699,79 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
     const lastPlayOf = seat => [...(table?.hand.history || [])].reverse().find(entry => entry.action === "play" && entry.seat_index === seat) || null;
     const showActions = mySeat !== null && game.status === "active" && status === "playing" && !pending && (me?.auto_play || myTurn);
     const pendingView = !pending ? null
-        : pending.action === "play" ? <SeatAction entry={{ action: "play", seat_index: mySeat, cards: sortCards(pending.cards), combo: null }} leadSeat={mySeat} cardWidth={playWidth} compact={compact} />
-            : <SeatBubble compact={compact} text="不要" />;
+        : pending.action === "play" ? <SeatAction entry={{ action: "play", seat_index: mySeat, cards: sortCards(pending.cards), combo: null }} leadSeat={mySeat} cardWidth={playWidth} compact={compact} slim={shortLandscape} />
+            : <SeatBubble compact={compact} slim={shortLandscape} text="不要" />;
     const shownHand = pending?.action === "play" ? handOrder.filter(card => !pending.cards.includes(card)) : handOrder;
     const panel = (seat, align, maxWidth) => <OpponentPanel player={playerAt(seat)} seat={table?.seats[seat]} score={scoreOf(seat)}
-        relation={seatRelation(mySeat, seat) || `${seat + 1} 号`} active={activeSeat === seat} deadline={deadline} now={clockNow} turnSeconds={game.turn_seconds} align={align} maxWidth={maxWidth} showRelation={viewport.w >= 400} dense={compact} />;
+        relation={seatRelation(mySeat, seat) || `${seat + 1} 号`} active={activeSeat === seat} deadline={deadline} now={clockNow} turnSeconds={game.turn_seconds} align={align} maxWidth={maxWidth} showRelation={viewport.w >= 400} dense={compact} slim={shortLandscape} />;
     const mini = seat => <MiniPanel player={playerAt(seat)} seat={table?.seats[seat]} score={scoreOf(seat)} active={activeSeat === seat} deadline={deadline} now={clockNow} turnSeconds={game.turn_seconds} width={miniWidth} short={viewport.h < 760} />;
     const isAutomated = seat => Boolean(playerAt(seat)?.is_bot || playerAt(seat)?.auto_play);
     // 出牌位置：一把结束时摊牌；轮到的座位换成大闹钟（上一手留着会误以为还没出）；否则显示本轮最近的动作
     const played = seat => (finished
-        ? <FinishedSeat cards={table.seats[seat].remaining_cards || []} lastPlay={lastPlayOf(seat)} result={resultOf(seat)} won={table.hand.winner_seat === seat} cardWidth={landscape ? playWidth : Math.round(playWidth * 0.85)} compact={compact} inline={compact || !landscape} />
+        ? <FinishedSeat cards={table.seats[seat].remaining_cards || []} lastPlay={lastPlayOf(seat)} result={resultOf(seat)} won={table.hand.winner_seat === seat} cardWidth={landscape ? playWidth : Math.round(playWidth * 0.85)} compact={compact} inline={compact || !landscape} slim={shortLandscape} />
         : activeSeat === seat && deadline
         ? <TurnClock deadline={deadline} now={clockNow} size={clockSize} thinking={!game.paused} />
         : activeSeat === seat && isAutomated(seat) && !game.paused
         ? <TurnClock now={clockNow} size={clockSize} thinking />
-        : <SeatAction entry={trick.get(seat)} leadSeat={leadSeat} cardWidth={playWidth} compact={compact} />);
+        : <SeatAction entry={trick.get(seat)} leadSeat={leadSeat} cardWidth={playWidth} compact={compact} slim={shortLandscape} />);
     const slot = (seat, extra) => <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minWidth: 0, ...extra }}>{played(seat)}</Box>;
     const counterVisible = showCounter && table && ["playing", "finished"].includes(status);
     const myScore = mySeat !== null ? scoreOf(mySeat) : null;
     const showArrange = mySeat !== null && game.status === "active" && status === "playing" && myCards.length >= 4;
     const arrangeBar = <ArrangeBar available={arrangeAvailable} active={arrange.last?.type || null} canReset={arrange.groups.length > 0}
-        onArrange={onArrange} onReset={resetArrange} columns={landscape ? 2 : 6} size={landscape ? (compact ? "compact" : "lg") : "md"} scale={buttonUi} />;
+        onArrange={onArrange} onReset={resetArrange} columns={landscape ? 2 : 6} size={shortLandscape ? "slim" : landscape ? (compact ? "compact" : "lg") : "md"} scale={shortLandscape ? 1 : buttonUi} />;
     // 横屏：手牌占固定宽度居中，理牌按钮紧挨在手牌右边
-    const handSpan = Math.ceil(handWidth * (1 + 0.21 * Math.max(0, handOrder.length - 1)) + Math.round(handWidth * 0.12) * handBreaks.size + 6);
+    const handSpan = Math.ceil(handWidth * (1 + 0.25 * Math.max(0, handOrder.length - 1)) + Math.round(handWidth * 0.12) * handBreaks.size + 6);
     // 我的区域固定高度：轮到我（大按钮/闹钟）、没轮到（我出的牌）、托管、提示文字有无都占同样的高度，
     // 否则中间牌桌会随着我的状态忽高忽低。高度取三种内容里最高的，再固定留一行提示。
     const promptH = Math.ceil(scaled(compact ? 12.5 : 14.5, buttonUi) * 1.3);
     const leftColH = Math.max(scaled(52, ui), myAvatar + 8) + Math.ceil(scaled(13, ui) * 1.5) + (!landscape && mySeat !== null ? 26 : 0);
     const stageH = Math.max(Math.round(playWidth * CARD_RATIO) + (compact ? 18 : 30), scaled(compact ? 48 : 54, buttonUi), landscape ? clockSize : 0) + promptH + 5;
-    const myAreaH = Math.max(stageH, leftColH);
+    const myAreaH = shortLandscape ? 34 : Math.max(stageH, leftColH);
     const sortButton = mySeat !== null && myCards.length > 1 ? <Button size="small" onClick={() => setSortMode(mode => (mode === "rank" ? "suit" : "rank"))}
-        sx={{ minWidth: 0, px: 0.5, py: 0, minHeight: 22, color: "#fde68a", fontSize: scaled(12, ui), fontWeight: 800, whiteSpace: "nowrap" }}>{sortMode === "rank" ? "按花色" : "按点数"}</Button> : null;
+        sx={{ minWidth: 0, px: 0.5, py: 0, minHeight: shortLandscape ? 18 : 22, color: "#fde68a", fontSize: shortLandscape ? 11 : scaled(12, ui), fontWeight: 800, whiteSpace: "nowrap" }}>{sortMode === "rank" ? "按花色" : "按点数"}</Button> : null;
 
-    return <UiScale.Provider value={ui}><TableShell snapshot={snapshot} onBack={onBack} compact={compact} onMenu={event => setMenuAnchor(event.currentTarget)} onPause={pause}>
+    // 手机矮横屏：把记牌器合并进 34px 顶栏，省出一整行空间给牌桌和大牌堆
+    const slimHeaderExtra = shortLandscape && counterVisible ? <Box sx={{ flex: 1, minWidth: 0, display: "flex", justifyContent: "center", overflow: "hidden" }}>
+        <CardCounter myCards={table.me?.cards || []} history={table.hand.history} scale={0.86} />
+    </Box> : null;
 
-        {/* 顶部：记牌器（整局公共信息）+ 对家。横屏同一排：记牌器靠左、对家居中；竖屏放不下，记牌器一条细条在上，对家在下居中 */}
-        {landscape ? <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)", alignItems: "center", columnGap: 1, px: 1, py: compact ? 0.3 : 0.6, bgcolor: "rgba(0,0,0,.14)" }}>
+    return <UiScale.Provider value={ui}><TableShell snapshot={snapshot} onBack={onBack} compact={compact} slim={shortLandscape} insetSides={insetSides} headerExtra={slimHeaderExtra} onMenu={event => setMenuAnchor(event.currentTarget)} onPause={pause}>
+
+        {/* 顶部：记牌器（整局公共信息）+ 对家。手机矮横屏时记牌器已合并进顶栏，对家与对家出牌放在牌桌上方独立一排 */}
+        {!shortLandscape && (landscape ? <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)", alignItems: "center", columnGap: 1, ...sidePad("8px"), py: compact ? 0.3 : 0.6, bgcolor: "rgba(0,0,0,.14)" }}>
             <Box sx={{ minWidth: 0, display: "flex" }}>{counterVisible && <CardCounter myCards={table.me?.cards || []} history={table.hand.history} scale={ui} />}</Box>
             {panel(topSeat, "center")}
             <Box />
         </Box> : <>
-            {counterVisible && <Box sx={{ display: "flex", justifyContent: "center", px: 1, py: 0.4, bgcolor: "rgba(0,0,0,.14)" }}>
+            {counterVisible && <Box sx={{ display: "flex", justifyContent: "center", ...sidePad("8px"), py: 0.4, bgcolor: "rgba(0,0,0,.14)" }}>
                 <CardCounter myCards={table.me?.cards || []} history={table.hand.history} scale={ui} />
             </Box>}
-            <Box sx={{ display: "flex", justifyContent: "center", px: 1, pt: 0.6 }}>{panel(topSeat, "center")}</Box>
-        </>}
+            <Box sx={{ display: "flex", justifyContent: "center", ...sidePad("8px"), pt: 0.6 }}>{panel(topSeat, "center")}</Box>
+        </>)}
 
-        {/* 中间：上家、下家在两侧；三家出的牌都往桌子中间靠 */}
-        <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", px: 1, pt: compact ? 0.3 : 0.6 }}>
-            {landscape ? <Box sx={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: `minmax(0, ${sideWidth}px) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, ${sideWidth}px)`, columnGap: 1.2, alignItems: "center" }}>
+        {/* 中间：上家、下家在两侧；手机矮横屏把对家移到右上、对家出牌在中上，与左右两家出牌上下错开 */}
+        <Box sx={{ flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column", ...sidePad(shortLandscape ? "4px" : "8px"), pt: shortLandscape ? 0.2 : compact ? 0.3 : 0.6 }}>
+            {shortLandscape ? <>
+                <Box sx={{ display: "grid", gridTemplateColumns: `minmax(0, ${sideWidth}px) minmax(0, 1fr) minmax(0, ${sideWidth}px)`, alignItems: "center", columnGap: 0.6, flex: "0 0 auto", height: Math.max(54, Math.round(playWidth * CARD_RATIO) + 4) }}>
+                    <Box />
+                    {slot(topSeat)}
+                    <Box sx={{ display: "flex", justifyContent: "flex-end", minWidth: 0 }}>{panel(topSeat, "right")}</Box>
+                </Box>
+                <Box sx={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: `minmax(0, ${sideWidth}px) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, ${sideWidth}px)`, columnGap: 0.6, alignItems: "center" }}>
+                    {panel(leftSeat, "left")}
+                    {slot(leftSeat)}
+                    <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minWidth: 0 }}>{!showActions && !finished ? (pendingView || slot(bottomSeat, { width: "100%" })) : null}</Box>
+                    {slot(rightSeat)}
+                    <Box sx={{ display: "flex", justifyContent: "flex-end", minWidth: 0 }}>{panel(rightSeat, "right")}</Box>
+                </Box>
+            </> : landscape ? <Box sx={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: `minmax(0, ${sideWidth}px) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, ${sideWidth}px)`, columnGap: 1.2, alignItems: "center" }}>
                 {panel(leftSeat, "left")}
                 {slot(leftSeat)}
                 {slot(topSeat, { height: "100%", alignItems: compact ? "center" : "flex-start" })}
                 {slot(rightSeat)}
                 <Box sx={{ display: "flex", justifyContent: "flex-end", minWidth: 0 }}>{panel(rightSeat, "right")}</Box>
-            </Box> : <Box sx={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: `${miniWidth}px minmax(0, 1fr) minmax(0, 1fr) ${miniWidth}px`, gridTemplateRows: "minmax(0, 1fr) minmax(0, 1fr)", columnGap: 0.8, alignItems: "center" }}>
+            </Box> : <Box sx={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: `${miniWidth}px minmax(0, 1fr) minmax(0, 1fr) ${miniWidth}px`, gridTemplateRows: "minmax(0, 1fr) minmax(0, 1fr)", columnGap: 0.8, rowGap: 1.5, alignItems: "center" }}>
                 {slot(topSeat, { gridColumn: "2 / span 2", gridRow: 1 })}
                 {/* 两侧面板跨上下两行竖直居中：一行的高度放不下头像 + 名字 + 张数 + 标签 */}
                 <Box sx={{ gridColumn: 1, gridRow: "1 / span 2", alignSelf: "center" }}>{mini(leftSeat)}</Box>
@@ -663,26 +781,62 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
             </Box>}
         </Box>
 
-        {/* 我的区域：轮到我时显示大按钮，否则显示我刚出的牌，一把结束时显示结果条；下面是手牌 */}
-        <Box data-area="mine" sx={{ position: "relative", px: 1, pb: compact ? 0.4 : 0.8, bgcolor: "rgba(0,0,0,.18)" }}>
+        {/* 我的区域：手机矮横屏把操作按钮缩成单行 34px 紧贴手牌，头像移到手牌左侧、理牌紧排在手牌右侧 */}
+        <Box data-area="mine" sx={{ position: "relative", ...sidePad(shortLandscape ? "4px" : "8px"), pb: shortLandscape ? 0.3 : compact ? 0.4 : 0.8, bgcolor: "rgba(0,0,0,.18)" }}>
                 {/* 操作提示（如“没有能压过的牌”）放在按钮正上方，眼睛就在这里 */}
                 {message && <Box role="alert" onClick={() => setMessage("")} sx={{
                     position: "absolute", left: "50%", top: 0, transform: "translate(-50%, calc(-100% - 6px))", zIndex: 35,
                     display: "flex", alignItems: "center", gap: 1, maxWidth: "min(calc(100% - 16px), 560px)", width: "max-content",
-                    px: 2, py: 1, borderRadius: "14px", bgcolor: "rgba(30,10,5,.9)", border: "2px solid #fbbf24", boxShadow: "0 6px 18px rgba(0,0,0,.4)",
-                    color: "#fff", fontSize: compact ? 15 : 16, fontWeight: 800, lineHeight: 1.35, cursor: "pointer",
+                    px: shortLandscape ? 1.4 : 2, py: shortLandscape ? 0.5 : 1, borderRadius: "14px", bgcolor: "rgba(30,10,5,.9)", border: "2px solid #fbbf24", boxShadow: "0 6px 18px rgba(0,0,0,.4)",
+                    color: "#fff", fontSize: shortLandscape ? 13 : compact ? 15 : 16, fontWeight: 800, lineHeight: 1.35, cursor: "pointer",
                 }}>
-                    <Box component="span" sx={{ color: "#fbbf24", fontSize: 18 }}>⚠</Box>
+                    <Box component="span" sx={{ color: "#fbbf24", fontSize: shortLandscape ? 15 : 18 }}>⚠</Box>
                     <Box component="span" sx={{ minWidth: 0 }}>{message}</Box>
                 </Box>}
+            {shortLandscape ? <>
+                <Stack direction="row" alignItems="center" justifyContent="center" spacing={1} sx={{ minWidth: 0, height: myAreaH, pt: 0.25 }}>
+                    {showActions ? <>
+                        {myTurn && <TurnClock deadline={deadline} now={clockNow} size={clockSize} />}
+                        <ActionBar
+                            myTurn={myTurn} mustLead={mustLead} busy={busy || Boolean(game.paused)} me={me} compact={compact} slim roomy={viewport.w >= 600} scale={1}
+                            selectedCount={selected.size} hasHints={hintList.length > 0}
+                            onPass={() => { setSelected(new Set()); act("pass", {}, { action: "pass" }); }} onHint={applyHint} onPlay={playSelected} onClear={() => setSelected(new Set())}
+                            onAuto={setAuto}
+                        />
+                        {prompt && !pending && <Typography noWrap sx={{ color: "#fde68a", fontWeight: 800, fontSize: 11.5, maxWidth: 220 }}>{prompt}</Typography>}
+                    </> : finished && table ? <ResultBar snapshot={snapshot} mySeat={mySeat} busy={busy} compact={compact} slim onNextHand={() => run("next_hand")} onEnd={() => setConfirmEnd(true)} />
+                        : prompt && !pending ? <Typography noWrap sx={{ maxWidth: "100%", color: myTurn ? "#fde68a" : "rgba(255,255,255,.88)", fontWeight: 900, fontSize: 12.5, textAlign: "center" }}>{prompt}</Typography> : null}
+                    {hand?.abandoned && <Typography sx={{ color: "#fecaca", fontSize: 11.5 }}>未打完的这一把已作废</Typography>}
+                </Stack>
+                <Box sx={{ display: "grid", gridTemplateColumns: "60px minmax(0, 1fr) 114px", alignItems: "end", columnGap: 0.6 }}>
+                    <Stack alignItems="center" justifyContent="flex-end" spacing={0.2} sx={{ minWidth: 0, pb: 0.2 }}>
+                        {mySeat !== null ? <>
+                            <Countdown active={myTurn} deadline={deadline} now={clockNow} total={game.turn_seconds} size={myAvatar + 6}><Avatar player={me} size={myAvatar} /></Countdown>
+                            <Typography noWrap sx={{ maxWidth: "100%", color: "rgba(255,255,255,.88)", fontSize: 11.5, fontWeight: 900 }}>{myScore !== null ? `罚 ${myScore}` : `${myCards.length} 张`}</Typography>
+                            {sortButton}
+                        </> : <>
+                            <Countdown active={activeSeat === bottomSeat} deadline={deadline} now={clockNow} total={game.turn_seconds} size={myAvatar + 6}><Avatar player={playerAt(bottomSeat)} size={myAvatar} /></Countdown>
+                            <Typography noWrap sx={{ maxWidth: "100%", color: "rgba(255,255,255,.88)", fontSize: 11, fontWeight: 900 }}>{nameOf(bottomSeat)}</Typography>
+                        </>}
+                    </Stack>
+                    <Box sx={{ minWidth: 0 }}>
+                        {mySeat !== null
+                            ? (finished && !shownHand.length ? null : <HandFan cards={shownHand} breaks={pending ? new Set() : handBreaks} selected={selected} onToggle={toggle} onSwipe={swipe} cardWidth={handWidth} disabled={game.status !== "active" || status !== "playing"} wideStep />)
+                            : <Typography sx={{ py: 1.5, textAlign: "center", color: "rgba(255,255,255,.85)", fontSize: 13 }}>观战中：只能看到出过的牌和各家剩余张数。</Typography>}
+                    </Box>
+                    <Box sx={{ display: "flex", justifyContent: "flex-end", pb: 0.2, visibility: showArrange ? "visible" : "hidden" }} aria-hidden={!showArrange}>{arrangeBar}</Box>
+                </Box>
+            </> : <>
             <Box sx={{ display: "grid", gridTemplateColumns: landscape ? `${scaled(84, ui)}px minmax(0, 1fr) ${scaled(84, ui)}px` : `${scaled(66, ui)}px minmax(0, 1fr)`, alignItems: "end", columnGap: 0.5, pt: compact ? 0.4 : 0.8 }}>
-                <Stack alignItems="center" justifyContent="flex-end" spacing={0.2} sx={{ alignSelf: "end", minWidth: 0, height: myAreaH }}>
+                <Stack alignItems="center" justifyContent="flex-end" spacing={0.2} sx={{ alignSelf: "end", minWidth: 0, height: finished ? "auto" : myAreaH, minHeight: finished ? 0 : myAreaH }}>
                     {mySeat !== null ? <>
-                        {/* 竖屏放不下“闹钟 + 三个大按钮”一排，闹钟换到头像这一列，仍紧挨着按钮 */}
-                        {myTurn && !landscape && deadline ? <TurnClock deadline={deadline} now={clockNow} size={scaled(52, ui)} />
-                            : <Countdown active={myTurn} deadline={deadline} now={clockNow} total={game.turn_seconds} size={myAvatar + 8}><Avatar player={me} size={myAvatar} /></Countdown>}
+                        {/* 竖屏放不下“闹钟 + 三个大按钮”一排，闹钟换到头像这一列，固定外框高度避免轮转时头像上下跳动 */}
+                        <Box sx={{ width: myAvatar + 8, height: myAvatar + 8, display: "grid", placeItems: "center", flex: "0 0 auto" }}>
+                            {myTurn && !landscape && deadline ? <TurnClock deadline={deadline} now={clockNow} size={scaled(50, ui)} />
+                                : <Countdown active={myTurn} deadline={deadline} now={clockNow} total={game.turn_seconds} size={myAvatar + 8}><Avatar player={me} size={myAvatar} /></Countdown>}
+                        </Box>
                         <Typography noWrap sx={{ maxWidth: "100%", color: "rgba(255,255,255,.88)", fontSize: scaled(13, ui), fontWeight: 900 }}>{myScore !== null ? `罚 ${myScore}` : `${myCards.length} 张`}</Typography>
-                        {!landscape && sortButton}
+                        {!landscape && !finished && sortButton}
                     </> : <>
                         {/* 观战：底下这一座同样显示头像和张数 */}
                         <Countdown active={activeSeat === bottomSeat} deadline={deadline} now={clockNow} total={game.turn_seconds} size={myAvatar + 8}><Avatar player={playerAt(bottomSeat)} size={myAvatar} /></Countdown>
@@ -690,7 +844,7 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
                         <Typography noWrap sx={{ color: "rgba(255,255,255,.88)", fontSize: scaled(13, ui), fontWeight: 900 }}>{table?.seats[bottomSeat]?.card_count ?? 0} 张</Typography>
                     </>}
                 </Stack>
-                <Stack alignItems="center" justifyContent="flex-end" spacing={0.6} sx={{ minWidth: 0, height: myAreaH }}>
+                <Stack alignItems="center" justifyContent="flex-end" spacing={0.6} sx={{ minWidth: 0, height: finished ? "auto" : myAreaH, py: finished ? 0.5 : 0 }}>
                     {showActions ? <Stack direction="row" alignItems="center" spacing={1.5}>
                         {myTurn && landscape && <TurnClock deadline={deadline} now={clockNow} size={clockSize} />}
                         <ActionBar
@@ -699,30 +853,31 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
                             onPass={() => { setSelected(new Set()); act("pass", {}, { action: "pass" }); }} onHint={applyHint} onPlay={playSelected} onClear={() => setSelected(new Set())}
                             onAuto={setAuto}
                         />
-                    </Stack> : pendingView || (finished && table ? <ResultBar snapshot={snapshot} mySeat={mySeat} now={clockNow} busy={busy} compact={compact} onReady={() => run("ready")} />
+                    </Stack> : pendingView || (finished && table ? <ResultBar snapshot={snapshot} mySeat={mySeat} busy={busy} compact={compact} onNextHand={() => run("next_hand")} onEnd={() => setConfirmEnd(true)} />
                         : slot(bottomSeat, { width: "100%" }))}
                     {prompt && !pending && <Typography noWrap sx={{ maxWidth: "100%", color: myTurn ? "#fde68a" : "rgba(255,255,255,.88)", fontWeight: 900, fontSize: scaled(compact ? 12.5 : 14.5, buttonUi), textAlign: "center", lineHeight: 1.3, flexShrink: 0 }}>{prompt}</Typography>}
                     {hand?.abandoned && <Typography sx={{ color: "#fecaca", fontSize: 12 }}>未打完的这一把已作废</Typography>}
                 </Stack>
                 {landscape && <Box sx={{ display: "flex", justifyContent: "center", alignSelf: "end" }}>{sortButton}</Box>}
             </Box>
-            {/* 理牌按钮在手牌少于 4 张或一把结束时隐藏，但位置保留，免得中间牌桌跟着变高 */}
-            {mySeat !== null && !landscape && <Box sx={{ pt: 0.6, visibility: showArrange ? "visible" : "hidden" }} aria-hidden={!showArrange}>{arrangeBar}</Box>}
+            {/* 理牌按钮在打牌中手牌少于 4 张时隐藏但保留位置；一把结束时收起，避免把中间摊牌区挤扁 */}
+            {mySeat !== null && !landscape && !finished && <Box sx={{ pt: 0.6, visibility: showArrange ? "visible" : "hidden" }} aria-hidden={!showArrange}>{arrangeBar}</Box>}
             {mySeat !== null && landscape
-                ? <Box sx={{ display: "grid", gridTemplateColumns: `minmax(0, 1fr) ${handSpan}px minmax(0, 1fr)`, alignItems: "end", columnGap: 2 }}>
+                ? (finished && !shownHand.length ? null : <Box sx={{ display: "grid", gridTemplateColumns: `minmax(0, 1fr) ${handSpan}px minmax(0, 1fr)`, alignItems: "end", columnGap: 2 }}>
                     <Box />
                     <HandFan cards={shownHand} breaks={pending ? new Set() : handBreaks} selected={selected} onToggle={toggle} onSwipe={swipe} cardWidth={handWidth} disabled={game.status !== "active" || status !== "playing"} />
                     <Box sx={{ display: "flex", justifyContent: "flex-start", pb: 0.5, visibility: showArrange ? "visible" : "hidden" }} aria-hidden={!showArrange}>{arrangeBar}</Box>
-                </Box>
+                </Box>)
                 : mySeat !== null
-                ? <HandFan cards={shownHand} breaks={pending ? new Set() : handBreaks} selected={selected} onToggle={toggle} onSwipe={swipe} cardWidth={handWidth} disabled={game.status !== "active" || status !== "playing"} />
+                ? (finished && !shownHand.length ? null : <HandFan cards={shownHand} breaks={pending ? new Set() : handBreaks} selected={selected} onToggle={toggle} onSwipe={swipe} cardWidth={handWidth} disabled={game.status !== "active" || status !== "playing"} />)
                 : <Typography sx={{ py: 2, textAlign: "center", color: "rgba(255,255,255,.85)" }}>观战中：只能看到出过的牌和各家剩余张数，看不到任何人的手牌。</Typography>}
+            </>}
         </Box>
 
         <HistoryDrawer open={logOpen} onClose={() => setLogOpen(false)} history={table?.hand.history} nameOf={nameOf} />
         {menu}
         {dialogs}
-        {game.status === "active" && game.paused && <Box sx={{ position: "absolute", left: 0, right: 0, bottom: 0, top: `calc(env(safe-area-inset-top) + ${compact ? 40 : 50}px)`, zIndex: 24, bgcolor: "rgba(40,12,6,.7)", display: "grid", placeItems: "center", p: 2 }}>
+        {game.status === "active" && game.paused && <Box sx={{ position: "absolute", left: 0, right: 0, bottom: 0, top: `calc(env(safe-area-inset-top) + ${shortLandscape ? 34 : compact ? 40 : 50}px)`, zIndex: 24, bgcolor: "rgba(40,12,6,.7)", display: "grid", placeItems: "center", p: 2 }}>
             <Box sx={{ p: 2.5, borderRadius: "12px", bgcolor: "#fff", textAlign: "center", maxWidth: 340 }}>
                 <PauseIcon sx={{ fontSize: 36, color: "#b33d2a" }} />
                 <Typography sx={{ fontWeight: 900, fontSize: 18 }}>牌局已暂停</Typography>
@@ -744,18 +899,22 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
     </TableShell></UiScale.Provider>;
 }
 
-function ActionBar({ myTurn, mustLead, busy, me, compact, roomy, selectedCount, hasHints, onPass, onHint, onPlay, onClear, onAuto, scale = 1 }) {
-    // 大按钮：竖屏 54px 高、横屏矮屏 48px，圆角胶囊；窄屏 390px 三个按钮也要一排放下，“重选”只在宽屏显示
-    const buttonSx = {
+function ActionBar({ myTurn, mustLead, busy, me, compact, slim = false, roomy, selectedCount, hasHints, onPass, onHint, onPlay, onClear, onAuto, scale = 1 }) {
+    // 大按钮：竖屏 54px 高、横屏矮屏 48px、手机极矮横屏 30px，圆角胶囊；窄屏 390px 三个按钮也要一排放下，“重选”只在宽屏显示
+    const buttonSx = slim ? {
+        minWidth: 66, height: 30, px: 1.5, fontSize: 14.5, fontWeight: 900, letterSpacing: 0.5,
+        borderRadius: "999px", whiteSpace: "nowrap", boxShadow: "0 2px 6px rgba(0,0,0,.28)",
+        "&.Mui-disabled": { color: "rgba(255,255,255,.55)", bgcolor: "rgba(71,85,105,.6)" },
+    } : {
         minWidth: scaled(roomy ? 112 : 84, scale), height: scaled(compact ? 48 : 54, scale), px: roomy ? 2.4 : 1.2, fontSize: scaled(compact ? 20 : 21, scale), fontWeight: 900, letterSpacing: 1,
         borderRadius: "999px", whiteSpace: "nowrap", boxShadow: "0 3px 8px rgba(0,0,0,.28)",
         "&.Mui-disabled": { color: "rgba(255,255,255,.55)", bgcolor: "rgba(71,85,105,.6)" },
     };
     const grey = { ...buttonSx, bgcolor: "#475569", color: "#fff", "&:hover": { bgcolor: "#334155" } };
-    const gap = roomy ? 1.6 : 0.8;
+    const gap = slim ? 0.9 : roomy ? 1.6 : 0.8;
     if (me?.auto_play) {
         return <Stack data-guide="actions" direction="row" spacing={gap} alignItems="center">
-            <Chip label="托管中" sx={{ height: scaled(32, scale), fontSize: scaled(14, scale), bgcolor: "#fde68a", color: "#713f12", fontWeight: 900 }} />
+            <Chip label="托管中" sx={{ height: slim ? 24 : scaled(32, scale), fontSize: slim ? 12 : scaled(14, scale), bgcolor: "#fde68a", color: "#713f12", fontWeight: 900 }} />
             <Button variant="contained" color="warning" onClick={() => onAuto(false)} disabled={busy} sx={buttonSx}>取消托管</Button>
         </Stack>;
     }
@@ -768,10 +927,11 @@ function ActionBar({ myTurn, mustLead, busy, me, compact, roomy, selectedCount, 
     </Stack>;
 }
 
-function TableShell({ snapshot, onBack, onMenu, onPause, compact, children }) {
+function TableShell({ snapshot, onBack, onMenu, onPause, compact, slim = false, insetSides = true, headerExtra = null, children }) {
     const ui = useContext(UiScale);
     const { game, hand } = snapshot;
     const subtitle = ["锄大D · 4 人", hand ? `第 ${hand.number} 把` : null, `每步 ${game.turn_seconds} 秒`].filter(Boolean).join(" · ");
+    const shortSubtitle = hand ? `第${hand.number}把` : "锄大D";
     return <Box sx={{
         ...fullViewportHeight(),
         position: "relative",
@@ -780,19 +940,28 @@ function TableShell({ snapshot, onBack, onMenu, onPause, compact, children }) {
         overflow: "hidden",
         background: "radial-gradient(ellipse at 50% 40%, #b8432c 0%, #7f2a1b 58%, #561a10 100%)",
         paddingTop: "env(safe-area-inset-top)",
-        paddingBottom: "env(safe-area-inset-bottom)",
-        paddingLeft: "env(safe-area-inset-left)",
-        paddingRight: "env(safe-area-inset-right)",
+        paddingBottom: slim ? "min(env(safe-area-inset-bottom), 4px)" : "env(safe-area-inset-bottom)",
     }}>
-        <Stack direction="row" alignItems="center" spacing={0.5} sx={{ px: 0.5, minHeight: compact ? 40 : 50, bgcolor: "rgba(0,0,0,.22)" }}>
-            {onBack && <IconButton aria-label="返回" onClick={onBack} sx={{ color: "#fff" }}><ArrowBackIcon /></IconButton>}
-            <Box sx={{ flex: 1, minWidth: 0, pl: onBack ? 0 : 1 }}>
-                <Typography noWrap sx={{ color: "#fff", fontWeight: 900, fontSize: compact ? 14 : scaled(15.5, Math.min(ui, 1.4)) }}>{game.name}</Typography>
-                {!compact && <Typography noWrap sx={{ color: "rgba(255,255,255,.7)", fontSize: scaled(11.5, Math.min(ui, 1.4)) }}>{subtitle}</Typography>}
-            </Box>
-            {compact && <Typography noWrap sx={{ color: "rgba(255,255,255,.75)", fontSize: 12, mr: 0.5 }}>{subtitle}</Typography>}
-            {onPause && <IconButton aria-label="暂停" onClick={onPause} sx={{ color: "#fff" }}><PauseIcon /></IconButton>}
-            <IconButton aria-label="牌桌菜单" onClick={onMenu} sx={{ color: "#fff" }}><MoreVertIcon /></IconButton>
+        <Stack direction="row" alignItems="center" spacing={slim ? 0.4 : 0.5} sx={{
+            pl: insetSides ? "max(4px, env(safe-area-inset-left))" : "4px",
+            pr: insetSides ? "max(4px, env(safe-area-inset-right))" : "4px",
+            minHeight: slim ? 34 : compact ? 40 : 50,
+            py: slim ? 0.15 : 0,
+            bgcolor: "rgba(0,0,0,.22)",
+        }}>
+            {onBack && <IconButton size={slim ? "small" : "medium"} aria-label="返回" onClick={onBack} sx={{ color: "#fff" }}><ArrowBackIcon fontSize={slim ? "small" : "medium"} /></IconButton>}
+            {headerExtra ? <>
+                <Typography noWrap sx={{ color: "rgba(255,255,255,.88)", fontWeight: 800, fontSize: 11.5, flex: "0 0 auto" }}>{shortSubtitle}</Typography>
+                {headerExtra}
+            </> : <>
+                <Box sx={{ flex: 1, minWidth: 0, pl: onBack ? 0 : 1 }}>
+                    <Typography noWrap sx={{ color: "#fff", fontWeight: 900, fontSize: compact ? 14 : scaled(15.5, Math.min(ui, 1.4)) }}>{game.name}</Typography>
+                    {!compact && <Typography noWrap sx={{ color: "rgba(255,255,255,.7)", fontSize: scaled(11.5, Math.min(ui, 1.4)) }}>{subtitle}</Typography>}
+                </Box>
+                {compact && <Typography noWrap sx={{ color: "rgba(255,255,255,.75)", fontSize: 12, mr: 0.5 }}>{subtitle}</Typography>}
+            </>}
+            {onPause && <IconButton size={slim ? "small" : "medium"} aria-label="暂停" onClick={onPause} sx={{ color: "#fff" }}><PauseIcon fontSize={slim ? "small" : "medium"} /></IconButton>}
+            <IconButton size={slim ? "small" : "medium"} aria-label="牌桌菜单" onClick={onMenu} sx={{ color: "#fff" }}><MoreVertIcon fontSize={slim ? "small" : "medium"} /></IconButton>
         </Stack>
         {children}
     </Box>;

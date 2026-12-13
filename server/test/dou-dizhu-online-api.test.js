@@ -215,18 +215,18 @@ test('online dou dizhu: lobby, privacy, bots, turn order, scoring and guest rule
         assert.equal(botIndex, botSeatViews.length);
         assert.deepEqual(replay.hands, finalState.hands);
 
-        // 准备 → 下一把
+        // 一把结束后不倒计时自动开下一把；游客无权开下一把；房主点「下一把」开启第 2 把
         let snapshot = (await views[0]()).data;
-        const aliceReady = await aliceCommand({ command: 'ready', expectedRevision: snapshot.game.revision });
-        assert.equal(aliceReady.response.status, 200);
-        assert.equal(aliceReady.data.snapshot.table.hand.status, 'finished');
-        const guestReady = await guestCommand({ command: 'ready', expectedRevision: aliceReady.data.snapshot.game.revision });
-        assert.equal(guestReady.response.status, 200);
-        assert.equal(guestReady.data.snapshot.hand.number, finished.hand.number + 1);
-        assert.notEqual(guestReady.data.snapshot.table.hand.status, 'finished');
+        assert.equal(snapshot.hand.next_hand_at_ms, null);
+        const guestNext = await guestCommand({ command: 'next_hand', expectedRevision: snapshot.game.revision });
+        assert.equal(guestNext.response.status, 403);
+        const hostNext = await aliceCommand({ command: 'next_hand', expectedRevision: snapshot.game.revision });
+        assert.equal(hostNext.response.status, 200);
+        assert.equal(hostNext.data.snapshot.hand.number, finished.hand.number + 1);
+        assert.notEqual(hostNext.data.snapshot.table.hand.status, 'finished');
 
         // 托管：手动开启后由电脑代打，自己再出手即恢复
-        snapshot = guestReady.data.snapshot;
+        snapshot = hostNext.data.snapshot;
         const autoOn = await guestCommand({ command: 'set_auto', on: true, expectedRevision: snapshot.game.revision });
         assert.equal(autoOn.data.snapshot.players[1].auto_play, true);
         const autoOff = await guestCommand({ command: 'set_auto', on: false, expectedRevision: autoOn.data.snapshot.game.revision });
@@ -324,6 +324,9 @@ test('two bots and one human can play several full hands with laizi and doubling
             const hand = snap.table.hand;
             if (hand.status === 'finished') {
                 rounds = snap.summary.round_count;
+                if (rounds < 3) {
+                    service.executeCommand(id, me, { command: 'next_hand', expectedRevision: snap.game.revision }, now);
+                }
                 continue;
             }
             const myTurn = (hand.status === 'doubling' && snap.table.seats[0].doubled === null)

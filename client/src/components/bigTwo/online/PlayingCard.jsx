@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Box } from "@mui/material";
 import { CARD_RATIO, cardImageUrl, cardLabel, cardWidthOf } from "../../../utils/bigTwoCards";
 
-// 真实牌面图片（public/cards/poker）。size 可以是 xs/sm/md/lg，也可以直接给牌宽（px）。
+// 真实牌面图片（public/cards/dou-dizhu）。size 可以是 xs/sm/md/lg，也可以直接给牌宽（px）。
 // 选中：上移 + 描边；preview（划牌时正在划过的牌）：盖一层半透明色，不改牌面本身。
 export default function PlayingCard({ card, size = "md", selected = false, preview = false, dimmed = false, onClick, sx, ...rest }) {
     const width = cardWidthOf(size);
@@ -35,7 +35,8 @@ export default function PlayingCard({ card, size = "md", selected = false, previ
             ...sx,
         }}
     >
-        <Box component="img" src={cardImageUrl(card)} alt="" draggable={false} sx={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", borderRadius: "inherit", pointerEvents: "none", userSelect: "none", WebkitUserDrag: "none" }} />
+        {/* 原生 <img> + decoding="sync" 配合开局前全量预加载：出牌零临时加载，切后台回来也不会被回收成白板 */}
+        <Box component="img" src={cardImageUrl(card)} alt="" draggable={false} decoding="sync" sx={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", borderRadius: "inherit", pointerEvents: "none", userSelect: "none", WebkitUserDrag: "none" }} />
         {preview && <Box sx={{ position: "absolute", inset: 0, borderRadius: "inherit", bgcolor: "rgba(250,204,21,.35)", pointerEvents: "none" }} />}
         {/* 变淡用一层不透明底上的暗色蒙层，不用 opacity：叠在一起的半透明牌会透出下面的牌，看起来像残影 */}
         {dimmed && <Box sx={{ position: "absolute", inset: 0, borderRadius: "inherit", bgcolor: "rgba(60,20,12,.32)", pointerEvents: "none" }} />}
@@ -56,9 +57,9 @@ export function CardRow({ cards, size = "sm", overlap = 0.45, fit = false, dimme
     }, [fit]);
     const baseWidth = cardWidthOf(size);
     const fitting = fit && available && cards.length > 1;
-    const width = fitting ? Math.max(20, Math.min(baseWidth, Math.floor(available / (1 + 0.2 * (cards.length - 1))))) : baseWidth;
+    const width = fitting ? Math.max(20, Math.min(baseWidth, Math.floor(available / (1 + 0.24 * (cards.length - 1))))) : baseWidth;
     let step = width * (1 - overlap);
-    if (fitting) step = Math.max(width * 0.2, Math.min(step, (available - width) / (cards.length - 1)));
+    if (fitting) step = Math.max(width * 0.24, Math.min(step, (available - width) / (cards.length - 1)));
     return <Box ref={ref} sx={{ display: "flex", justifyContent: "center", minWidth: 0, ...sx }}>
         {cards.map((card, index) => <PlayingCard key={card} card={card} size={width} dimmed={dimmed} sx={{ ml: index === 0 ? 0 : `${step - width}px` }} />)}
     </Box>;
