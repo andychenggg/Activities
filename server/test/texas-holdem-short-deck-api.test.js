@@ -114,6 +114,8 @@ test('bots play short deck hands to completion without errors', async () => {
                 const legal = hand.legal_actions;
                 const response = await h.hostCommand(cookie, gameId, 'act', { action: legal.can_check ? 'check' : 'call' });
                 assert.equal(response.status, 200, response.text);
+            } else if (!hand && snapshot.online.last_hand) {
+                assert.equal((await h.hostCommand(cookie, gameId, 'deal_next_hand')).status, 200);
             } else {
                 h.tick(3000);
             }
@@ -155,10 +157,11 @@ test('a human who busts against bots sees why no hand starts, and a rebuy with n
         snapshot = await h.hostGet(cookie, gameId);
         assert.equal(snapshot.online.hand, null);
         assert.equal(snapshot.online.waiting_reason, 'need_players');
-        // 桌上没有其他真人：补码直接入账，下一手接着发
+        // 桌上没有其他真人：补码直接入账，再由创建者手动开下一手
         assert.equal((await h.hostCommand(cookie, gameId, 'request_rebuy')).status, 200);
+        assert.equal((await h.hostCommand(cookie, gameId, 'deal_next_hand')).status, 200);
         snapshot = await h.hostGet(cookie, gameId);
-        assert.ok(snapshot.online.hand, '补码后应开始下一手');
+        assert.ok(snapshot.online.hand, '补码并点下一手后应开始下一手');
         assert.equal(snapshot.online.hand.hand_number, 2);
     } finally {
         await h.close();
