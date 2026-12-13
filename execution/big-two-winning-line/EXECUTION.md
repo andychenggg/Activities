@@ -1,6 +1,6 @@
 # 执行记录：锄大D必胜状态（倒推收尾）3 项盲区修复
 
-状态：阶段二第 2 轮修订（Minimax 隐忍分支完备校验 + 受保护低单先手闭环）与验证已完成，待阶段三复审与合并（最后更新 2026-12-13）；无数据库 migration，无前端 UI/文案变更
+状态：已完成阶段三第 2 轮独立复审验收并合入本地 master（最后更新 2026-12-13）；无数据库 migration，无前端 UI/文案变更
 分支：`feat/big-two-winning-line`（worktree：`/root/.gemini/antigravity/worktrees/Activities/big-two-winning-line`，基线 `master` `2667b0e`，阶段一提交 `bab3382`）
 计划：`future/big-two-winning-line/plan/PLAN.md`
 
@@ -120,3 +120,20 @@
 
 - 全程 **1,160 把基准对局（基线 + 修改后合计）** 中，100% 视图均经 `deepFreeze` 冻结校验零原地篡改，100% 决策通过 `cards.resolvePlay` 规则校验，0 抛错、0 死循环。
 - 对局中途随机抽取 **200 次中盘残局** 将其余三家暗牌随机重洗（保持各家 `card_count` 不变），修改后 `normal` 与 `hard` 的 `decide()` 返回对象 100% `deepStrictEqual` 一致，零偷牌隐私边界完全成立。
+
+---
+
+## 5. 阶段三主导方独立 Review 与第 2 轮复审验收结论（Neon xhigh）
+
+- **复审结论**：**PASS（全部核验通过，准予合入本地 `master`）**。
+- **变更范围与红线核验**：
+  - `git diff bab3382..5a5a425 -- server/test/big-two-winning-line-acceptance.test.js` 为空（黑盒验收测试零修改）；
+  - 实现改动严格收敛于 `server/big-two-bot.js` 与 `server/test/big-two-bot.test.js`，未触碰前端、数据库 schema/`migrations/`、`big-two-cards.js` 或 `big-two-online.js`；
+  - 逐行审计确认仅读取 `buildSeatView` 公开裁剪字段，零暗牌访问、零跨请求私有状态，`DIAMOND_THREE === 0` 显式判空严密。
+- **两轮对抗审查闭环核验**：
+  - 第 1 轮独立审查检出 `hard` 动态逼顶在三家对手全部隐忍 `pass` 后的次轮断链问题（5 组复现反例），打回第 2 轮修订；
+  - 第 2 轮逐行复审确认 `dynamicControlLine`（`MAX_DYNAMIC_TRADES = 2`、`MAX_DYNAMIC_DEPTH = 4`）已实现完备 Minimax 闭环：模式 1 直接逼顶强制校验兑子与全 `pass` 双分支；模式 2 受 `{y1, cover}` 连环保护的低单先手强制校验 `(a)` 全 `pass`、`(b)` 直压 `topBlocker`、`(c1)` 压中间牌后跟 `y1` 全 `pass`、`(c2)` 压中间牌后再用 `topBlocker` 反压 `y1`（过桥追加 `[1, 1]` 严格拦截剩 1~2 张对手、放行 `>= 3` 张对手）四分支；单张跟牌逼顶同步补齐隐忍 `pass` 首出必胜校验；递归深度与手牌块数严格单调递减，必然收敛无死循环。
+  - 独立追加对抗边界脚本实测：第 1 轮 5 组隐忍反例全部 100% 获胜；面对剩 2 张对手时模式 2 被 `[1, 1]` 子集和精准拦截；面对剩 1 张对手时 `controlMove` 跟牌逼顶精准返回 `null`；含潜伏中间牌 `♦10` 的两级级联局面自动拒绝假首出 `♠Q` 并改走 `♠J` 连环护航四分支全胜、真无解牌面精准拒判；模式 2 在 `normal`/`easy` 下严格隔离且 20 组暗牌重排输出 100% 一致。
+- **稳态耗时与全量测试**：
+  - Node 20 容器预热后 500 副 13 张满手（`requiredCard = null`）稳态基准：`hard` 平均 `1.733ms` / P50 `1.649ms` / P95 `2.529ms` / P99 `3.198ms` / 最大 `12.753ms`（偶发 V8 GC，远低于 `< 50ms` 峰值红线，稳态达标 `< 2ms` 目标）；`normal` 平均 `0.507ms` / P95 `0.929ms` / 最大 `2.338ms`。
+  - Node 20 容器独立复跑全量 `npm test`：**`271 / 271 pass, 0 fail`**（其中 `big-two-winning-line-acceptance.test.js` `15/15`、`big-two-bot.test.js` `24/24`）。
