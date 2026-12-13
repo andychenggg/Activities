@@ -101,7 +101,7 @@ export default function DouDizhuHome() {
     const [createMode, setCreateMode] = useState("offline");
     const [onlineForm, setOnlineForm] = useState(defaultOnlineForm);
     const [guidePref, setGuidePref] = useState(readGuidePref);
-    const [guideTab, setGuideTab] = useState("offline");
+    const [guideTab, setGuideTab] = useState("rules");
 
     const loadGames = useCallback(async (search = "") => {
         try {

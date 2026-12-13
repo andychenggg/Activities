@@ -33,18 +33,24 @@ function equalArcAngles(count, rx, ry) {
 // - 上下方向空间不够（手机横屏）时，改放在座位右侧；
 // - 仍会压住桌心公共牌区域（board，像素半宽/半高）时标记 betHidden，此时座位气泡已写明下注额。
 export function seatPositions(seatCount, anchorIndex = 0, { landscape = false, aspect = landscape ? 2.6 : 0.65, size = null, scale = 1, centerY = 50, board = null } = {}) {
-    const radius = landscape ? { x: 42, y: 39 } : { x: 39, y: 41 };
-    const angles = equalArcAngles(seatCount, radius.x * aspect, radius.y);
     const width = size?.width || 100 * aspect;
     const height = size?.height || 100;
+    // 按座位实际像素半高（含亮牌与赢钱/牌型气泡约 58px * scale）算纵向安全边距，保证任何屏幕高度都不顶破顶栏或压进底部操作区
+    const marginY = size?.height ? Math.min(28, Math.ceil(((58 * scale) / height) * 100) + 1) : (landscape ? 16 : 13);
+    const minY = Math.max(landscape ? 14 : 11, marginY);
+    const maxY = Math.min(landscape ? 86 : 89, 100 - marginY);
+    const rx = landscape ? 42 : (seatCount >= 7 ? 42 : 39);
+    const ry = Math.max(22, Math.min(landscape ? 39 : 41, (maxY - minY) / 2));
+    const radius = { x: rx, y: ry };
+    const angles = equalArcAngles(seatCount, radius.x * aspect, radius.y);
     const chip = { w: 36 * scale, h: 15 * scale };
     const positions = new Map();
     for (let seatIndex = 0; seatIndex < seatCount; seatIndex += 1) {
         const offset = (seatIndex - anchorIndex + seatCount) % seatCount;
         const cos = Math.cos(angles[offset]);
         const sin = Math.sin(angles[offset]);
-        const x = clamp(50 + radius.x * cos, landscape ? 8 : 11, landscape ? 92 : 89);
-        const y = clamp(50 + radius.y * sin, landscape ? 12 : 9, landscape ? 86 : 90);
+        const x = clamp(50 + radius.x * cos, landscape ? 8 : (seatCount >= 7 ? 10 : 11), landscape ? 92 : (seatCount >= 7 ? 90 : 89));
+        const y = clamp(50 + radius.y * sin, minY, maxY);
         // 座位到桌心的像素向量；上下方向座位更高（名字 + 气泡），需要走得更远
         const dx = ((50 - x) / 100) * width;
         const dy = ((centerY - y) / 100) * height;

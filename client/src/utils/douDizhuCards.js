@@ -1,5 +1,6 @@
 // 线上斗地主前端牌面工具：与 server/dou-dizhu-cards.js 的编号一致（0-51 为 3..2 各四花色，52 小王，53 大王）。
 // 只负责显示；牌型识别与合法性一律以服务端为准。
+import { cachedCardSrc, preloadCardDataUrls } from "./cardImageCache";
 
 export const RANK_LABELS = {
     3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9", 10: "10",
@@ -57,30 +58,77 @@ export const SPRING_LABELS = { none: "", spring: "春天", reverse_spring: "反�
 
 /* ---------------- 牌面图片 ---------------- */
 
-// 牌面图片放在 public/cards/poker/<编号>.webp，编号与 server/dou-dizhu-cards.js 一致（52 小王、53 大王）。
-export const CARD_RATIO = 376 / 256;
-export const cardImageUrl = (card) => `${import.meta.env.BASE_URL}cards/poker/${card}.webp`;
+// 牌面图片放在 public/cards/dou-dizhu/<编号>.webp（牌堆/出牌）和 public/cards/dou-dizhu-minimal/<编号>.webp（底牌缩略版），
+// 编号与 server/dou-dizhu-cards.js 一致（52 小王、53 大王）。
+export const CARD_RATIO = 510 / 380;
+export const BOTTOM_CARD_RATIO = 280 / 200;
+const rawCardImageUrl = (card, variant = "hand") => `${import.meta.env.BASE_URL}cards/${variant === "minimal" ? "dou-dizhu-minimal" : "dou-dizhu"}/${card}.webp`;
+export const cardImageUrl = (card, variant = "hand") => cachedCardSrc(rawCardImageUrl(card, variant));
 const PRESET_WIDTHS = { xs: 26, sm: 36, md: 48, lg: 60 };
 export const cardWidthOf = (size) => (typeof size === "number" ? size : PRESET_WIDTHS[size] || PRESET_WIDTHS.sm);
 
-// 进牌桌时预取并解码 54 张牌面，一直持有这些 Image 对象。牌面用 <canvas> 从这里同步画出来（见 PlayingCard）：
-// 不再每张新牌新建 <img>，iOS Safari 就不会在解码或向服务器确认缓存时先闪一张白板。
-const preloadedImages = [];
-export function preloadCardImages() {
-    if (preloadedImages.length || typeof window === "undefined") return;
+// 进牌桌时预取并解码 54 张牌面（含底牌缩略版），一直持有 Image 对象；如果上次加载失败（naturalWidth === 0），再次进入时会自动重试。
+const preloadedByVariant = { hand: [], minimal: [] };
+let preloadPromise = null;
+let preloadReady = false;
+
+function ensurePreloaded(variant = "hand") {
+    const key = variant === "minimal" ? "minimal" : "hand";
+    const list = preloadedByVariant[key];
+    if (typeof window === "undefined") return list;
     for (let card = 0; card < 54; card += 1) {
+        const existing = list[card];
+        if (existing && (!existing.complete || existing.naturalWidth > 0)) continue;
         const image = new window.Image();
         image.decoding = "async";
-        image.src = cardImageUrl(card);
-        image.decode?.().catch(() => { /* 解码失败时等 load 事件再画 */ });
-        preloadedImages.push(image);
+        image.src = cardImageUrl(card, key);
+        list[card] = image;
     }
+    return list;
+}
+
+function waitImage(image) {
+    return new Promise((resolve) => {
+        const finish = () => resolve();
+        const decodeAndFinish = () => {
+            if (image.decode) image.decode().then(finish, finish);
+            else finish();
+        };
+        if (image.complete) {
+            if (image.naturalWidth) decodeAndFinish();
+            else finish();
+            return;
+        }
+        image.addEventListener("load", decodeAndFinish, { once: true });
+        image.addEventListener("error", finish, { once: true });
+    });
+}
+
+export function areCardImagesReady() {
+    return preloadReady;
+}
+
+export function preloadCardImages() {
+    if (typeof window === "undefined") return Promise.resolve();
+    const rawUrls = [];
+    for (let card = 0; card < 54; card += 1) {
+        rawUrls.push(rawCardImageUrl(card, "hand"));
+        rawUrls.push(rawCardImageUrl(card, "minimal"));
+    }
+    const existing = [...preloadedByVariant.hand, ...preloadedByVariant.minimal];
+    const needReload = existing.some(img => img && img.complete && img.naturalWidth === 0);
+    if (preloadPromise && !needReload) return preloadPromise;
+    preloadReady = false;
+    preloadPromise = preloadCardDataUrls(rawUrls)
+        .then(() => Promise.all([...ensurePreloaded("hand"), ...ensurePreloaded("minimal")].map(waitImage)))
+        .then(() => { preloadReady = true; });
+    return preloadPromise;
 }
 
 // 取某张牌预取好的 Image（没预取过就先全部预取）
-export function cardImage(card) {
-    preloadCardImages();
-    return preloadedImages[card] || null;
+export function cardImage(card, variant = "hand") {
+    const list = ensurePreloaded(variant);
+    return list[card] || null;
 }
 
 /* ---------------- 记牌器 ---------------- */

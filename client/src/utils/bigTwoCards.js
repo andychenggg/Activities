@@ -1,6 +1,7 @@
 // 线上锄大D前端牌面工具：与 server/big-two-cards.js 的编号一致。
 // 牌号 0-51：id = (点数 - 3) * 4 + 花色；点数 14 为 A、15 为 2；花色 0..3 为 ♦ ♣ ♥ ♠（从小到大）。
 // 只负责显示；牌型识别与合法性一律以服务端为准。
+import { cachedCardSrc, preloadCardDataUrls } from "./cardImageCache";
 
 export const RANK_LABELS = {
     3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9", 10: "10",
@@ -10,25 +11,67 @@ const SUITS = ["♦", "♣", "♥", "♠"];
 
 /* ---------------- 牌面图片 ---------------- */
 
-// 牌面图片与斗地主共用 public/cards/poker/<编号>.webp（384×564），素材花色顺序是 ♠♥♣♦，
+// 牌面图片放在 public/cards/big-two/<编号>.webp（380×510，针对锄大D削减了左侧白边），素材花色顺序是 ♠♥♣♦，
 // 锄大D是 ♦♣♥♠：素材编号 = (点数 - 3) * 4 + (3 - 锄大D花色) = id + 3 - 2 * (id % 4)。
-export const CARD_RATIO = 564 / 384;
+export const CARD_RATIO = 510 / 380;
 export const cardImageId = (id) => id + 3 - 2 * (id % 4);
-export const cardImageUrl = (id) => `${import.meta.env.BASE_URL}cards/poker/${cardImageId(id)}.webp`;
+const rawCardImageUrl = (id) => `${import.meta.env.BASE_URL}cards/big-two/${cardImageId(id)}.webp`;
+export const cardImageUrl = (id) => cachedCardSrc(rawCardImageUrl(id));
 const PRESET_WIDTHS = { xs: 30, sm: 38, md: 48, lg: 60 };
 // size 可以是预设名，也可以直接是牌宽（px）
 export const cardWidthOf = (size) => (typeof size === "number" ? size : PRESET_WIDTHS[size] || PRESET_WIDTHS.sm);
 
-// 进牌桌时预载并解码 52 张牌面，图片对象一直留着：之后同一张牌直接从内存显示，不会先闪白再出图
+// 进牌桌时预载并解码 52 张牌面，图片对象一直留着：牌面用 <canvas> 直接从内存同步画出来，不会临时加载或闪白
 const preloadedImages = [];
-export function preloadCardImages() {
-    if (preloadedImages.length || typeof window === "undefined") return;
+let preloadPromise = null;
+let preloadReady = false;
+
+function ensurePreloaded() {
+    if (preloadedImages.length || typeof window === "undefined") return preloadedImages;
     for (let card = 0; card < 52; card += 1) {
         const image = new window.Image();
+        image.decoding = "async";
         image.src = cardImageUrl(card);
-        image.decode?.().catch(() => { /* 解码失败时仍按普通加载显示 */ });
         preloadedImages.push(image);
     }
+    return preloadedImages;
+}
+
+function waitImage(image) {
+    return new Promise((resolve) => {
+        const finish = () => resolve();
+        const decodeAndFinish = () => {
+            if (image.decode) image.decode().then(finish, finish);
+            else finish();
+        };
+        if (image.complete) {
+            if (image.naturalWidth) decodeAndFinish();
+            else finish();
+            return;
+        }
+        image.addEventListener("load", decodeAndFinish, { once: true });
+        image.addEventListener("error", finish, { once: true });
+    });
+}
+
+export function areCardImagesReady() {
+    return preloadReady;
+}
+
+export function preloadCardImages() {
+    if (typeof window === "undefined") return Promise.resolve();
+    if (preloadPromise) return preloadPromise;
+    const rawUrls = [];
+    for (let card = 0; card < 52; card += 1) rawUrls.push(rawCardImageUrl(card));
+    preloadPromise = preloadCardDataUrls(rawUrls)
+        .then(() => Promise.all(ensurePreloaded().map(waitImage)))
+        .then(() => { preloadReady = true; });
+    return preloadPromise;
+}
+
+export function cardImage(card) {
+    const list = ensurePreloaded();
+    return list[card] || null;
 }
 
 export const BOT_LEVEL_LABELS = { easy: "简单", normal: "普通", hard: "困难" };

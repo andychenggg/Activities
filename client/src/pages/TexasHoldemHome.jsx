@@ -73,7 +73,7 @@ export default function TexasHoldemHome() {
     const guideParam = searchParams.get("guide");
     const [games, setGames] = useState([]);
     const [modeFilter, setModeFilter] = useState("all");
-    const [guideTab, setGuideTab] = useState(guideParam === "online" ? "online" : "offline");
+    const [guideTab, setGuideTab] = useState(["rules", "offline", "online", "faq"].includes(guideParam) ? guideParam : "rules");
     const [query, setQuery] = useState("");
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");

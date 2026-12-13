@@ -21,22 +21,27 @@ import {
 
 const RED = "#e04f36";
 
-// 开头作者自述：一行一句，短句居中，参考公众号游戏规则文章的写法。
-const INTRO_LINES = [
-    `我是 ${siteInfo.author.name}，做了这个锄大D记分工具`,
-    "大家用真的纸牌打，手机只负责记分",
-    "2–4 人都能用，规则可以改成你们的打法",
-    "无需下载，手机浏览器打开即用",
-    "打完一键给每位牌友发战绩",
+const MODE_TABS = [
+    { value: "rules", label: "游戏规则", sub: "玩法与罚分" },
+    { value: "offline", label: "线下记分", sub: "有纸牌" },
+    { value: "online", label: "线上对局", sub: "没带纸牌" },
+    { value: "faq", label: "常见问题", sub: "FAQ" },
 ];
 
-const STEPS = [
-    { title: "建局，填上牌友名字", visual: <StepCreateVisual /> },
-    { title: "每打完一把，记每人剩几张", visual: <StepRecordVisual /> },
-    { title: "散场点结算，看排名", visual: <StepSettleVisual /> },
+// 线上对局插图全部是真实页面截图，由 client/scripts/capture-big-two-guide.cjs 生成：
+// 脚本用临时库启动真实后端，真实点击建局、补电脑、出牌、托管打完一把后截图，电脑按真实策略出牌。
+const onlineShot = (name) => `${import.meta.env.BASE_URL}guide/big-two/${name}.jpg`;
+
+/* ---------------- 一、游戏规则（与如何开局操作分离） ---------------- */
+
+const BASIC_PLAY = [
+    ["开局与首出", "一副 52 张牌（不含大小王），4 人每人 13 张（线下记分支持 2–4 人）。第一把拿 ♦3 的人先出且第一手必须带 ♦3，之后每把由上一把先出完的人先出。"],
+    ["点数与花色大小", "点数 2 最大、3 最小（2 > A > K > Q > J > 10 > 9 > 8 > 7 > 6 > 5 > 4 > 3）；同点数比花色：♠ > ♥ > ♣ > ♦。"],
+    ["常见牌型", "可出单张、对子、三条、五张牌型。跟牌必须出同样张数且更大的一手；五张牌型从小到大：顺子 < 同花 < 葫芦 < 四带一 < 同花顺。"],
+    ["顺子与同花细节", "A2345、23456 均算顺子（且比 10JQKA 大），JQKA2 这类绕圈的不算顺子；同花先比最大点数，再比花色。"],
 ];
 
-// 规则概览：【分类】+「粗体名称（适用场景）：一句话」
+// 罚分规则概览：【分类】+「粗体名称（适用场景）：一句话」
 const RULE_GROUPS = [
     {
         name: "剩牌档位",
@@ -74,6 +79,27 @@ const SPECIAL_CASES = [
     { title: "剩得少但压着 2", text: "剩牌没过 8 张就不乘档位，只算 2 的翻倍。", cards: 3, twos: 2 },
 ];
 
+const ONLINE_EXTRA_RULES = [
+    ["每步限时", "默认 30 秒，可选 15/60 秒", "超时自动托管：首出出最小单张，跟牌有能压过的出最小一手，压不过就不要。"],
+    ["报单提醒", "有人只剩 1 张时", "头像旁会高亮提醒，但系统不强制顶大，出牌策略由你决定。"],
+];
+
+/* ---------------- 二、如何开启：线下记分 ---------------- */
+
+const INTRO_LINES = [
+    `我是 ${siteInfo.author.name}，做了这个锄大D记分工具`,
+    "大家用真的纸牌打，手机只负责记分",
+    "2–4 人都能用，规则可以改成你们的打法",
+    "无需下载，手机浏览器打开即用",
+    "打完一键给每位牌友发战绩",
+];
+
+const STEPS = [
+    { title: "建局，填上牌友名字", visual: <StepCreateVisual /> },
+    { title: "每打完一把，记每人剩几张", visual: <StepRecordVisual /> },
+    { title: "散场点结算，看排名", visual: <StepSettleVisual /> },
+];
+
 const FEATURES = [
     {
         title: "记错了随时改",
@@ -101,15 +127,7 @@ const FEATURES = [
     },
 ];
 
-// 两种玩法分开讲：选上面的标签切换
-const MODE_TABS = [
-    { value: "offline", label: "线下记分", sub: "有纸牌" },
-    { value: "online", label: "线上对局", sub: "没带纸牌" },
-];
-
-// 线上对局插图全部是真实页面截图，由 client/scripts/capture-big-two-guide.cjs 生成：
-// 脚本用临时库启动真实后端，真实点击建局、补电脑、出牌、托管打完一把后截图，电脑按真实策略出牌。
-const onlineShot = (name) => `${import.meta.env.BASE_URL}guide/big-two/${name}.jpg`;
+/* ---------------- 三、如何开启：线上对局 ---------------- */
 
 const ONLINE_INTRO = [
     "朋友不在一起，或者手边没有纸牌？",
@@ -127,23 +145,53 @@ const ONLINE_STEPS = [
     { title: "一把打完，桌上直接摊牌", text: "每家亮出剩下的牌和本把罚分，下面写着谁先出完、你罚几分；8 秒后或全员「准备」后自动开下一把。", image: "online-result" },
 ];
 
-const ONLINE_RULES = [
-    ["牌型", "单张、对子、三条、五张", "五张牌型从小到大：顺子 < 同花 < 葫芦 < 四带一 < 同花顺；跟牌要出同样张数、更大的一手。"],
-    ["大小", "2 最大、3 最小", "同点数比花色：♠ > ♥ > ♣ > ♦；A2345、23456 也算顺子。"],
-    ["罚分", "和线下记分同一套规则", "先出完的人赢，另外三家按剩几张、手里有几张 2 罚分，自动记进逐把记录。"],
-    ["每步限时", "默认 30 秒，可选 15/60 秒", "超时自动托管：有能压过的就出最小的一手，压不过就不要。"],
-];
-
 const ONLINE_FEATURES = [
     { title: "记牌器：外面还剩几张", text: "顶部一排是每个点数外面还剩几张（一副牌减去你的手牌和出过的牌），点开能看花色；不想看可在菜单里隐藏。", where: "牌桌顶部；右上角菜单 → 隐藏记牌器", image: "online-table" },
     { title: "临时走开：托管", text: "托管时按最简单的规则代打；按钮区变成「取消托管」，点一下立刻收回。", where: "右上角菜单 → 托管（电脑代打）", image: "online-auto" },
-    { title: "电脑会偷看牌吗？不会", text: "电脑拿到的和你一样：自己的手牌、出过的牌、各家剩几张。三档难度各自怎么想，菜单里写得清清楚楚。", where: "右上角菜单 → 电脑怎么出牌？", image: "online-bot-help" },
+    { title: "查看电脑出牌思路", text: "三档难度（简单/普通/困难）各自怎么保牌权、顶报单、算罚分，菜单里写得清清楚楚；每步理由也在出牌记录里。", where: "右上角菜单 → 电脑怎么出牌？ / 出牌记录", image: "online-bot-help" },
 ];
 
 const ONLINE_NOTES = [
     ["要暂停：点标题栏的暂停键", "暂停期间不计时、电脑不出牌，桌上任何真人点「继续」恢复。"],
     ["散场：菜单里「结束牌局」", "逐把罚分和排名在「逐把记录与排名」里，结束后可以「查看战绩」。"],
     ["只想让登录用户上桌", "建局时打开「仅登录用户可坐下」，游客就只能观战。"],
+];
+
+/* ---------------- 四、常见问题 FAQ ---------------- */
+
+const FAQ_ITEMS = [
+    {
+        q: "线上电脑会偷看我的手牌吗？",
+        a: "不会。电脑和你拿到的牌桌信息完全一致：只有它自己的手牌、桌上出过的牌和各家剩余张数，服务端按座位严格裁剪。菜单里可以随时查看「电脑怎么出牌？」和「出牌记录（含电脑理由）」。",
+    },
+    {
+        q: "线下记分里「被抓 2」填的是什么？",
+        a: "填的是这一把结束时「自己手里还剩下的牌里有几张 2」，不是出牌过程中被别人压住或吃掉的 2。",
+    },
+    {
+        q: "剩 11 张牌，会同时乘 8 张档和 10 张档吗？",
+        a: "不会。剩牌档位只取最高的一档（11 张只按 10 张档 ×3），不会把 8 张档 ×2 叠乘在一起；但如果手里同时剩 2，剩 2 的倍率会和档位倍率相乘。",
+    },
+    {
+        q: "A2345、23456 算顺子吗？JQKA2 呢？",
+        a: "A2345 和 23456 都算顺子，而且在锄大D里比 10JQKA 更大；但 JQKA2 这种绕圈的牌型不算顺子。",
+    },
+    {
+        q: "为什么线上对局必须 4 个人？人不够怎么办？",
+        a: "线上锄大D固定 4 人局、每人 13 张，确保 52 张牌刚好发完。人不够时创建者可以在大厅点空座「加电脑」或「空位全部让电脑补上」，支持简单/普通/困难三档难度。",
+    },
+    {
+        q: "朋友没注册账号能一起打线上或看战绩吗？",
+        a: "可以。线上对局收到邀请链接起个昵称就能直接坐下（除非创建者开启了「仅登录用户可坐下」）；线下或线上结算后的公开战绩链接也无需登录即可查看。",
+    },
+    {
+        q: "记错了、超时了或临时有事要离开怎么办？",
+        a: "线下每把都能点铅笔编辑或删除，结算后也能「重新开启」。线上超时会自动托管，点「取消托管」立刻收回；需要全桌等一下时，任何在座真人可点标题栏暂停键冻结倒计时。",
+    },
+    {
+        q: "手牌下面一排「顺子 / 同花 / 葫芦」按钮怎么用？",
+        a: "这是理牌快捷按钮：点一下把对应牌型从手牌里理到最左边，连按同一个按钮切换下一组，点「复原」恢复默认排序。理好后点「提示」会优先把你理出来的那组提起来。",
+    },
 ];
 
 const MORE_GAMES = [
@@ -171,101 +219,139 @@ const Note = ({ children }) => (
     </Typography>
 );
 
-function OfflineGuide() {
-    return (
-        <>
-                    {/* 开头：作者自述 + 一图看懂 */}
-                    <Stack spacing={0.5} alignItems="center" sx={{ mb: 2, textAlign: "center" }}>
-                        {INTRO_LINES.map(line => <Typography key={line} sx={{ fontSize: 14, color: "#33445a" }}>{line}</Typography>)}
-                        <Typography sx={{ pt: 0.5, fontSize: 12.5, color: "#a3afbf" }}>欢迎体验，文末有更多玩法</Typography>
-                    </Stack>
-                    <OverviewVisual />
-                    <Typography sx={{ mt: 1, fontSize: 12, color: "#a3afbf" }}>
-                        手边没有纸牌、想直接在手机上打？看上面的「线上对局」。
-                    </Typography>
-
-                    <Box sx={{ mt: 4 }}>
-                        <GuideSectionTitle>三步上手</GuideSectionTitle>
-                        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0, 1fr))" }, gap: 1.5 }}>
-                            {STEPS.map((step, index) => (
-                                <Box key={step.title}>
-                                    <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.75 }}>
-                                        <Box sx={{ width: 24, height: 24, borderRadius: "50%", bgcolor: RED, color: "#fff", display: "grid", placeItems: "center", fontSize: 13, fontWeight: 900 }}>{index + 1}</Box>
-                                        <Typography sx={{ fontWeight: 900, color: "#102033", fontSize: 14.5 }}>{step.title}</Typography>
-                                    </Stack>
-                                    {step.visual}
-                                </Box>
-                            ))}
-                        </Box>
-                    </Box>
-
-                    <Box sx={{ mt: 4 }}>
-                        <GuideSectionTitle>规则概览</GuideSectionTitle>
-                        <Typography sx={{ mb: 1.5, fontSize: 13.5, color: "#33445a" }}>
-                            为了让“压着牌不出”付出代价，罚分会按剩牌多少和手里的 2 加倍。各地打法不同，建局时都能改：
-                        </Typography>
-                        <Stack spacing={1.75}>
-                            {RULE_GROUPS.map(group => (
-                                <Box key={group.name}>
-                                    <Typography sx={{ fontSize: 13.5, fontWeight: 900, color: RED, mb: 0.5 }}>【{group.name}】</Typography>
-                                    <Stack spacing={0.4}>
-                                        {group.items.map(([name, scene, text]) => (
-                                            <Typography key={name} sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>
-                                                ·<Box component="b" sx={{ fontWeight: 900, color: "#102033" }}>{name}（{scene}）</Box>：{text}
-                                            </Typography>
-                                        ))}
-                                    </Stack>
-                                    {group.note && <Note>{group.note}</Note>}
-                                </Box>
-                            ))}
-                        </Stack>
-                    </Box>
-
-                    <Box sx={{ mt: 4 }}>
-                        <GuideSectionTitle>默认规则详解</GuideSectionTitle>
-                        <Stack spacing={0.6}>
-                            {DEFAULT_STEPS.map((text, index) => (
-                                <Typography key={text} sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>{index + 1}、{text}</Typography>
-                            ))}
-                        </Stack>
-                        <Box sx={{ mt: 1.25 }}><PenaltyExampleVisual cards={9} twos={1} /></Box>
-                        <Note>「被抓2」填的是剩下的牌里有几张 2，不是被别人吃掉的 2。</Note>
-
-                        <Typography sx={{ mt: 2.25, mb: 1, fontSize: 13.5, fontWeight: 900, color: RED }}>【特殊案例】</Typography>
-                        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0, 1fr))" }, gap: 1.5 }}>
-                            {SPECIAL_CASES.map(item => (
-                                <Box key={item.title}>
-                                    <Typography sx={{ fontSize: 13.5, fontWeight: 900, color: "#102033" }}>{item.title}</Typography>
-                                    <Typography sx={{ mt: 0.25, mb: 0.75, fontSize: 12.5, color: "#66758a" }}>{item.text}</Typography>
-                                    <PenaltyExampleVisual cards={item.cards} twos={item.twos} />
-                                </Box>
-                            ))}
-                        </Box>
-                    </Box>
-
-                    <Box sx={{ mt: 4 }}>
-                        <GuideSectionTitle>你可能不知道的功能</GuideSectionTitle>
-                        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 1.5 }}>
-                            {FEATURES.map(feature => (
-                                <Box key={feature.title} sx={{ p: 1.5, borderRadius: 2, border: "1px solid #f0e4e0" }}>
-                                    <Typography sx={{ fontWeight: 900, color: "#102033", fontSize: 14.5 }}>{feature.title}</Typography>
-                                    <Typography sx={{ mt: 0.25, mb: 1, fontSize: 13, color: "#66758a" }}>{feature.text}</Typography>
-                                    {feature.visual}
-                                    <Typography sx={{ mt: 0.75, fontSize: 11.5, color: RED, fontWeight: 800 }}>在哪：{feature.where}</Typography>
-                                </Box>
-                            ))}
-                        </Box>
-                    </Box>
-        </>
-    );
-}
-
 const Shot = ({ name, alt }) => (
     <Box component="img" src={onlineShot(name)} alt={alt} loading="lazy"
         sx={{ display: "block", width: "100%", maxWidth: 390, mx: "auto", height: "auto", borderRadius: "10px", border: "1px solid #f0e4e0", boxShadow: "0 6px 18px rgba(16,32,51,.06)", bgcolor: "#f6f8fb" }} />
 );
 
-function OnlineGuide({ onCreate }) {
+function RulesGuide({ onSwitchTab }) {
+    return (
+        <>
+            <Box>
+                <GuideSectionTitle>基本玩法与牌型大小</GuideSectionTitle>
+                <Stack spacing={0.75}>
+                    {BASIC_PLAY.map(([name, text]) => (
+                        <Typography key={name} sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>
+                            ·<Box component="b" sx={{ fontWeight: 900, color: "#102033" }}>{name}</Box>：{text}
+                        </Typography>
+                    ))}
+                </Stack>
+            </Box>
+
+            <Box sx={{ mt: 4 }}>
+                <GuideSectionTitle>罚分规则概览</GuideSectionTitle>
+                <Typography sx={{ mb: 1.5, fontSize: 13.5, color: "#33445a" }}>
+                    线下记分与线上对局共用同一套罚分规则。为了让“压着牌不出”付出代价，罚分会按剩牌多少和手里的 2 加倍，建局时都能按你们的习惯改：
+                </Typography>
+                <Stack spacing={1.75}>
+                    {RULE_GROUPS.map(group => (
+                        <Box key={group.name}>
+                            <Typography sx={{ fontSize: 13.5, fontWeight: 900, color: RED, mb: 0.5 }}>【{group.name}】</Typography>
+                            <Stack spacing={0.4}>
+                                {group.items.map(([name, scene, text]) => (
+                                    <Typography key={name} sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>
+                                        ·<Box component="b" sx={{ fontWeight: 900, color: "#102033" }}>{name}（{scene}）</Box>：{text}
+                                    </Typography>
+                                ))}
+                            </Stack>
+                            {group.note && <Note>{group.note}</Note>}
+                        </Box>
+                    ))}
+                </Stack>
+            </Box>
+
+            <Box sx={{ mt: 4 }}>
+                <GuideSectionTitle>默认罚分详解</GuideSectionTitle>
+                <Stack spacing={0.6}>
+                    {DEFAULT_STEPS.map((text, index) => (
+                        <Typography key={text} sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>{index + 1}、{text}</Typography>
+                    ))}
+                </Stack>
+                <Box sx={{ mt: 1.25 }}><PenaltyExampleVisual cards={9} twos={1} /></Box>
+                <Note>「被抓2」填的是剩下的牌里有几张 2，不是被别人吃掉的 2。</Note>
+
+                <Typography sx={{ mt: 2.25, mb: 1, fontSize: 13.5, fontWeight: 900, color: RED }}>【特殊案例】</Typography>
+                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0, 1fr))" }, gap: 1.5 }}>
+                    {SPECIAL_CASES.map(item => (
+                        <Box key={item.title}>
+                            <Typography sx={{ fontSize: 13.5, fontWeight: 900, color: "#102033" }}>{item.title}</Typography>
+                            <Typography sx={{ mt: 0.25, mb: 0.75, fontSize: 12.5, color: "#66758a" }}>{item.text}</Typography>
+                            <PenaltyExampleVisual cards={item.cards} twos={item.twos} />
+                        </Box>
+                    ))}
+                </Box>
+            </Box>
+
+            <Box sx={{ mt: 4 }}>
+                <GuideSectionTitle>线上对局补充规则</GuideSectionTitle>
+                <Stack spacing={0.5}>
+                    {ONLINE_EXTRA_RULES.map(([name, scene, text]) => (
+                        <Typography key={name} sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>
+                            ·<Box component="b" sx={{ fontWeight: 900, color: "#102033" }}>{name}（{scene}）</Box>：{text}
+                        </Typography>
+                    ))}
+                </Stack>
+                {onSwitchTab && (
+                    <Stack direction="row" spacing={1} justifyContent="center" sx={{ mt: 2.5 }} flexWrap="wrap" useFlexGap>
+                        <Button size="small" variant="outlined" sx={{ color: RED, borderColor: RED }} onClick={() => onSwitchTab("offline")}>查看如何开启线下记分</Button>
+                        <Button size="small" variant="contained" sx={{ bgcolor: RED, "&:hover": { bgcolor: RED } }} onClick={() => onSwitchTab("online")}>查看如何开启线上对局</Button>
+                    </Stack>
+                )}
+            </Box>
+        </>
+    );
+}
+
+function OfflineGuide({ onCreate, onSwitchTab }) {
+    return (
+        <>
+            <Stack spacing={0.5} alignItems="center" sx={{ mb: 2, textAlign: "center" }}>
+                {INTRO_LINES.map(line => <Typography key={line} sx={{ fontSize: 14, color: "#33445a" }}>{line}</Typography>)}
+                <Typography sx={{ pt: 0.5, fontSize: 12.5, color: "#a3afbf" }}>欢迎体验，文末有更多玩法</Typography>
+            </Stack>
+            <OverviewVisual />
+            <Typography sx={{ mt: 1, fontSize: 12, color: "#a3afbf" }}>
+                手边没有纸牌、想直接在手机上打？请切到上面的「线上对局」。
+            </Typography>
+
+            <Box sx={{ mt: 4 }}>
+                <GuideSectionTitle>三步开启线下记分</GuideSectionTitle>
+                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0, 1fr))" }, gap: 1.5 }}>
+                    {STEPS.map((step, index) => (
+                        <Box key={step.title}>
+                            <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.75 }}>
+                                <Box sx={{ width: 24, height: 24, borderRadius: "50%", bgcolor: RED, color: "#fff", display: "grid", placeItems: "center", fontSize: 13, fontWeight: 900 }}>{index + 1}</Box>
+                                <Typography sx={{ fontWeight: 900, color: "#102033", fontSize: 14.5 }}>{step.title}</Typography>
+                            </Stack>
+                            {step.visual}
+                        </Box>
+                    ))}
+                </Box>
+                {onCreate && <Box sx={{ mt: 2.5, textAlign: "center" }}><Button variant="contained" sx={{ bgcolor: RED, "&:hover": { bgcolor: RED } }} startIcon={<AddIcon />} onClick={() => onCreate("offline")}>现在就建一局线下记分</Button></Box>}
+            </Box>
+
+            <Box sx={{ mt: 4 }}>
+                <GuideSectionTitle>线下记分实用功能</GuideSectionTitle>
+                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 1.5 }}>
+                    {FEATURES.map(feature => (
+                        <Box key={feature.title} sx={{ p: 1.5, borderRadius: 2, border: "1px solid #f0e4e0" }}>
+                            <Typography sx={{ fontWeight: 900, color: "#102033", fontSize: 14.5 }}>{feature.title}</Typography>
+                            <Typography sx={{ mt: 0.25, mb: 1, fontSize: 13, color: "#66758a" }}>{feature.text}</Typography>
+                            {feature.visual}
+                            <Typography sx={{ mt: 0.75, fontSize: 11.5, color: RED, fontWeight: 800 }}>在哪：{feature.where}</Typography>
+                        </Box>
+                    ))}
+                </Box>
+                <Note>
+                    详细剩牌档位与手里剩 2 的罚分算法请查看
+                    {onSwitchTab ? <Button size="small" onClick={() => onSwitchTab("rules")} sx={{ p: 0, minWidth: 0, ml: 0.5, fontSize: 12.5, fontWeight: 800, color: RED, verticalAlign: "baseline" }}>「游戏规则」</Button> : "「游戏规则」"}。
+                </Note>
+            </Box>
+        </>
+    );
+}
+
+function OnlineGuide({ onCreate, onSwitchTab }) {
     return (
         <>
             <Stack spacing={0.5} alignItems="center" sx={{ mb: 2, textAlign: "center" }}>
@@ -284,7 +370,7 @@ function OnlineGuide({ onCreate }) {
             </Box>
 
             <Box sx={{ mt: 4 }}>
-                <GuideSectionTitle>六步上手</GuideSectionTitle>
+                <GuideSectionTitle>六步开启线上对局</GuideSectionTitle>
                 <Stack spacing={3}>
                     {ONLINE_STEPS.map((step, index) => (
                         <Box key={step.title}>
@@ -301,19 +387,7 @@ function OnlineGuide({ onCreate }) {
             </Box>
 
             <Box sx={{ mt: 4 }}>
-                <GuideSectionTitle>规则简介</GuideSectionTitle>
-                <Stack spacing={0.4}>
-                    {ONLINE_RULES.map(([name, scene, text]) => (
-                        <Typography key={name} sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.7 }}>
-                            ·<Box component="b" sx={{ fontWeight: 900, color: "#102033" }}>{name}（{scene}）</Box>：{text}
-                        </Typography>
-                    ))}
-                </Stack>
-                <Note>罚分怎么算和「线下记分」标签里的规则完全一样，建局时也能改。</Note>
-            </Box>
-
-            <Box sx={{ mt: 4 }}>
-                <GuideSectionTitle>打到一半会遇到的事</GuideSectionTitle>
+                <GuideSectionTitle>牌桌实用功能与操作</GuideSectionTitle>
                 <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 1.5 }}>
                     {ONLINE_FEATURES.map(feature => (
                         <Box key={feature.title} sx={{ p: 1.5, borderRadius: 2, border: "1px solid #f0e4e0" }}>
@@ -331,40 +405,69 @@ function OnlineGuide({ onCreate }) {
                         </Typography>
                     ))}
                 </Stack>
+                <Note>
+                    牌型大小与罚分规则详见
+                    {onSwitchTab ? <Button size="small" onClick={() => onSwitchTab("rules")} sx={{ p: 0, minWidth: 0, ml: 0.5, fontSize: 12.5, fontWeight: 800, color: RED, verticalAlign: "baseline" }}>「游戏规则」</Button> : "「游戏规则」"}
+                    ，高频疑问见
+                    {onSwitchTab ? <Button size="small" onClick={() => onSwitchTab("faq")} sx={{ p: 0, minWidth: 0, ml: 0.5, fontSize: 12.5, fontWeight: 800, color: RED, verticalAlign: "baseline" }}>「常见问题」</Button> : "「常见问题」"}。
+                </Note>
             </Box>
         </>
     );
 }
 
-export default function BigTwoGuide({ open, onToggle, tab = "offline", onTabChange, onCreate }) {
+function FaqGuide() {
+    return (
+        <Box>
+            <GuideSectionTitle>常见问题 FAQ</GuideSectionTitle>
+            <Stack spacing={1.25}>
+                {FAQ_ITEMS.map(item => (
+                    <Box key={item.q} sx={{ p: 1.5, borderRadius: 2, border: "1px solid #f0e4e0", bgcolor: "#fffcfb" }}>
+                        <Stack direction="row" spacing={1} alignItems="flex-start">
+                            <Box sx={{ px: 0.7, py: 0.1, mt: 0.15, borderRadius: 1, bgcolor: RED, color: "#fff", fontSize: 11.5, fontWeight: 900, flexShrink: 0 }}>Q</Box>
+                            <Typography sx={{ fontWeight: 900, fontSize: 14, color: "#102033", lineHeight: 1.5 }}>{item.q}</Typography>
+                        </Stack>
+                        <Typography sx={{ mt: 0.75, pl: 3.5, fontSize: 13, color: "#33445a", lineHeight: 1.7 }}>{item.a}</Typography>
+                    </Box>
+                ))}
+            </Stack>
+        </Box>
+    );
+}
+
+export default function BigTwoGuide({ open, onToggle, tab = "rules", onTabChange, onCreate }) {
     const navigate = useNavigate();
+    const activeTab = MODE_TABS.some(item => item.value === tab) ? tab : "rules";
     return (
         <Paper elevation={0} sx={{ mb: 2.5, borderRadius: "12px", border: "1px solid #dfe7f0", overflow: "hidden", bgcolor: "#fff" }}>
             <Stack direction="row" alignItems="center" spacing={1.25} sx={{ px: { xs: 2, md: 3 }, py: 1.75, borderBottom: open ? "1px solid #f3e6e2" : 0, bgcolor: "#fffaf8" }}>
                 <AutoStoriesOutlinedIcon sx={{ color: RED }} />
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Typography sx={{ fontWeight: 900, color: "#102033" }}>锄大D指南</Typography>
-                    {!open && <Typography sx={{ fontSize: 12.5, color: "#8491a3" }} noWrap>线下记分（有纸牌）和线上对局（没带纸牌）分别怎么玩</Typography>}
+                    {!open && <Typography sx={{ fontSize: 12.5, color: "#8491a3" }} noWrap>游戏规则、如何开启线下记分 / 线上对局及常见问题</Typography>}
                 </Box>
                 <Button size="small" color="secondary" onClick={onToggle} endIcon={open ? <ExpandLessIcon /> : <ExpandMoreIcon />} sx={{ flexShrink: 0 }}>
                     {open ? "收起" : "展开指南"}
                 </Button>
             </Stack>
             <Collapse in={open} unmountOnExit>
-                <Tabs value={tab} onChange={(_, value) => onTabChange?.(value)} variant="fullWidth"
+                <Tabs value={activeTab} onChange={(_, value) => onTabChange?.(value)} variant="fullWidth"
                     sx={{ borderBottom: "1px solid #f3e6e2", "& .MuiTabs-indicator": { bgcolor: RED, height: 3 } }}>
                     {MODE_TABS.map(item => (
                         <Tab key={item.value} value={item.value}
-                            label={<Box sx={{ lineHeight: 1.25 }}><Box component="span" sx={{ display: "block", fontWeight: 900, fontSize: 14 }}>{item.label}</Box><Box component="span" sx={{ display: "block", fontSize: 11.5, opacity: 0.8 }}>{item.sub}</Box></Box>}
-                            sx={{ minHeight: 54, textTransform: "none", color: "#66758a", "&.Mui-selected": { color: RED, bgcolor: "#fff6f3" } }} />
+                            label={<Box sx={{ lineHeight: 1.2 }}><Box component="span" sx={{ display: "block", fontWeight: 900, fontSize: { xs: 12.5, sm: 14 } }}>{item.label}</Box><Box component="span" sx={{ display: "block", fontSize: { xs: 10.5, sm: 11.5 }, opacity: 0.8 }}>{item.sub}</Box></Box>}
+                            sx={{ minWidth: 0, px: { xs: 0.5, sm: 1.5 }, minHeight: 54, textTransform: "none", color: "#66758a", "&.Mui-selected": { color: RED, bgcolor: "#fff7f5" } }} />
                     ))}
                 </Tabs>
                 <Box sx={{ px: { xs: 2, md: 3 }, py: { xs: 2.5, md: 3 }, maxWidth: 860, mx: "auto" }}>
-                    {tab === "online" ? <OnlineGuide onCreate={onCreate} /> : <OfflineGuide />}
+                    {activeTab === "rules" && <RulesGuide onSwitchTab={onTabChange} />}
+                    {activeTab === "offline" && <OfflineGuide onCreate={onCreate} onSwitchTab={onTabChange} />}
+                    {activeTab === "online" && <OnlineGuide onCreate={onCreate} onSwitchTab={onTabChange} />}
+                    {activeTab === "faq" && <FaqGuide />}
 
                     {/* 结尾：号召 + 网址 + 关注作者 + 更多玩法 */}
-                    <Stack alignItems="center" spacing={0.6} sx={{ mt: 4, pt: 3, borderTop: "1px dashed #f0d6ce", textAlign: "center" }}>
-                        <Typography sx={{ fontSize: 15, fontWeight: 900, color: "#102033" }}>{tab === "online" ? "叫上朋友，没带牌也能开一桌" : "叫上牌友，下次打牌就用它记分吧"}</Typography>
+                    <Stack alignItems="center" spacing={0.6} sx={{ mt: 4, pt: 3, borderTop: "1px dashed #e6d7d3", textAlign: "center" }}>
+                        <Typography sx={{ fontSize: 15, fontWeight: 900, color: "#102033" }}>{activeTab === "online" ? "叫上朋友，没带牌也能开一桌" : "叫上牌友，下次锄大D就用它记分吧"}</Typography>
                         <Typography sx={{ fontSize: 13, color: "#66758a" }}>记住网址，手机浏览器打开就能用</Typography>
                         <Typography sx={{ fontSize: 14, fontWeight: 900, color: RED }}>{siteInfo.siteUrl}</Typography>
                         <Typography sx={{ pt: 1, fontSize: 13, color: "#66758a" }}>觉得好用？关注作者、提建议，就是对我最好的鼓励～</Typography>
