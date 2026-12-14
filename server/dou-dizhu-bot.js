@@ -25,7 +25,7 @@ const BOT_EXPLANATION = [
     '普通：先把整手牌拆成最少的几手，同样手数时单牌越少越好（不一定拆出最长的顺子）。首出先调小单，小对更多时打小对，顺子、连对、三带后出，2、王和大对留着收回出牌权；对手只剩 1 张不出单、剩 2 张不出对。拆开连对等牌后大牌还在手里也会拆着压。队友出的牌不压；地主上家（门板）用 Q 以上顶住地主和队友的小单小对，自己首出时（小牌还有 3 手以上）出 9 到 J 的中等单张或对子逼地主拿大牌；地主下家用刚好大一点的小牌过；对手快出完时会顶大牌或用炸弹。',
     '配合与收尾（普通、困难）：当地主时同点数先出底牌那几张；剩一个炸弹加一两手牌时先出别的牌，炸弹留到最后出才翻倍，有人压就炸回来收尾；队友报单送最小单张、报双送最小对子；地主刚在 10 以下的小对子（或小单）上不出，农民首出优先打这种牌型。不越级出大王：外面还有小王、对方又不急时，单张 2 及以下不拿大王去压（压 A 以下有 2 就用 2），大王留着管小王；地主牌力不够（小牌比大牌多三手以上）时也不拿王去打农民的单张 2。',
     '算牌接管（普通、困难）：用“牌堆减去自己的手牌和桌上出过的牌”推算外面还剩什么。如果压上这手后外面没人要得起，剩下的牌也最多只有一手可能被压，就直接接管一路出完。',
-    '困难：在普通的基础上更细地记牌，判断哪手牌外面除了炸弹已经没人要得起，残局时先打这种牌收回出牌权。当地主时看两个农民里剩得最少的那家，快走完就提前拦。当农民时判断主跑：队友剩 6 张以内又比自己少 3 张以上，就盯着地主压，队友紧接在自己后面时首出送小单小对；地主下家在队友剩 3-5 张时留着最小的单张或对子准备送牌；地主刚对队友的小对子不出、自己小对子又齐时，接过队友的对子自己带。门板会卡牌：从亮过的底牌和队友出过的牌推算地主手里一定有的牌，队友出 J 以上的单张或对子时顶一手不小于它的牌。',
+    '困难：在普通的基础上更细地记牌，判断哪手牌外面除了炸弹已经没人要得起，残局时先打这种牌收回出牌权。当地主时看两个农民里剩得最少的那家，快走完就提前拦。当农民时判断主跑与门板传牌配合：队友剩 6 张以内又比自己少 3 张以上，就盯着地主压，队友紧接在自己后面时首出送小单小对；地主下家在队友剩 3-5 张时留着最小的单张或对子准备送牌；门板扛牌后若顺跑位未接，除非自己有炸弹或牌型整齐能主动跑牌，否则不直接放小单给地主，而是逐级降低单张点位甚至拆中高对子传牌让队友接，顺跑位看懂传牌信号且手牌可攻时也会主动接过牌权；地主刚对队友的小对子不出、自己小对子又齐时，接过队友的对子自己带。门板会卡牌：从亮过的底牌和队友出过的牌推算地主手里一定有的牌，队友出 J 以上的单张或对子时顶一手不小于它的牌。',
     '托管时用最简单的打法：不叫分、不加倍；轮到自己首出就出最小的一张单牌，跟牌时有能压过的就出符合规则的最小一手（炸弹最后考虑），压不了就不出。每一步的理由都写在出牌记录里。',
 ];
 
@@ -334,22 +334,152 @@ function isControl(combo) {
     return false;
 }
 
-// 某座位在别人领出的哪些牌型上选择过“不出”（只看公开的出牌记录）。用来推断地主不舒服的牌型。
+// 从历史记录条目安全解析牌型（兼容单测中未预填 combo 的出牌记录）。
+function historyCombo(entry, wildRank = null) {
+    if (!entry || entry.action !== 'play') return null;
+    if (entry.combo) return entry.combo;
+    if (!Array.isArray(entry.cards) || !entry.cards.length) return null;
+    const options = identify(entry.cards, wildRank);
+    if (!options.length) return null;
+    return options.sort((a, b) => (b.bombTier || 0) - (a.bombTier || 0) || b.mainRank - a.mainRank)[0];
+}
+
+function playPassEvents(view) {
+    return (view.hand.history || []).filter(item => item.action === 'play' || item.action === 'pass');
+}
+
+// 某座位在别人领出的哪些牌型上选择过“不出”（只看公开的出牌记录）。用来推断地主不舒服的牌型或队友已顶不住的牌型。
 function passedTypes(view, seat, maxRank = 10) {
+    const wildRank = wildRankOf(view);
     const types = new Set();
     let lead = null;
+    let leadCombo = null;
     let passes = 0;
     (view.hand.history || []).forEach(item => {
         if (item.action === 'play') {
             lead = item;
+            leadCombo = historyCombo(item, wildRank);
             passes = 0;
         } else if (item.action === 'pass' && lead) {
-            if (item.seat_index === seat && lead.seat_index !== seat && lead.combo && lead.combo.mainRank <= maxRank) types.add(lead.combo.type);
+            if (item.seat_index === seat && lead.seat_index !== seat && leadCombo && leadCombo.mainRank <= maxRank) types.add(leadCombo.type);
             passes += 1;
-            if (passes >= 2) { lead = null; passes = 0; }
+            if (passes >= 2) { lead = null; leadCombo = null; passes = 0; }
         }
     });
     return types;
+}
+
+// 识别门板是否刚扛住上一轮牌而地主与顺跑位均未接牌（公开历史最后三步：门板出牌 → 另外两家各 pass）。
+function doorPrevHoldInfo(view, wildRank) {
+    const mySeat = view.me.seat_index;
+    const events = playPassEvents(view);
+    if (events.length < 3) return { held: false, prevCombo: null, prevSingleRank: null, continuedStepDown: false };
+    const lastPlay = events[events.length - 3];
+    const passA = events[events.length - 2];
+    const passB = events[events.length - 1];
+    if (
+        lastPlay.action !== 'play' || lastPlay.seat_index !== mySeat
+        || passA.action !== 'pass' || passB.action !== 'pass'
+        || passA.seat_index === mySeat || passB.seat_index === mySeat
+    ) {
+        return { held: false, prevCombo: null, prevSingleRank: null, continuedStepDown: false };
+    }
+    const prevCombo = historyCombo(lastPlay, wildRank);
+    const prevSingleRank = prevCombo?.type === 'single' ? prevCombo.mainRank : null;
+    let continuedStepDown = false;
+    if (prevSingleRank !== null && events.length >= 6) {
+        const earlierPlay = events[events.length - 6];
+        const ep1 = events[events.length - 5];
+        const ep2 = events[events.length - 4];
+        if (
+            earlierPlay.action === 'play' && earlierPlay.seat_index === mySeat
+            && ep1.action === 'pass' && ep2.action === 'pass'
+            && ep1.seat_index !== mySeat && ep2.seat_index !== mySeat
+        ) {
+            const earlierCombo = historyCombo(earlierPlay, wildRank);
+            if (earlierCombo?.type === 'single' && earlierCombo.mainRank > prevSingleRank) continuedStepDown = true;
+        }
+    }
+    return { held: true, prevCombo, prevSingleRank, continuedStepDown };
+}
+
+// 顺跑位视角：识别门板当前这手单牌是否是扛牌无人接后的主动降点传牌（或扛牌后主动首出中位单传牌）。
+function didDoorStepDownForRunner(view, lead, wildRank) {
+    if (!lead || lead.combo.type !== 'single') return { steppedDown: false, fromRank: null, doorFreeLead: false };
+    const doorSeat = lead.seat_index;
+    const events = playPassEvents(view);
+    let prevIdx = -1;
+    if (
+        events.length >= 5
+        && events[events.length - 1].action === 'pass'
+        && events[events.length - 2].action === 'play'
+        && events[events.length - 2].seat_index === doorSeat
+    ) {
+        prevIdx = events.length - 5;
+    } else if (
+        events.length >= 4
+        && events[events.length - 1].action === 'play'
+        && events[events.length - 1].seat_index === doorSeat
+    ) {
+        prevIdx = events.length - 4;
+    } else if (
+        events.length >= 3
+        && events[events.length - 1].action === 'pass'
+        && events[events.length - 2].action === 'pass'
+    ) {
+        prevIdx = events.length - 3;
+    }
+    if (prevIdx < 0) return { steppedDown: false, fromRank: null, doorFreeLead: false };
+    const prevPlay = events[prevIdx];
+    const p1 = events[prevIdx + 1];
+    const p2 = events[prevIdx + 2];
+    if (
+        prevPlay.action !== 'play' || prevPlay.seat_index !== doorSeat
+        || p1.action !== 'pass' || p2.action !== 'pass'
+        || p1.seat_index === doorSeat || p2.seat_index === doorSeat
+    ) {
+        return { steppedDown: false, fromRank: null, doorFreeLead: false };
+    }
+    const prevCombo = historyCombo(prevPlay, wildRank);
+    if (prevCombo?.type === 'single' && prevCombo.mainRank >= 9 && prevCombo.mainRank <= RANK_BIG_JOKER && lead.combo.mainRank < prevCombo.mainRank) {
+        return { steppedDown: true, fromRank: prevCombo.mainRank, doorFreeLead: true };
+    }
+    return { steppedDown: false, fromRank: null, doorFreeLead: true };
+}
+
+// 评估手牌进攻条件：是否持有炸弹/王炸，以及牌型整齐度（手数少、散小单极少、有大牌控制或大牌型组合支撑）。
+function assessHandStructure(hand, decomposition, wildRank, unbeatableFn = () => false) {
+    const hasBomb = decomposition.some(item => isBombLike(item.combo))
+        || generatePlays(hand, wildRank).some(play => isBombLike(play.combo));
+    const totalTurns = decomposition.length;
+    const nonBombs = decomposition.filter(item => !isBombLike(item.combo));
+    const strongGroups = nonBombs.filter(item => isControl(item.combo) || unbeatableFn(item));
+    const strongCount = strongGroups.length;
+    const singleControls = strongGroups.filter(item => item.combo.type === 'single').length;
+    const weakGroups = nonBombs.filter(item => !isControl(item.combo) && !unbeatableFn(item));
+    const weakSingles = weakGroups.filter(item => item.combo.type === 'single');
+    const lowSingles = weakSingles.filter(item => item.combo.mainRank <= 7);
+    const structuredCount = nonBombs.filter(item => !['single', 'pair'].includes(item.combo.type)).length;
+    const isNeat = (
+        totalTurns <= 2
+        || (totalTurns <= 3 && weakSingles.length <= 1)
+        || (weakGroups.length <= strongCount && singleControls >= 1 && lowSingles.length <= 1)
+        || (totalTurns <= 4 && singleControls >= 1 && weakSingles.length <= 1)
+        || (totalTurns <= 4 && structuredCount >= 2 && weakSingles.length <= 1)
+        || (totalTurns <= 5 && singleControls >= 1 && structuredCount >= 2 && weakSingles.length <= 1)
+    );
+    return {
+        hasBomb,
+        isNeat,
+        canSelfAttack: hasBomb || isNeat,
+        totalTurns,
+        strongCount,
+        singleControls,
+        weakGroups,
+        weakSingles,
+        lowSingles,
+        structuredCount,
+    };
 }
 
 // 农民推断地主手里一定有的牌，按点数计张数（只用公开信息）：
@@ -496,6 +626,10 @@ function decidePlay(view, level = 'normal') {
         }
         // 首出先解决没有掌控力的小牌：小单多就调单，小对更多就打对；顺子、连对、三带这类不容易被压的牌后出，大牌留着收回出牌权
         let weak = candidates.filter(item => !isControl(item.combo));
+        // 困难农民癞子玩法：纯癞子单张/对子留到后面配牌，只要还有非癞子的弱牌就不先把癞子当普通小单小对打掉
+        if (hard && !isLandlord && wildRank !== null && weak.some(item => item.combo.mainRank !== wildRank)) {
+            weak = weak.filter(item => item.combo.mainRank !== wildRank);
+        }
         // 困难：我是地主下家、队友（紧跟在我后面）剩 3-5 张时，留住最小的单张和对子，等队友报单报双时送他走
         let keepNote = '';
         const teammateLeft = teammate === null ? 0 : cardCount(view, teammate);
@@ -521,6 +655,92 @@ function decidePlay(view, level = 'normal') {
             // 门板（地主上家）首出：下家就是地主，出小单小对地主随手就过。手里小牌还有 3 手以上时，出同类里 9 到 J 的中等牌，
             // 逼地主拿大牌，地主不要就把牌权留在农民这边。基准：普通、困难农民胜率持平到 +0.5 个百分点，平均得分都上升。
             const isDoorSeat = !isLandlord && mySeat === (landlord + 2) % 3;
+            const isRunnerSeat = !isLandlord && mySeat === (landlord + 1) % 3;
+            if (hard && isDoorSeat) {
+                const landlordCards = cardCount(view, landlord);
+                const teammateCards = teammate === null ? 0 : cardCount(view, teammate);
+                const handInfo = assessHandStructure(hand, decomposition, wildRank, unbeatable);
+                const holdInfo = doorPrevHoldInfo(view, wildRank);
+                const notWild = rank => wildRank === null || rank !== wildRank;
+
+                // 例外放行：门板有炸弹兜底（手数不至于极散）或手牌整齐度高时，允许按自己节奏走小单跑牌（不被门板常规 9-J 中等牌规则拦住）。
+                const selfRunSmallSingle = handInfo.isNeat || (handInfo.hasBomb && handInfo.totalTurns <= 5);
+                if (holdInfo.held && selfRunSmallSingle && !usePairs && smallSingles.length && lowest(smallSingles).combo.mainRank <= 7) {
+                    const choice = lowest(smallSingles);
+                    const selfReason = handInfo.hasBomb
+                        ? `${dodgeNote}门板手里有炸弹兜底抢回牌权，先走小${choice.combo.label}按自己节奏进攻`
+                        : `${dodgeNote}门板牌型整齐（共 ${handInfo.totalTurns} 手），直接出小${choice.combo.label}主动跑牌`;
+                    return playAction(choice, selfReason);
+                }
+
+                // 门板无炸弹且牌型不够整齐：扛牌后顺跑位未接且原本要出单牌时，严禁直接放小单给地主，应逐步降低点位甚至拆中高对传牌让队友接。
+                if (!handInfo.canSelfAttack && !usePairs && landlordCards > 1 && teammateCards > 1) {
+                    if (holdInfo.held && holdInfo.prevSingleRank !== null && holdInfo.prevSingleRank >= 8 && holdInfo.prevSingleRank <= RANK_BIG_JOKER && handInfo.weakSingles.length >= 1) {
+                        const prevRank = holdInfo.prevSingleRank;
+                        const ceiling = prevRank >= RANK_TWO ? 12 : Math.min(prevRank - 1, 13);
+                        let stepSingles = smallSingles
+                            .filter(item => item.combo.mainRank >= 8 && item.combo.mainRank <= ceiling && notWild(item.combo.mainRank))
+                            .sort((a, b) => b.combo.mainRank - a.combo.mainRank);
+                        if (!stepSingles.length && prevRank >= RANK_TWO && notWild(13)) {
+                            stepSingles = smallSingles.filter(item => item.combo.mainRank === 13);
+                        }
+                        if (stepSingles.length) {
+                            const pick = stepSingles[0];
+                            const stepWord = holdInfo.continuedStepDown ? '继续' : '逐步';
+                            return playAction(pick, `门板刚用单张 ${RANK_LABELS[prevRank]} 扛牌后顺跑位未接，手牌不整且无炸弹，${stepWord}降点出${pick.combo.label}尝试让队友接牌`);
+                        }
+                        if (handInfo.lowSingles.length >= 1 && lowest(smallSingles).combo.mainRank <= 6 && landlordCards > 2 && teammateCards > 2) {
+                            let splittablePairs = decomposition
+                                .filter(item => item.combo.type === 'pair' && item.combo.mainRank >= 9 && item.combo.mainRank <= ceiling && notWild(item.combo.mainRank))
+                                .sort((a, b) => b.combo.mainRank - a.combo.mainRank);
+                            if (!splittablePairs.length && prevRank >= RANK_TWO && notWild(13)) {
+                                splittablePairs = decomposition.filter(item => item.combo.type === 'pair' && item.combo.mainRank === 13);
+                            }
+                            if (!splittablePairs.length && prevRank >= RANK_TWO && notWild(14)) {
+                                splittablePairs = decomposition.filter(item => item.combo.type === 'pair' && item.combo.mainRank === 14);
+                            }
+                            if (splittablePairs.length) {
+                                const pairToSplit = splittablePairs[0];
+                                const splitCard = pairToSplit.cards[0];
+                                const splitCombo = identify([splitCard], wildRank)[0];
+                                if (splitCombo) {
+                                    return playAction(
+                                        { cards: [splitCard], combo: splitCombo },
+                                        `门板刚用单张 ${RANK_LABELS[prevRank]} 扛牌后顺跑位未接，手里无合适中高单且无炸弹，主动拆${pairToSplit.combo.label}降点出${splitCombo.label}让队友接牌`,
+                                    );
+                                }
+                            }
+                        }
+                        if (ceiling >= 7 && notWild(7) && smallSingles.some(item => item.combo.mainRank <= 6)) {
+                            const single7 = smallSingles.find(item => item.combo.mainRank === 7);
+                            if (single7) {
+                                return playAction(single7, `门板扛牌后顺跑位未接，继续降点到${single7.combo.label}顶住小牌，尝试让队友接牌`);
+                            }
+                        }
+                    }
+                }
+            }
+            // 困难顺跑位对称意识：若自己牌型不整且无炸弹，门板此前已在单张上顶不住（pass 过 <= J 单张）且地主剩牌不多时，不盲目放小单直通地主
+            if (hard && isRunnerSeat && teammate !== null) {
+                const landlordCards = cardCount(view, landlord);
+                const teammateCards = cardCount(view, teammate);
+                const handInfo = assessHandStructure(hand, decomposition, wildRank, unbeatable);
+                if (
+                    !handInfo.canSelfAttack
+                    && !usePairs && smallSingles.length && lowest(smallSingles).combo.mainRank <= 7
+                    && landlordCards >= 2 && landlordCards <= 5 && teammateCards > 2
+                    && passedTypes(view, teammate, 11).has('single')
+                ) {
+                    if (smallPairs.length && landlordCards !== 2) {
+                        const pairChoice = lowest(smallPairs);
+                        return playAction(pairChoice, `门板此前单张已顶不住、地主只剩 ${landlordCards} 张，顺跑位不盲目放小单，改出${pairChoice.combo.label}控场配合`);
+                    }
+                    const midSingle = lowest(smallSingles.filter(item => item.combo.mainRank >= 9 && (wildRank === null || item.combo.mainRank !== wildRank)));
+                    if (midSingle) {
+                        return playAction(midSingle, `门板此前单张已顶不住、地主只剩 ${landlordCards} 张，顺跑位不放小单送地主，出${midSingle.combo.label}稳住牌路`);
+                    }
+                }
+            }
             if (isDoorSeat && minOpponentCards > 2 && smallSingles.length + smallPairs.length >= 3) {
                 const mid = lowest((usePairs ? smallPairs : smallSingles).filter(item => item.combo.mainRank >= 9 && item.combo.mainRank <= 11));
                 if (mid) return playAction(mid, `${dodgeNote}${keepNote}我是地主上家（门板），下家就是地主，不出小牌让他随手过，出中等的${mid.combo.label}逼地主拿大牌，地主不要牌权就留在农民这边`);
@@ -575,15 +795,69 @@ function decidePlay(view, level = 'normal') {
                 }
             }
         }
+        const restTurns = play => {
+            const rest = without(hand, play.cards);
+            return rest.length ? bestDecomposition(rest, splitOptions).length : 0;
+        };
         if (isDoor && lead.combo.mainRank <= 10 && ['single', 'pair'].includes(lead.combo.type) && cardCount(view, teammate) > 2 && landlordCards > 2) {
             const top = topPlay(teamScored());
             if (top && top.play.combo.mainRank >= 12) {
                 return playAction(top.play, `我是地主上家（门板），队友出小${lead.combo.type === 'single' ? '单' : '对'}，地主马上要跟，先顶上${top.play.combo.label}逼地主出大牌`);
             }
+            if (hard && hand.length <= 6 && hand.length <= cardCount(view, teammate) - 3) {
+                const takeFeed = teamScored()
+                    .filter(item => item.delta <= 0 && item.play.combo.mainRank <= 14 && restTurns(item.play) <= 1)
+                    .sort((a, b) => restTurns(a.play) - restTurns(b.play) || a.play.combo.mainRank - b.play.combo.mainRank)[0];
+                if (takeFeed) {
+                    return playAction(takeFeed.play, `我是主跑（只剩 ${hand.length} 张），接过队友送来的${lead.combo.label}，用${takeFeed.play.combo.label}继续冲刺`);
+                }
+            }
         }
-        // 困难：地主刚刚对队友的小对子不出，我手里小对子又齐（拆好的牌里小对子不少于小单），就把队友的对子接过来，自己带对子的牌路
+        // 困难顺跑位接应门板：门板扛牌后主动降点出单张传牌且地主未压时，顺跑位若看懂降点信号且自身手牌可攻/顺手，主动接过进攻权
         const history = view.hand.history || [];
         const landlordJustPassed = history.length > 0 && history[history.length - 1].action === 'pass' && history[history.length - 1].seat_index === landlord;
+        if (hard && !isDoor && lead.combo.type === 'single') {
+            const doorCards = cardCount(view, teammate);
+            const stepSignal = didDoorStepDownForRunner(view, lead, wildRank);
+            const isStepDown = stepSignal.steppedDown && lead.combo.mainRank >= 7 && lead.combo.mainRank <= 13;
+            if (doorCards >= 5 && isStepDown) {
+                const myInfo = assessHandStructure(hand, decomposition, wildRank, unbeatable);
+                const runnerStrong = (
+                    myInfo.canSelfAttack
+                    || (myInfo.totalTurns <= 5 && myInfo.lowSingles.length <= 2 && (myInfo.strongCount >= 1 || myInfo.structuredCount >= 1))
+                    || (myInfo.totalTurns <= 8 && myInfo.lowSingles.length <= 1 && myInfo.strongCount >= 1 && myInfo.structuredCount >= 1 && myInfo.weakSingles.length <= Math.floor(myInfo.totalTurns / 2))
+                );
+                const shouldTake = (
+                    runnerStrong
+                    || (myInfo.totalTurns <= 6 && myInfo.lowSingles.length <= 2 && (myInfo.strongCount >= 1 || myInfo.structuredCount >= 1))
+                    || (lead.combo.mainRank <= 10 && myInfo.totalTurns <= 7 && myInfo.lowSingles.length <= 3 && (myInfo.strongCount >= 1 || myInfo.structuredCount >= 1 || myInfo.weakGroups.length <= 5))
+                );
+                if (shouldTake) {
+                    const maxDelta = (myInfo.hasBomb || myInfo.totalTurns <= 4) ? 1 : 0;
+                    const allowAce = runnerStrong;
+                    const candidatesTake = teamScored()
+                        .filter(item => {
+                            if (item.play.combo.type !== 'single') return false;
+                            const rank = item.play.combo.mainRank;
+                            if (rank > 14) return false;
+                            if (wildRank !== null && cardRank(item.play.cards[0]) === wildRank) return false;
+                            if (item.delta > maxDelta) return false;
+                            if (item.delta > 0 && rank > 13) return false;
+                            if (rank === 14 && !allowAce) return false;
+                            return true;
+                        })
+                        .sort((a, b) => a.delta - b.delta || restTurns(a.play) - restTurns(b.play) || a.play.combo.mainRank - b.play.combo.mainRank);
+                    if (candidatesTake.length) {
+                        const take = candidatesTake[0];
+                        return playAction(
+                            take.play,
+                            `门板从单张 ${RANK_LABELS[stepSignal.fromRank]} 降点出${lead.combo.label}传牌，顺跑位领会意图，用${take.play.combo.label}主动接过牌权进攻`,
+                        );
+                    }
+                }
+            }
+        }
+        // 困难：地主刚刚对队友的小对子不出，我手里小对子又齐（拆好的牌里小对子不少于小单），就把队友的对子接过来，自己带对子的牌路
         if (hard && lead.combo.type === 'pair' && lead.combo.mainRank <= 10 && landlordJustPassed && cardCount(view, teammate) > 8) {
             const weakGroups = decomposition.filter(item => !isControl(item.combo));
             const myPairs = weakGroups.filter(item => item.combo.type === 'pair');

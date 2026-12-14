@@ -425,3 +425,260 @@ test('the door seat leads a middle single (9-J) instead of the smallest; the oth
     const other = bot.decide(playingView({ me: cards, mySeat: 1, landlord: 0, counts: [17, 8, 17] }), 'normal');
     assert.deepEqual(ranksOf(other.cards), [3]);
 });
+
+test('hard door seat after holding a trick and runner passing steps down mid-high singles instead of leading a low single', () => {
+    const play = (cards, seat, wild = null) => ({ seat_index: seat, action: 'play', cards, combo: identify(cards, wild)[0] });
+    const pass = seat => ({ seat_index: seat, action: 'pass' });
+
+    // 门板（座位 2）刚用 A 顶住地主（座位 0），地主和顺跑位（座位 1）均 pass；门板牌不整且无炸弹，手里有 3、5、Q 和小对 → 降点出 Q，绝不出 3
+    const afterAceHistory = [play(hand(4), 0), pass(1), play(hand(14), 2), pass(0), pass(1)];
+    const messyWithQueen = hand(3, 5, 12, 6, 6, 8, 8);
+    const stepToQueen = bot.decide(playingView({
+        me: messyWithQueen, mySeat: 2, landlord: 0, counts: [14, 15, 7], history: afterAceHistory,
+    }), 'hard');
+    assert.equal(stepToQueen.action, 'play');
+    assert.deepEqual(ranksOf(stepToQueen.cards), [12], '从 A 逐步降点到 Q，不能直接丢小单 3');
+    assert.match(stepToQueen.reason, /降点/);
+
+    // 门板刚顶 K 后顺跑位不接，手里同时有 J 和 9 和小单 3、5 → 按阶梯从高到低先降到 J（高于 9、低于 K）
+    const afterKingHistory = [play(hand(6), 0), pass(1), play(hand(13), 2), pass(0), pass(1)];
+    const messyWithJackAndNine = hand(3, 5, 9, 11, 6, 6, 7, 7);
+    const stepToJack = bot.decide(playingView({
+        me: messyWithJackAndNine, mySeat: 2, landlord: 0, counts: [14, 15, 8], history: afterKingHistory,
+    }), 'hard');
+    assert.equal(stepToJack.action, 'play');
+    assert.deepEqual(ranksOf(stepToJack.cards), [11], '从 K 阶梯降点先出 J');
+
+    // 门板刚用小王（16）或 2（15）扛住地主大牌后顺跑位不接，手里无 8-Q 单张但有单张 K 和小单 3、5 → 降点出 K，不直接跳小单 3
+    const afterJokerHistory = [play(hand(15), 0), pass(1), play([c(16)], 2), pass(0), pass(1)];
+    const messyWithKing = hand(3, 5, 13, 6, 6, 8, 8);
+    const stepFromJokerToKing = bot.decide(playingView({
+        me: messyWithKing, mySeat: 2, landlord: 0, counts: [13, 15, 7], history: afterJokerHistory,
+    }), 'hard');
+    assert.equal(stepFromJokerToKing.action, 'play');
+    assert.deepEqual(ranksOf(stepFromJokerToKing.cards), [13], '小王扛牌后无 8-Q 单张时降点出单 K，不丢小单 3');
+});
+
+test('hard door seat splits a mid-high pair (QQ/JJ/1010/AA) to pass lead when it has no mid-high single, bomb, or neat structure', () => {
+    const play = (cards, seat) => ({ seat_index: seat, action: 'play', cards, combo: identify(cards)[0] });
+    const pass = seat => ({ seat_index: seat, action: 'pass' });
+
+    // 门板顶 K 后顺跑位 pass：无 8-Q 单张，只有小单 3、5 与对 QQ、小对 66 → 拆对 QQ 出单 Q 传牌，不出小单 3
+    const afterKing = [play(hand(4), 0), pass(1), play(hand(13), 2), pass(0), pass(1)];
+    const splitQueenView = playingView({
+        me: hand(3, 5, 12, 12, 6, 6), mySeat: 2, landlord: 0, counts: [13, 14, 6], history: afterKing,
+    });
+    const splitQueen = bot.decide(splitQueenView, 'hard');
+    assert.equal(splitQueen.action, 'play');
+    assert.deepEqual(ranksOf(splitQueen.cards), [12], '主动拆对 QQ 出单 Q');
+    assert.match(splitQueen.reason, /拆对子 QQ/);
+
+    // 门板顶 Q 后顺跑位 pass：手里有对 KK（高于 Q 不可降）与对 1010（低于 Q）和小单 3、4 → 拆低于 Q 的对 1010 出单 10
+    const afterQueen = [play(hand(5), 0), pass(1), play(hand(12), 2), pass(0), pass(1)];
+    const splitTen = bot.decide(playingView({
+        me: hand(3, 4, 6, 10, 10, 13, 13), mySeat: 2, landlord: 0, counts: [13, 14, 7], history: afterQueen,
+    }), 'hard');
+    assert.equal(splitTen.action, 'play');
+    assert.deepEqual(ranksOf(splitTen.cards), [10], '按上一轮 Q 向下挑最近可拆对 1010 出单 10');
+    assert.match(splitTen.reason, /拆对子 10 10/);
+
+    // 门板用 2 扛牌后顺跑位 pass：手里无 8-K 单/对，只有对 AA 和小单 3、5、小对 66 → 允许拆 AA 出单 A，不丢小单 3
+    const afterTwo = [play(hand(14), 0), pass(1), play(hand(15), 2), pass(0), pass(1)];
+    const splitAce = bot.decide(playingView({
+        me: hand(3, 5, 14, 14, 6, 6), mySeat: 2, landlord: 0, counts: [12, 14, 6], history: afterTwo,
+    }), 'hard');
+    assert.equal(splitAce.action, 'play');
+    assert.deepEqual(ranksOf(splitAce.cards), [14]);
+});
+
+test('hard door seat steps down continuously across multiple rounds without getting stuck or cliff-dropping to 3', () => {
+    const play = (cards, seat) => ({ seat_index: seat, action: 'play', cards, combo: identify(cards)[0] });
+    const pass = seat => ({ seat_index: seat, action: 'pass' });
+
+    // 第 1 轮刚顶 A 没人接 → 第 2 轮降到 Q → 同伴仍不接 → 第 3 轮拆 JJ 降到 J → 同伴仍不接 → 第 4 轮出单 9
+    const history1 = [play(hand(4), 0), pass(1), play(hand(14), 2), pass(0), pass(1)];
+    const cards1 = [c(3, 0), c(5, 0), c(9, 0), c(11, 0), c(11, 1), c(12, 0), c(6, 0), c(6, 1)];
+    const d1 = bot.decide(playingView({ me: cards1, mySeat: 2, landlord: 0, counts: [14, 15, 8], history: history1 }), 'hard');
+    assert.deepEqual(ranksOf(d1.cards), [12], '第一级从 A 降到 Q');
+
+    const cards2 = cards1.filter(id => id !== d1.cards[0]);
+    const history2 = [...history1, play(d1.cards, 2), pass(0), pass(1)];
+    const d2 = bot.decide(playingView({ me: cards2, mySeat: 2, landlord: 0, counts: [14, 15, 7], history: history2 }), 'hard');
+    assert.deepEqual(ranksOf(d2.cards), [9], '第二级先用现成中单 9（不无故先拆 JJ）');
+
+    // 若没有现成中单 9，则从 A → Q → 拆 JJ 出 J → 过渡单 7，全程不跳 3
+    const chainCards1 = [c(3, 0), c(5, 0), c(7, 0), c(11, 0), c(11, 1), c(12, 0), c(6, 0), c(6, 1)];
+    const c1 = bot.decide(playingView({ me: chainCards1, mySeat: 2, landlord: 0, counts: [14, 15, 8], history: history1 }), 'hard');
+    assert.deepEqual(ranksOf(c1.cards), [12]);
+
+    const chainCards2 = chainCards1.filter(id => id !== c1.cards[0]);
+    const chainHist2 = [...history1, play(c1.cards, 2), pass(0), pass(1)];
+    const c2 = bot.decide(playingView({ me: chainCards2, mySeat: 2, landlord: 0, counts: [14, 15, 7], history: chainHist2 }), 'hard');
+    assert.deepEqual(ranksOf(c2.cards), [11], 'Q 仍无人接时拆 JJ 降到 J');
+    assert.match(c2.reason, /拆对子 JJ/);
+
+    const chainCards3 = chainCards2.filter(id => id !== c2.cards[0]);
+    const chainHist3 = [...chainHist2, play(c2.cards, 2), pass(0), pass(1)];
+    const c3 = bot.decide(playingView({ me: chainCards3, mySeat: 2, landlord: 0, counts: [14, 15, 6], history: chainHist3 }), 'hard');
+    assert.deepEqual(ranksOf(c3.cards), [7], 'J 仍无人接时继续降到 7（不直接出剩下的另一张 J，也不跳到 3）');
+});
+
+test('hard door seat exception: allows leading a small single when holding a bomb or a highly neat hand', () => {
+    const play = (cards, seat) => ({ seat_index: seat, action: 'play', cards, combo: identify(cards)[0] });
+    const pass = seat => ({ seat_index: seat, action: 'pass' });
+    const afterKing = [play(hand(4), 0), pass(1), play(hand(13), 2), pass(0), pass(1)];
+
+    // 1) 持有炸弹兜底：允许先出小单 3 按自己节奏进攻（即便手里也有 10 / Q）
+    const withBomb = hand(8, 8, 8, 8, 3, 5, 10, 6, 6);
+    const bombLead = bot.decide(playingView({
+        me: withBomb, mySeat: 2, landlord: 0, counts: [14, 14, 9], history: afterKing,
+    }), 'hard');
+    assert.equal(bombLead.action, 'play');
+    assert.deepEqual(ranksOf(bombLead.cards), [3]);
+    assert.match(bombLead.reason, /炸弹/);
+
+    // 2) 无炸弹但牌型整齐度高（顺子 5-9 + 对 JJ + 控制单 2 + 仅 1 张散小单 3，共 4 手）：不拆对 JJ，允许直接走小单 3
+    const neatHand = hand(3, 5, 6, 7, 8, 9, 11, 11, 15);
+    const neatLead = bot.decide(playingView({
+        me: neatHand, mySeat: 2, landlord: 0, counts: [14, 14, 9], history: afterKing,
+    }), 'hard');
+    assert.equal(neatLead.action, 'play');
+    assert.deepEqual(ranksOf(neatLead.cards), [3]);
+    assert.match(neatLead.reason, /牌型整齐/);
+});
+
+test('hard runner seat cooperates with door seat: actively takes over when playable, waits when scattered until rank drops', () => {
+    const play = (cards, seat) => ({ seat_index: seat, action: 'play', cards, combo: identify(cards)[0] });
+    const pass = seat => ({ seat_index: seat, action: 'pass' });
+
+    // 门板（座位 2）刚从 K 降点到单 10 传牌，地主（座位 0）pass：顺跑位（座位 1）牌较整时主动用 Q 接过牌权
+    const stepDownHistory = [
+        play(hand(4), 0), pass(1), play(hand(13), 2), pass(0), pass(1),
+        play(hand(10), 2), pass(0),
+    ];
+    const playableRunner = hand(4, 12, 6, 6, 7, 7, 7, 5, 15);
+    const takeDecision = bot.decide(playingView({
+        me: playableRunner, mySeat: 1, landlord: 0, counts: [13, 9, 11],
+        lead: { seat: 2, cards: hand(10) }, history: stepDownHistory,
+    }), 'hard');
+    assert.equal(takeDecision.action, 'play');
+    assert.deepEqual(ranksOf(takeDecision.cards), [12], '顺跑位主动用 Q 接过门板降点传来的 10');
+    assert.match(takeDecision.reason, /顺跑位/);
+
+    // 顺跑位手牌极散（无顺子、无三张、无炸弹、无控制大牌，多手散小牌仅一张孤 K）：门板出 J 时不乱接，暂 pass
+    const scatteredRunner = hand(3, 4, 8, 10, 13, 5, 5, 9, 9);
+    const scatteredDecision = bot.decide(playingView({
+        me: scatteredRunner, mySeat: 1, landlord: 0, counts: [13, 9, 11],
+        lead: { seat: 2, cards: hand(11) },
+        history: [play(hand(4), 0), pass(1), play(hand(13), 2), pass(0), pass(1), play(hand(11), 2), pass(0)],
+    }), 'hard');
+    assert.equal(scatteredDecision.action, 'pass', '顺跑位手牌极散时保留孤张 K，不盲目抢接');
+
+    // 顺跑位需要保 A：门板从 A 降到 Q 时顺跑位有 6 手（无控制大牌）只剩 A 能压 → 暂 pass 保 A；等门板再降到 9 时顺跑位用 10 顺手接过
+    const waitRunner = hand(3, 3, 4, 6, 8, 10, 14, 11, 11, 11);
+    const passOnQueen = bot.decide(playingView({
+        me: waitRunner, mySeat: 1, landlord: 0, counts: [13, 10, 11],
+        lead: { seat: 2, cards: hand(12) },
+        history: [play(hand(4), 0), pass(1), play(hand(14), 2), pass(0), pass(1), play(hand(12), 2), pass(0)],
+    }), 'hard');
+    assert.equal(passOnQueen.action, 'pass', '不轻易耗掉唯一的 A 去接门板的 Q');
+
+    const takeOnNine = bot.decide(playingView({
+        me: waitRunner, mySeat: 1, landlord: 0, counts: [13, 10, 10],
+        lead: { seat: 2, cards: hand(9) },
+        history: [
+            play(hand(4), 0), pass(1), play(hand(14), 2), pass(0), pass(1),
+            play(hand(12), 2), pass(0), pass(1),
+            play(hand(9), 2), pass(0),
+        ],
+    }), 'hard');
+    assert.equal(takeOnNine.action, 'play');
+    assert.deepEqual(ranksOf(takeOnNine.cards), [10], '门板继续降到 9 后，顺跑位顺手用 10 接牌并保住 A');
+
+    // 对称配合 1：顺跑位喂小单给主跑门板（门板接完只剩最后 1 手三带二可冲刺），门板主动用中单 10 接过来收尾；若门板只剩单 2 加两张散单（非必胜），则不耗 2 抢队友牌
+    const mainRunnerDoor = hand(10, 7, 7, 7, 4, 4);
+    const acceptFeed = bot.decide(playingView({
+        me: mainRunnerDoor, mySeat: 2, landlord: 0, counts: [12, 11, 6],
+        lead: { seat: 1, cards: hand(3) },
+    }), 'hard');
+    assert.equal(acceptFeed.action, 'play');
+    assert.deepEqual(ranksOf(acceptFeed.cards), [10], '主跑门板主动接过顺跑位喂来的小单 3');
+    assert.match(acceptFeed.reason, /主跑/);
+
+    const scatteredShortDoor = hand(15, 4, 7);
+    const holdTwoOnTeammate = bot.decide(playingView({
+        me: scatteredShortDoor, mySeat: 2, landlord: 0, counts: [12, 11, 3],
+        lead: { seat: 1, cards: hand(6) },
+    }), 'hard');
+    assert.equal(holdTwoOnTeammate.action, 'pass', '主跑门板剩单 2 加两张散单时不盲目交 2 抢队友小牌');
+
+    // 对称配合 2：门板此前已在 <= J 的单张上 pass（顶不住单牌）且地主剩牌不多（4 张），顺跑位牌不整且无炸弹时不盲目放小单直通地主
+    const doorExhaustedHistory = [play(hand(10), 0), pass(1), pass(2)];
+    const runnerControlLead = bot.decide(playingView({
+        me: hand(3, 5, 10, 6, 6, 8, 8), mySeat: 1, landlord: 0, counts: [4, 7, 10],
+        history: doorExhaustedHistory,
+    }), 'hard');
+    assert.equal(runnerControlLead.action, 'play');
+    assert.notDeepEqual(ranksOf(runnerControlLead.cards), [3], '门板已顶不住单牌且地主剩 4 张，顺跑位不盲目放小单 3');
+});
+
+test('hard farmer cooperation respects endgame boundaries, laizi wild cards, and zero hidden-card leakage', () => {
+    const play = (cards, seat, wild = null) => ({ seat_index: seat, action: 'play', cards, combo: identify(cards, wild)[0] });
+    const pass = seat => ({ seat_index: seat, action: 'pass' });
+    const afterKing = [play(hand(4), 0), pass(1), play(hand(13), 2), pass(0), pass(1)];
+
+    // 1) 地主报单（剩 1 张）：门板绝不拆对出单或降点送单，改出对子
+    const landlordAtOne = bot.decide(playingView({
+        me: hand(3, 5, 11, 11, 6, 6), mySeat: 2, landlord: 0, counts: [1, 10, 6], history: afterKing,
+    }), 'hard');
+    assert.equal(landlordAtOne.cards.length, 2, '地主报单时严禁拆对出单');
+
+    // 2) 队友报单（剩 1 张）：门板优先喂最小单张 3，不降点卡死队友
+    const teammateAtOne = bot.decide(playingView({
+        me: hand(3, 5, 11, 6, 6, 8, 8), mySeat: 2, landlord: 0, counts: [10, 1, 7], history: afterKing,
+    }), 'hard');
+    assert.deepEqual(ranksOf(teammateAtOne.cards), [3], '队友报单必须喂最小单 3');
+
+    // 3) 癞子模式（J=11 为癞子）：单癞子不构成炸弹时，绝不把癞子单张 J 当普通中高单打掉，而是拆天然对 QQ 出单 Q；双癞子凑出软炸时则按有炸弹放行小单
+    const laiziAfterAce = [play(hand(4), 0, 11), pass(1), play(hand(14), 2, 11), pass(0), pass(1)];
+    const laiziDecision = bot.decide(playingView({
+        me: hand(3, 5, 11, 12, 12, 6, 6), mySeat: 2, landlord: 0, counts: [13, 13, 7],
+        wild: 11, history: laiziAfterAce,
+    }), 'hard');
+    assert.equal(laiziDecision.action, 'play');
+    assert.deepEqual(ranksOf(laiziDecision.cards), [12], '保护单张癞子 J，主动拆天然对 QQ 出单 Q');
+    assert.ok(resolvePlay(laiziDecision.cards, 11, null, laiziDecision.comboKey).combo);
+
+    const laiziSoftBombDecision = bot.decide(playingView({
+        me: hand(3, 5, 11, 11, 12, 12, 6, 6), mySeat: 2, landlord: 0, counts: [13, 13, 8],
+        wild: 11, history: laiziAfterAce,
+    }), 'hard');
+    assert.deepEqual(ranksOf(laiziSoftBombDecision.cards), [3], '双癞子 + 对子能组软炸兜底，允许走小单 3');
+    assert.ok(resolvePlay(laiziSoftBombDecision.cards, 11, null, laiziSoftBombDecision.comboKey).combo);
+
+    // 4) 零偷牌隐私验证：保持某座位视图不变、随机重洗另外两家暗牌 20 次，困难模式决策 100% 一致
+    let state = engine.createHandState({ variant: 'classic', doublingEnabled: false, firstBidder: 0 });
+    while (state.status !== 'finished') {
+        if (state.status === 'redeal') {
+            state = engine.createHandState({ variant: 'classic', doublingEnabled: false, firstBidder: 1 });
+            continue;
+        }
+        const seat = state.currentSeat;
+        const baseView = engine.buildSeatView(state, seat);
+        const expected = bot.decide(baseView, 'hard');
+        if (state.status === 'playing') {
+            const others = [0, 1, 2].filter(s => s !== seat);
+            const pool = [...state.hands[others[0]], ...state.hands[others[1]]];
+            const len0 = state.hands[others[0]].length;
+            for (let trial = 0; trial < 10; trial += 1) {
+                const shuffled = pool.slice().sort((a, b) => ((a * 31 + trial * 17) % 53) - ((b * 31 + trial * 17) % 53));
+                const cloned = JSON.parse(JSON.stringify(state));
+                cloned.hands[others[0]] = shuffled.slice(0, len0);
+                cloned.hands[others[1]] = shuffled.slice(len0);
+                const reshuffledView = engine.buildSeatView(cloned, seat);
+                assert.deepEqual(bot.decide(reshuffledView, 'hard'), expected);
+            }
+        }
+        engine.applyAction(state, seat, expected, { actor: 'bot', reason: expected.reason });
+    }
+});
