@@ -1,6 +1,7 @@
 // 斗地主电脑玩家：纯函数，唯一输入是服务端为该座位裁剪后的视图（与真人客户端收到的同一份）。
 // 视图里只有自己的手牌和桌上公开信息（出牌记录、各家剩余张数、亮出的底牌、癞子点数）。
 const {
+    BIG_JOKER,
     RANK_LABELS,
     RANK_TWO,
     SMALL_JOKER,
@@ -21,11 +22,11 @@ const LEVEL_LABELS = { easy: '简单', normal: '普通', hard: '困难' };
 
 const BOT_EXPLANATION = [
     '电脑和你看到的是同一份牌桌信息：自己的手牌、每个人出过的牌、各家剩余张数、亮出的底牌和癞子点数。服务端从不把别人的手牌或未亮的底牌交给电脑。',
-    '简单：按手里大牌多少叫分；能压就用最小的牌压，不管是不是队友。',
-    '普通：先把整手牌拆成最少的几手，同样手数时单牌越少越好（不一定拆出最长的顺子）。首出先调小单，小对更多时打小对，顺子、连对、三带后出，2、王和大对留着收回出牌权；对手只剩 1 张不出单、剩 2 张不出对。拆开连对等牌后大牌还在手里也会拆着压。队友出的牌不压；地主上家（门板）用 Q 以上顶住地主和队友的小单小对，自己首出时（小牌还有 3 手以上）出 9 到 J 的中等单张或对子逼地主拿大牌；地主下家用刚好大一点的小牌过；对手快出完时会顶大牌或用炸弹。',
+    '简单：按手里大牌多少叫分；加倍阶段保持保守，只在炸弹、大牌牌力与牌型整齐同时占优时才加倍；能压就用最小的牌压，不管是不是队友。',
+    '普通：按“牌力强、牌型整齐、有炸弹”三项占两项决定是否加倍（计入有炸弹的王炸或四张 2 不重复折算大牌牌力，不洗牌需多炸且更整）。出牌时先把整手牌拆成最少的几手，同样手数时单牌越少越好（不一定拆出最长的顺子）。首出先调小单，小对更多时打小对，顺子、连对、三带后出，2、王和大对留着收回出牌权；对手只剩 1 张不出单、剩 2 张不出对。拆开连对等牌后大牌还在手里也会拆着压。队友出的牌不压；地主上家（门板）用 Q 以上顶住地主和队友的小单小对，自己首出时（小牌还有 3 手以上）出 9 到 J 的中等单张或对子逼地主拿大牌；地主下家用刚好大一点的小牌过；对手快出完时会顶大牌或用炸弹。',
     '配合与收尾（普通、困难）：当地主时同点数先出底牌那几张；剩一个炸弹加一两手牌时先出别的牌，炸弹留到最后出才翻倍，有人压就炸回来收尾；队友报单送最小单张、报双送最小对子；地主刚在 10 以下的小对子（或小单）上不出，农民首出优先打这种牌型。不越级出大王：外面还有小王、对方又不急时，单张 2 及以下不拿大王去压（压 A 以下有 2 就用 2），大王留着管小王；地主牌力不够（小牌比大牌多三手以上）时也不拿王去打农民的单张 2。',
     '算牌接管（普通、困难）：用“牌堆减去自己的手牌和桌上出过的牌”推算外面还剩什么。如果压上这手后外面没人要得起，剩下的牌也最多只有一手可能被压，就直接接管一路出完。',
-    '困难：在普通的基础上更细地记牌，判断哪手牌外面除了炸弹已经没人要得起，残局时先打这种牌收回出牌权。当地主时看两个农民里剩得最少的那家，快走完就提前拦。当农民时判断主跑与门板传牌配合：队友剩 6 张以内又比自己少 3 张以上，就盯着地主压，队友紧接在自己后面时首出送小单小对；地主下家在队友剩 3-5 张时留着最小的单张或对子准备送牌；门板扛牌后若顺跑位未接，除非自己有炸弹或牌型整齐能主动跑牌，否则不直接放小单给地主，而是逐级降低单张点位甚至拆中高对子传牌让队友接，顺跑位看懂传牌信号且手牌可攻时也会主动接过牌权；地主刚对队友的小对子不出、自己小对子又齐时，接过队友的对子自己带。门板会卡牌：从亮过的底牌和队友出过的牌推算地主手里一定有的牌，队友出 J 以上的单张或对子时顶一手不小于它的牌。',
+    '困难：加倍在“三占二”基础上结合亮出的三张底牌做临界修正，底牌明显补强地主时压线牌谨慎不加倍。出牌在普通的基础上更细地记牌，判断哪手牌外面除了炸弹已经没人要得起，残局时先打这种牌收回出牌权。当地主时看两个农民里剩得最少的那家，快走完就提前拦。当农民时判断主跑与门板传牌配合：队友剩 6 张以内又比自己少 3 张以上，就盯着地主压，队友紧接在自己后面时首出送小单小对；地主下家在队友剩 3-5 张时留着最小的单张或对子准备送牌；门板扛牌后若顺跑位未接，除非自己有炸弹或牌型整齐能主动跑牌，否则不直接放小单给地主，而是逐级降低单张点位甚至拆中高对子传牌让队友接，顺跑位看懂传牌信号且手牌可攻时也会主动接过牌权；地主刚对队友的小对子不出、自己小对子又齐时，接过队友的对子自己带。门板会卡牌：从亮过的底牌和队友出过的牌推算地主手里一定有的牌，队友出 J 以上的单张或对子时顶一手不小于它的牌。',
     '托管时用最简单的打法：不叫分、不加倍；轮到自己首出就出最小的一张单牌，跟牌时有能压过的就出符合规则的最小一手（炸弹最后考虑），压不了就不出。每一步的理由都写在出牌记录里。',
 ];
 
@@ -270,12 +271,627 @@ function decideBid(view, level = 'normal') {
     };
 }
 
+function betterNeatness(a, b) {
+    if (a.turns !== b.turns) return a.turns < b.turns;
+    if (a.weakSingles !== b.weakSingles) return a.weakSingles < b.weakSingles;
+    return a.looseSingles < b.looseSingles;
+}
+
+function extractLongestPlanes(counts) {
+    const wings = [];
+    for (let found = true; found;) {
+        found = false;
+        let best = null;
+        for (let start = 3; start <= 14; start += 1) {
+            let end = start;
+            while (end <= 14 && counts[end] >= 3) end += 1;
+            const length = end - start;
+            if (length >= 2 && (!best || length > best.length)) best = { start, length };
+        }
+        if (best) {
+            for (let rank = best.start; rank < best.start + best.length; rank += 1) counts[rank] -= 3;
+            wings.push(best.length);
+            found = true;
+        }
+    }
+    return wings;
+}
+
+function scoreRestOption(counts, initialPlaneWings, triplesFirst) {
+    const c = counts.slice();
+    const planeWings = initialPlaneWings.concat(extractLongestPlanes(c));
+    let triples = 0;
+    if (triplesFirst) {
+        for (let rank = 3; rank <= RANK_TWO; rank += 1) {
+            if (c[rank] === 3) {
+                c[rank] = 0;
+                triples += 1;
+            }
+        }
+    }
+    let pairStraights = 0;
+    for (let found = true; found;) {
+        found = false;
+        let best = null;
+        for (let start = 3; start <= 14; start += 1) {
+            let end = start;
+            while (end <= 14 && c[end] >= 2) end += 1;
+            const length = end - start;
+            if (length >= 3 && (!best || length > best.length)) best = { start, length };
+        }
+        if (best) {
+            for (let rank = best.start; rank < best.start + best.length; rank += 1) c[rank] -= 2;
+            pairStraights += 1;
+            found = true;
+        }
+    }
+    const pairs = [];
+    const singles = [];
+    for (let rank = 3; rank <= 17; rank += 1) {
+        if (c[rank] === 3 && rank <= RANK_TWO) triples += 1;
+        else if (c[rank] === 2) pairs.push(rank);
+        else if (c[rank] === 1) singles.push(rank);
+    }
+    const attachableSingles = singles.filter(rank => rank < RANK_TWO).length;
+    const attachablePairs = pairs.filter(rank => rank < RANK_TWO).length;
+    let usedSingles = 0;
+    let usedPairs = 0;
+    for (const wingLen of planeWings) {
+        if (attachableSingles - usedSingles >= wingLen) usedSingles += wingLen;
+        else if (attachablePairs - usedPairs >= wingLen) usedPairs += wingLen;
+    }
+    for (let index = 0; index < triples; index += 1) {
+        if (attachableSingles - usedSingles >= 1) usedSingles += 1;
+        else if (attachablePairs - usedPairs >= 1) usedPairs += 1;
+    }
+    const remSingles = singles.slice(usedSingles);
+    const remPairs = pairs.slice(usedPairs);
+    return {
+        turns: planeWings.length + pairStraights + triples + remPairs.length + remSingles.length,
+        weakSingles: remSingles.filter(rank => rank <= 10).length,
+        looseSingles: remSingles.filter(rank => rank <= 13).length,
+    };
+}
+
+function scoreRestForNeatness(counts, initialPlaneWings = []) {
+    const keepTriples = scoreRestOption(counts, initialPlaneWings, true);
+    const breakForChain = scoreRestOption(counts, initialPlaneWings, false);
+    return betterNeatness(breakForChain, keepTriples) ? breakForChain : keepTriples;
+}
+
+function decomposeCountsMode(baseCounts, planesFirst) {
+    const c = baseCounts.slice();
+    let bombTurns = 0;
+    if (c[16] >= 1 && c[17] >= 1) {
+        c[16] -= 1;
+        c[17] -= 1;
+        bombTurns += 1;
+    }
+    for (let rank = 3; rank <= RANK_TWO; rank += 1) {
+        if (c[rank] === 4) {
+            c[rank] = 0;
+            bombTurns += 1;
+        }
+    }
+    const initialWings = planesFirst ? extractLongestPlanes(c) : [];
+    const memo = new Map();
+    const search = (cur, depth) => {
+        const key = cur.slice(3, 18).join(',');
+        if (memo.has(key)) return memo.get(key);
+        let best = scoreRestForNeatness(cur, initialWings);
+        if (depth < 4) {
+            for (let start = 3; start <= 10; start += 1) {
+                if (!cur[start]) continue;
+                let end = start;
+                while (end <= 14 && cur[end] >= 1) end += 1;
+                for (let length = 5; length <= end - start; length += 1) {
+                    const next = cur.slice();
+                    for (let rank = start; rank < start + length; rank += 1) next[rank] -= 1;
+                    const sub = search(next, depth + 1);
+                    const candidate = {
+                        turns: sub.turns + 1,
+                        weakSingles: sub.weakSingles,
+                        looseSingles: sub.looseSingles,
+                    };
+                    if (betterNeatness(candidate, best)) best = candidate;
+                }
+            }
+        }
+        memo.set(key, best);
+        return best;
+    };
+    const result = search(c, 0);
+    return {
+        turns: bombTurns + result.turns,
+        weakSingles: result.weakSingles,
+        looseSingles: result.looseSingles,
+    };
+}
+
+function decomposeCountsNeatness(counts) {
+    const planesFirst = decomposeCountsMode(counts, true);
+    let hasAdjacentTriples = false;
+    for (let rank = 3; rank <= 13; rank += 1) {
+        if (counts[rank] === 3 && counts[rank + 1] === 3) {
+            hasAdjacentTriples = true;
+            break;
+        }
+    }
+    if (!hasAdjacentTriples) return planesFirst;
+    const straightsFirst = decomposeCountsMode(counts, false);
+    return betterNeatness(straightsFirst, planesFirst) ? straightsFirst : planesFirst;
+}
+
+function bestNeatnessForCounts(naturalCounts, wildCount = 0, fallbackWildRank = null) {
+    if (wildCount <= 0) return decomposeCountsNeatness(naturalCounts);
+    if (wildCount >= 4) {
+        const rest = decomposeCountsNeatness(naturalCounts);
+        return { turns: 1 + rest.turns, weakSingles: rest.weakSingles, looseSingles: rest.looseSingles };
+    }
+    const literalCounts = naturalCounts.slice();
+    if (fallbackWildRank !== null && fallbackWildRank >= 3 && fallbackWildRank <= RANK_TWO) {
+        literalCounts[fallbackWildRank] = Math.min(4, literalCounts[fallbackWildRank] + wildCount);
+    }
+    let best = decomposeCountsNeatness(literalCounts);
+
+    const candidateRanks = [];
+    for (let rank = 3; rank <= RANK_TWO; rank += 1) {
+        if (naturalCounts[rank] >= 4) continue;
+        if (naturalCounts[rank] >= 1) {
+            candidateRanks.push(rank);
+            continue;
+        }
+        if (rank <= 14) {
+            let nearby = 0;
+            for (let r = Math.max(3, rank - 4); r <= Math.min(14, rank + 4); r += 1) {
+                if (naturalCounts[r] > 0) nearby += 1;
+            }
+            if (nearby + wildCount >= 5) candidateRanks.push(rank);
+        }
+    }
+    if (wildCount >= 2 && naturalCounts[14] < 4 && !candidateRanks.includes(14)) candidateRanks.push(14);
+    if (!candidateRanks.length) candidateRanks.push(14);
+
+    const working = naturalCounts.slice();
+    const dfs = (startIndex, left) => {
+        if (left === 0) {
+            const cur = decomposeCountsNeatness(working);
+            if (betterNeatness(cur, best)) best = cur;
+            return;
+        }
+        for (let index = startIndex; index < candidateRanks.length; index += 1) {
+            const rank = candidateRanks[index];
+            if (working[rank] >= 4) continue;
+            working[rank] += 1;
+            dfs(index, left - 1);
+            working[rank] -= 1;
+        }
+    };
+    dfs(0, wildCount);
+    return best;
+}
+
+function isNeatEnough(neat, variant, cardTotal) {
+    const extra = cardTotal >= 19 ? 1 : 0;
+    const { turns, weakSingles, looseSingles } = neat;
+    if (variant === 'no_shuffle') {
+        return (turns <= 4 + extra && weakSingles <= 1 && looseSingles <= 2)
+            || (turns === 5 + extra && weakSingles <= 1 && looseSingles <= 1);
+    }
+    if (variant === 'laizi') {
+        return (turns <= 4 + extra && weakSingles <= 1 && looseSingles <= 1)
+            || (turns === 5 + extra && weakSingles === 0 && looseSingles === 0);
+    }
+    return turns <= 4 + extra
+        || (turns === 5 + extra && weakSingles <= 2 && looseSingles <= 2)
+        || (turns === 6 + extra && weakSingles <= 1 && looseSingles <= 2);
+}
+
+// 评估“牌力强”维度：只统计刨除已计入“有炸弹”那副炸弹后的剩余手牌，防止王炸或 2222 一牌两吃。
+function scoreDoublePower(powerCards, effectiveWild = null) {
+    let wildCount = 0;
+    const counts = new Array(18).fill(0);
+    powerCards.forEach(card => {
+        const rank = cardRank(card);
+        if (effectiveWild !== null && rank === effectiveWild) wildCount += 1;
+        else counts[rank] += 1;
+    });
+    let score = 0;
+    const parts = [];
+    if (counts[16] && counts[17]) {
+        score += 8;
+        parts.push('王炸');
+    } else {
+        if (counts[17]) { score += 4; parts.push('大王'); }
+        if (counts[16]) { score += 3; parts.push('小王'); }
+    }
+    if (counts[RANK_TWO]) {
+        score += counts[RANK_TWO] * 2;
+        parts.push(counts[RANK_TWO] >= 2 ? `${counts[RANK_TWO]}张2` : '单2');
+    }
+    if (wildCount > 0) {
+        score += wildCount * 1.0;
+        parts.push(`${wildCount}张癞子`);
+    }
+    if (counts[14] === 4) { score += 5; parts.push('四A'); }
+    else if (counts[14] === 3) { score += 2.5; parts.push('AAA'); }
+    else if (counts[14] === 2) { score += 1.5; parts.push('对A'); }
+    else if (counts[14] === 1) { score += 0.5; }
+
+    if (counts[13] === 4) { score += 4.5; parts.push('四K'); }
+    else if (counts[13] === 3) { score += 1.5; parts.push('KKK'); }
+    else if (counts[13] === 2) { score += 0.8; parts.push('对K'); }
+
+    if (counts[12] === 4) { score += 4.5; parts.push('四Q'); }
+    else if (counts[12] === 3) { score += 1.0; parts.push('QQQ'); }
+    else if (counts[12] === 2) { score += 0.5; parts.push('对Q'); }
+
+    for (let rank = 3; rank <= 11; rank += 1) {
+        if (counts[rank] === 4) {
+            score += 4.5;
+            parts.push(`炸弹${RANK_LABELS[rank]}`);
+        }
+    }
+    return { score: Math.round(score * 10) / 10, parts };
+}
+
+function assessBottomForDouble(bottomCards, effectiveWild = null) {
+    if (!Array.isArray(bottomCards) || bottomCards.length === 0) {
+        return { known: false, boostsLandlord: false, weakForLandlord: false, summary: '' };
+    }
+    let jokers = 0;
+    let twos = 0;
+    let aces = 0;
+    let wilds = 0;
+    const ranks = [];
+    bottomCards.forEach(card => {
+        const rank = cardRank(card);
+        ranks.push(rank);
+        if (effectiveWild !== null && rank === effectiveWild) wilds += 1;
+        else if (rank >= 16) jokers += 1;
+        else if (rank === RANK_TWO) twos += 1;
+        else if (rank === 14) aces += 1;
+    });
+    const isTriple = ranks.length >= 3 && ranks.every(rank => rank === ranks[0]);
+    const notes = [];
+    if (jokers >= 2) notes.push('双王');
+    else if (jokers === 1) notes.push(ranks.includes(17) ? '大王' : '小王');
+    if (twos >= 2) notes.push(`${twos}张2`);
+    else if (twos === 1) notes.push('2');
+    if (wilds >= 2) notes.push(`${wilds}张癞子`);
+    else if (wilds === 1) notes.push('癞子');
+    if (isTriple && wilds === 0 && twos === 0) notes.push(`三张${RANK_LABELS[ranks[0]]}`);
+
+    const boostsLandlord = (
+        jokers >= 2
+        || (jokers >= 1 && (twos >= 1 || wilds >= 1))
+        || twos >= 2
+        || (twos >= 1 && wilds >= 1)
+        || wilds >= 2
+        || isTriple
+        || ((jokers >= 1 || twos >= 1 || wilds >= 1) && aces >= 2)
+    );
+    const weakForLandlord = jokers === 0 && twos === 0 && aces === 0 && wilds === 0 && !isTriple;
+    return {
+        known: true,
+        boostsLandlord,
+        weakForLandlord,
+        summary: notes.join('、'),
+    };
+}
+
+function finalizeDoublePlan({
+    cards,
+    variant,
+    effectiveWild,
+    level,
+    isLandlord,
+    bottom,
+    hasBomb,
+    bombSurplus,
+    rawBombCount,
+    consumedCards,
+    neat,
+}) {
+    const powerCards = consumedCards.length ? without(cards, consumedCards) : cards;
+    const { score: powerScore, parts: powerParts } = scoreDoublePower(powerCards, effectiveWild);
+    const powerThreshold = variant === 'classic' ? 7.5 : 8.0;
+    const strongPower = powerScore >= powerThreshold;
+    const highNeatness = isNeatEnough(neat, variant, cards.length);
+    const matchedCount = Number(hasBomb) + Number(strongPower) + Number(highNeatness);
+    const { turns, weakSingles, looseSingles } = neat;
+
+    const ampleMargin = (
+        matchedCount >= 3
+        || (strongPower && highNeatness && powerScore >= 11 && turns <= 4 && weakSingles === 0)
+        || (hasBomb && highNeatness && (bombSurplus >= 1 || turns <= 3 || (turns <= 4 && powerScore >= 5)))
+        || (hasBomb && strongPower && (bombSurplus >= 1 || (powerScore >= 11 && turns <= 7)))
+    );
+    const borderlineTwo = matchedCount === 2 && !ampleMargin;
+
+    let shouldDouble = false;
+    let blockedByBottom = false;
+    let blockedByEasy = false;
+    if (level === 'easy') {
+        const easyPass = matchedCount >= 3 || (
+            matchedCount === 2 && (
+                ampleMargin
+                || (hasBomb && strongPower && powerScore >= 9.5)
+                || (strongPower && highNeatness && powerScore >= 10.5 && turns <= 5)
+            )
+        );
+        shouldDouble = easyPass;
+        if (matchedCount >= 2 && !easyPass) blockedByEasy = true;
+    } else if (level === 'hard') {
+        if (matchedCount >= 2) {
+            if (!isLandlord && borderlineTwo && bottom.boostsLandlord) {
+                shouldDouble = false;
+                blockedByBottom = true;
+            } else {
+                shouldDouble = true;
+            }
+        }
+    } else {
+        shouldDouble = matchedCount >= 2;
+    }
+
+    const hitLabels = [];
+    if (hasBomb) hitLabels.push('有炸弹');
+    if (strongPower) hitLabels.push('牌力强');
+    if (highNeatness) hitLabels.push(`牌型整齐（${turns} 手）`);
+
+    let reason = '';
+    if (shouldDouble) {
+        if (matchedCount === 3) {
+            reason = `有炸弹、牌力强且牌型整齐（${turns} 手），三项全占，加倍`;
+        } else {
+            const joined = highNeatness ? hitLabels.join('且') : `${hitLabels.join('且')}（共 ${turns} 手）`;
+            reason = level === 'hard' && !isLandlord && bottom.weakForLandlord
+                ? `${joined}，满足两项且明底牌偏弱，果断加倍`
+                : `${joined}，满足两项，加倍`;
+        }
+    } else if (blockedByBottom) {
+        const joined = highNeatness ? hitLabels.join('且') : `${hitLabels.join('且')}（共 ${turns} 手）`;
+        reason = `虽满足${joined}，但明底牌（${bottom.summary || '大牌'}）明显补强地主，临界牌谨慎不加倍`;
+    } else if (blockedByEasy) {
+        const joined = highNeatness ? hitLabels.join('且') : `${hitLabels.join('且')}（共 ${turns} 手）`;
+        reason = `简单电脑较保守：虽${joined}，未达稳妥门槛，不加倍`;
+    } else if (matchedCount === 1) {
+        if (hasBomb) {
+            reason = `仅有炸弹，除炸弹外大牌牌力不足且牌型较散（${turns} 手），只占一项，不冒险加倍`;
+        } else if (strongPower) {
+            reason = `仅大牌牌力够但无炸弹且牌型较散（${turns} 手），只占一项，不冒险加倍`;
+        } else {
+            reason = `仅牌型整齐（${turns} 手），无炸弹且缺少大牌控制，只占一项，不冒险加倍`;
+        }
+    } else if (variant === 'no_shuffle' && rawBombCount === 1) {
+        reason = `不洗牌仅普通单炸，大牌不足且牌型一般（${turns} 手），不冒险加倍`;
+    } else {
+        reason = `无炸弹、大牌不足且牌型较散（${turns} 手），不冒险加倍`;
+    }
+
+    return {
+        shouldDouble,
+        hasBomb,
+        strongPower,
+        highNeatness,
+        matchedCount,
+        powerScore,
+        powerParts,
+        turns,
+        weakSingles,
+        looseSingles,
+        ampleMargin,
+        borderlineTwo,
+        blockedByBottom,
+        bottom,
+        reason,
+    };
+}
+
+function evaluateDoubleHand(cards, {
+    variant = 'classic',
+    wildRank = null,
+    bottomCards = null,
+    level = 'normal',
+    isLandlord = false,
+} = {}) {
+    const safeVariant = variant === 'laizi' || variant === 'no_shuffle' ? variant : 'classic';
+    const effectiveWild = safeVariant === 'laizi' && wildRank !== null && wildRank !== undefined ? wildRank : null;
+    const bottom = assessBottomForDouble(bottomCards, effectiveWild);
+
+    if (effectiveWild === null) {
+        const byRank = new Map();
+        cards.forEach(card => {
+            const rank = cardRank(card);
+            if (!byRank.has(rank)) byRank.set(rank, []);
+            byRank.get(rank).push(card);
+        });
+        // 从低牌力炸弹到高牌力炸弹排序：优先拿普通四张满足“有炸弹”，仅靠 2222 或王炸触发时才会从牌力分中扣掉。
+        const bombs = [];
+        for (let rank = 3; rank <= RANK_TWO; rank += 1) {
+            if ((byRank.get(rank)?.length || 0) === 4) {
+                bombs.push({ kind: 'hard', rank, cards: byRank.get(rank).slice(0, 4) });
+            }
+        }
+        if (byRank.has(16) && byRank.has(17)) {
+            bombs.push({ kind: 'rocket', rank: 17, cards: [SMALL_JOKER, BIG_JOKER] });
+        }
+        const requiredBombs = safeVariant === 'no_shuffle' ? 2 : 1;
+        const hasBomb = bombs.length >= requiredBombs;
+        const consumedCards = hasBomb ? bombs.slice(0, requiredBombs).flatMap(item => item.cards) : [];
+        const bombSurplus = hasBomb ? bombs.length - requiredBombs : 0;
+        const neat = bestNeatnessForCounts(rankCounts(cards), 0);
+        return finalizeDoublePlan({
+            cards,
+            variant: safeVariant,
+            effectiveWild: null,
+            level,
+            isLandlord,
+            bottom,
+            hasBomb,
+            bombSurplus,
+            rawBombCount: bombs.length,
+            consumedCards,
+            neat,
+        });
+    }
+
+    // 癞子模式：区分天然炸弹/四癞子与消耗癞子的软炸，保证同一张癞子不会既凑软炸又去补顺子或算牌力。
+    const wildCards = [];
+    const byRank = new Map();
+    const naturalCounts = new Array(18).fill(0);
+    cards.forEach(card => {
+        const rank = cardRank(card);
+        if (rank === effectiveWild) {
+            wildCards.push(card);
+            return;
+        }
+        naturalCounts[rank] += 1;
+        if (!byRank.has(rank)) byRank.set(rank, []);
+        byRank.get(rank).push(card);
+    });
+
+    const pureBombs = [];
+    for (let rank = 3; rank <= RANK_TWO; rank += 1) {
+        if (naturalCounts[rank] === 4) {
+            pureBombs.push({ kind: 'hard', rank, cards: byRank.get(rank).slice(0, 4) });
+        }
+    }
+    if (wildCards.length === 4) {
+        pureBombs.push({ kind: 'laizi', rank: effectiveWild, cards: wildCards.slice(0, 4) });
+    }
+    if (naturalCounts[16] && naturalCounts[17]) {
+        pureBombs.push({ kind: 'rocket', rank: 17, cards: [SMALL_JOKER, BIG_JOKER] });
+    }
+
+    if (pureBombs.length >= 1) {
+        const primary = pureBombs[0];
+        const freeWilds = primary.kind === 'laizi' ? 0 : wildCards.length;
+        const neat = primary.kind === 'laizi'
+            ? (() => {
+                const rest = decomposeCountsNeatness(naturalCounts);
+                return { turns: 1 + rest.turns, weakSingles: rest.weakSingles, looseSingles: rest.looseSingles };
+            })()
+            : bestNeatnessForCounts(naturalCounts, freeWilds, effectiveWild);
+        const extraTriples = rangeCountTriples(naturalCounts, primary.rank);
+        const softExtras = freeWilds >= 1 && extraTriples >= 1 ? 1 : (freeWilds >= 3 ? 1 : 0);
+        return finalizeDoublePlan({
+            cards,
+            variant: safeVariant,
+            effectiveWild,
+            level,
+            isLandlord,
+            bottom,
+            hasBomb: true,
+            bombSurplus: (pureBombs.length - 1) + softExtras,
+            rawBombCount: pureBombs.length + softExtras,
+            consumedCards: primary.cards,
+            neat,
+        });
+    }
+
+    const freeNeat = bestNeatnessForCounts(naturalCounts, wildCards.length, effectiveWild);
+    const plans = [
+        finalizeDoublePlan({
+            cards,
+            variant: safeVariant,
+            effectiveWild,
+            level,
+            isLandlord,
+            bottom,
+            hasBomb: false,
+            bombSurplus: 0,
+            rawBombCount: 0,
+            consumedCards: [],
+            neat: freeNeat,
+        }),
+    ];
+
+    const w = wildCards.length;
+    if (w >= 1) {
+        for (let rank = 3; rank <= RANK_TWO; rank += 1) {
+            if (rank === effectiveWild) continue;
+            const nat = naturalCounts[rank];
+            if (nat === 0) continue;
+            const needWilds = 4 - Math.min(3, nat);
+            if (needWilds > w) continue;
+            // 避免极弱单癞子或低牌强凑软炸导致虚高：单癞子需 JJJ 以上三张；双癞子凑三张需 999 以上、凑对需 AA/22；三癞子凑单需 A/2。
+            if (w === 1 && rank < 11) continue;
+            if (w === 2 && ((needWilds === 1 && rank < 9) || (needWilds === 2 && rank < 14))) continue;
+            if (w === 3 && needWilds === 3 && rank < 14) continue;
+
+            const restCounts = naturalCounts.slice();
+            const takeNat = Math.min(3, nat);
+            restCounts[rank] -= takeNat;
+            const restWilds = w - needWilds;
+            const restNeat = bestNeatnessForCounts(restCounts, restWilds, effectiveWild);
+            const neatWithBomb = {
+                turns: 1 + restNeat.turns,
+                weakSingles: restNeat.weakSingles,
+                looseSingles: restNeat.looseSingles,
+            };
+            const stillNeatWithBomb = isNeatEnough(neatWithBomb, safeVariant, cards.length);
+            if (w === 1 && rank < 14 && !stillNeatWithBomb && (neatWithBomb.turns > freeNeat.turns + 1 || neatWithBomb.weakSingles > 2)) {
+                continue;
+            }
+            if (w === 2 && needWilds === 2 && !stillNeatWithBomb && (neatWithBomb.turns > freeNeat.turns + 1 || neatWithBomb.weakSingles > 2)) {
+                continue;
+            }
+            const consumedCards = [
+                ...byRank.get(rank).slice(0, takeNat),
+                ...wildCards.slice(0, needWilds),
+            ];
+            const extraSoft = restWilds >= 1 && rangeCountTriples(restCounts, -1) >= 1 ? 1 : 0;
+            plans.push(finalizeDoublePlan({
+                cards,
+                variant: safeVariant,
+                effectiveWild,
+                level,
+                isLandlord,
+                bottom,
+                hasBomb: true,
+                bombSurplus: extraSoft,
+                rawBombCount: 1 + extraSoft,
+                consumedCards,
+                neat: neatWithBomb,
+            }));
+        }
+    }
+
+    plans.sort((a, b) => (
+        Number(b.shouldDouble) - Number(a.shouldDouble)
+        || b.matchedCount - a.matchedCount
+        || Number(b.ampleMargin) - Number(a.ampleMargin)
+        || a.turns - b.turns
+        || b.powerScore - a.powerScore
+    ));
+    return plans[0];
+}
+
+function rangeCountTriples(counts, excludeRank) {
+    let total = 0;
+    for (let rank = 3; rank <= RANK_TWO; rank += 1) {
+        if (rank !== excludeRank && counts[rank] === 3) total += 1;
+    }
+    return total;
+}
+
 function decideDouble(view, level = 'normal') {
-    const { score } = handStrength(view.me.cards, level);
-    const isLandlord = view.me.seat_index === view.hand.landlord_seat;
-    const threshold = level === 'easy' ? 11 : isLandlord ? 10 : 8;
-    if (score >= threshold) return { action: 'double', value: 1, reason: `牌力 ${score} 分，有把握，加倍` };
-    return { action: 'double', value: 0, reason: `牌力 ${score} 分，不冒险，不加倍` };
+    const landlordSeat = view.hand?.landlord_seat;
+    const isLandlord = landlordSeat !== null && landlordSeat !== undefined && view.me?.seat_index === landlordSeat;
+    const evaluation = evaluateDoubleHand(view.me.cards, {
+        variant: view.hand?.variant || 'classic',
+        wildRank: wildRankOf(view),
+        bottomCards: view.hand?.bottom_cards || null,
+        level,
+        isLandlord,
+    });
+    return {
+        action: 'double',
+        value: evaluation.shouldDouble ? 1 : 0,
+        reason: evaluation.reason,
+    };
 }
 
 /* ---------------- 出牌 ---------------- */
@@ -1002,6 +1618,7 @@ module.exports = {
     decideBid,
     decideDouble,
     decidePlay,
+    evaluateDoubleHand,
     handStrength,
     landlordKnownRanks,
     unseenCards,

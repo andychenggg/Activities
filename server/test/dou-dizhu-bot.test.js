@@ -682,3 +682,262 @@ test('hard farmer cooperation respects endgame boundaries, laizi wild cards, and
         engine.applyAction(state, seat, expected, { actor: 'bot', reason: expected.reason });
     }
 });
+
+function doublingView({
+    me,
+    mySeat = 1,
+    landlord = 0,
+    variant = 'classic',
+    wild = null,
+    bottom = null,
+}) {
+    return {
+        me: { seat_index: mySeat, role: mySeat === landlord ? 'landlord' : 'farmer', cards: me },
+        seats: [0, 1, 2].map(seat => ({
+            seat_index: seat,
+            card_count: seat === landlord ? 20 : 17,
+            role: seat === landlord ? 'landlord' : 'farmer',
+            can_double: seat !== landlord,
+        })),
+        hand: {
+            status: 'doubling',
+            variant,
+            doubling_enabled: true,
+            landlord_seat: landlord,
+            bottom_cards: bottom,
+            wild_rank: wild,
+            bids: [{ seat_index: landlord, value: 3 }],
+            bid_value: 3,
+            history: [{ seq: 1, seat_index: landlord, action: 'bid', value: 3 }],
+        },
+    };
+}
+
+test('decideDouble fix #1: bomb + 5-turn neat hand doubles on normal and hard (no missed double)', () => {
+    // 7777 + 8-9-10-J-Q + KKK带3 + AA + 55（17 张：有炸弹 + 5 手 0 散单整齐，无王无 2）
+    const cards = hand(7, 7, 7, 7, 8, 9, 10, 11, 12, 13, 13, 13, 3, 14, 14, 5, 5);
+    assert.equal(cards.length, 17);
+    const view = doublingView({ me: cards, bottom: [c(4, 1), c(6, 1), c(9, 2)] });
+
+    const normal = bot.decide(view, 'normal');
+    assert.equal(normal.action, 'double');
+    assert.equal(normal.value, 1);
+    assert.match(normal.reason, /有炸弹/);
+    assert.match(normal.reason, /牌型整齐（5 手）/);
+
+    const hard = bot.decide(view, 'hard');
+    assert.equal(hard.value, 1);
+    assert.match(hard.reason, /加倍/);
+
+    // 简单档保持保守：无大牌富余、非三项全占时不盲目加倍
+    const easy = bot.decide(view, 'easy');
+    assert.equal(easy.value, 0);
+    assert.match(easy.reason, /保守/);
+});
+
+test('decideDouble fix #2: strong high-card control (including AAA/KKK/QQ) + neat structure doubles without needing a bomb', () => {
+    // 用例 A：小王 + 2 + AAA带3 + KKK带4 + 7-8-9-10-J + QQ（AAA+KKK 构成飞机带单 3、4，共 5 手 0 弱单）
+    const handA = hand(16, 15, 14, 14, 14, 3, 13, 13, 13, 4, 7, 8, 9, 10, 11, 12, 12);
+    assert.equal(handA.length, 17);
+    const viewA = doublingView({ me: handA, bottom: [c(5, 1), c(6, 1), c(9, 2)] });
+    for (const level of ['normal', 'hard']) {
+        const res = bot.decideDouble(viewA, level);
+        assert.equal(res.value, 1, `${level} 应对小王+2+AAA+KKK+顺子+QQ 加倍`);
+        assert.match(res.reason, /牌力强/);
+        assert.match(res.reason, /牌型整齐（5 手）/);
+    }
+
+    // 用例 B：22 + AAA带3 + KKK带4 + 7-8-9-10-J + QQ（AAA+KKK 飞机带单 3、4，共 4 手 0 弱单）
+    const handB = hand(15, 15, 14, 14, 14, 3, 13, 13, 13, 4, 7, 8, 9, 10, 11, 12, 12);
+    assert.equal(handB.length, 17);
+    const viewB = doublingView({ me: handB, bottom: [c(5, 1), c(6, 1), c(9, 2)] });
+    for (const level of ['normal', 'hard']) {
+        const res = bot.decideDouble(viewB, level);
+        assert.equal(res.value, 1, `${level} 应对 22+AAA+KKK+顺子+QQ 加倍`);
+        assert.match(res.reason, /牌力强/);
+        assert.match(res.reason, /牌型整齐（4 手）/);
+    }
+
+    // 用例 C：非相邻三张的 6 手整齐好牌（小王 + 2 + AAA带3 + QQQ带4 + 7-8-9-10-J + KK，6 手 0 弱单）
+    const handC = hand(16, 15, 14, 14, 14, 3, 12, 12, 12, 4, 7, 8, 9, 10, 11, 13, 13);
+    assert.equal(handC.length, 17);
+    for (const level of ['normal', 'hard']) {
+        const res = bot.decideDouble(doublingView({ me: handC }), level);
+        assert.equal(res.value, 1);
+        assert.match(res.reason, /牌型整齐（6 手）/);
+    }
+});
+
+test('decideDouble fix #3: high cards with 11 scattered turns (1 of 3 only) does not recklessly double', () => {
+    // 大王 + 22 + 33,44,66,77,99 + 10,J,K,A（17 张：11 手碎牌，仅占牌力强一项）
+    const scattered = hand(17, 15, 15, 3, 3, 4, 4, 6, 6, 7, 7, 9, 9, 10, 11, 13, 14);
+    assert.equal(scattered.length, 17);
+    const view = doublingView({ me: scattered, bottom: [c(5, 0), c(5, 1), c(8, 0)] });
+    for (const level of ['easy', 'normal', 'hard']) {
+        const res = bot.decideDouble(view, level);
+        assert.equal(res.value, 0, `${level} 对 11 手散牌不应加倍`);
+        assert.match(res.reason, /11 手/);
+        assert.match(res.reason, /不冒险加倍/);
+    }
+});
+
+test('decideDouble prevents double-counting: rocket or 2222 triggering hasBomb is excluded from strongPower', () => {
+    // 1) 王炸 + 15 张碎牌（即使剩余牌里含单 2 与对 A，刨除王炸后牌力仅 3.5 < 7.5，且 12 手不整）→ 不加倍
+    const rocketScattered = hand(16, 17, 3, 3, 4, 4, 5, 6, 8, 8, 9, 10, 11, 13, 14, 14, 15);
+    assert.equal(rocketScattered.length, 17);
+    const evalRocket = bot.evaluateDoubleHand(rocketScattered);
+    assert.equal(evalRocket.hasBomb, true);
+    assert.equal(evalRocket.strongPower, false, '王炸已计入有炸弹，不得重复计入牌力强');
+    assert.equal(evalRocket.highNeatness, false);
+    for (const level of ['easy', 'normal', 'hard']) {
+        const res = bot.decideDouble(doublingView({ me: rocketScattered }), level);
+        assert.equal(res.value, 0, `${level} 不得因王炸一牌两吃而误加倍`);
+        assert.match(res.reason, /仅有炸弹/);
+    }
+
+    // 2) 2222 + 13 张碎牌（即使剩余牌里含大王与对 A，刨除 2222 后牌力 5.5 < 7.5，且 10 手不整）→ 不加倍
+    const fourTwosScattered = hand(15, 15, 15, 15, 17, 14, 14, 3, 3, 4, 4, 5, 6, 8, 8, 9, 11);
+    assert.equal(fourTwosScattered.length, 17);
+    const evalTwos = bot.evaluateDoubleHand(fourTwosScattered);
+    assert.equal(evalTwos.hasBomb, true);
+    assert.equal(evalTwos.strongPower, false, '2222 已计入有炸弹，不得重复计入牌力强');
+    assert.equal(evalTwos.highNeatness, false);
+    for (const level of ['easy', 'normal', 'hard']) {
+        const res = bot.decideDouble(doublingView({ me: fourTwosScattered }), level);
+        assert.equal(res.value, 0, `${level} 不得因 2222 一牌两吃而误加倍`);
+        assert.match(res.reason, /仅有炸弹/);
+    }
+
+    // 3) 对照：7777 触发“有炸弹”时，额外持有的王炸保留在牌力池中，真实满足“有炸弹 + 牌力强”→ 正常加倍
+    const twoRealDimensions = hand(7, 7, 7, 7, 16, 17, 3, 3, 4, 4, 5, 6, 9, 9, 10, 11, 13);
+    assert.equal(twoRealDimensions.length, 17);
+    const evalBoth = bot.evaluateDoubleHand(twoRealDimensions);
+    assert.equal(evalBoth.hasBomb, true);
+    assert.equal(evalBoth.strongPower, true);
+    assert.equal(bot.decideDouble(doublingView({ me: twoRealDimensions }), 'normal').value, 1);
+});
+
+test('decideDouble hard level adjusts borderline 2-of-3 hands using revealed bottom cards', () => {
+    // 压线两项好牌（17 张，不含王、3、4、6，只占两张 2）：22 + AAA带5 + KKK带7 + 8-9-10-J-Q + 1010（牌力 8.0 + 5 手整齐，无炸弹）
+    const borderline = [
+        c(15, 0), c(15, 1),
+        c(14, 0), c(14, 1), c(14, 2), c(5, 0),
+        c(13, 0), c(13, 1), c(13, 2), c(7, 0),
+        c(8, 0), c(9, 0), c(10, 0), c(11, 0), c(12, 0),
+        c(10, 1), c(10, 2),
+    ];
+    assert.equal(borderline.length, 17);
+    assert.equal(new Set(borderline).size, 17);
+
+    // 底牌亮出大王 + 小王 + 2：明显补强 3 分地主，hard 收紧不加倍；normal 仍按标准三占二加倍
+    const monsterBottom = [53, 52, c(15, 3)];
+    const strongBottomView = doublingView({ me: borderline, bottom: monsterBottom });
+    const hardTight = bot.decideDouble(strongBottomView, 'hard');
+    assert.equal(hardTight.value, 0, '底牌双王+2 时困难档应收紧压线牌');
+    assert.match(hardTight.reason, /明底牌.*补强地主/);
+    assert.equal(bot.decideDouble(strongBottomView, 'normal').value, 1, '普通档按标准三占二加倍');
+
+    // 同一副手牌，底牌亮出 3 + 4 + 6（无王无 2 无 A）：hard 果断加倍
+    const weakBottom = [c(3, 0), c(4, 0), c(6, 0)];
+    const weakBottomView = doublingView({ me: borderline, bottom: weakBottom });
+    const hardBold = bot.decideDouble(weakBottomView, 'hard');
+    assert.equal(hardBold.value, 1, '底牌偏弱时困难档应果断加倍');
+    assert.match(hardBold.reason, /明底牌偏弱，果断加倍/);
+
+    // 三项全占的超强牌（7777 + 大王 + 22 + AAA带5 + 8-9-10-J-Q-K），即便底牌亮出小王+双2，hard 与 easy 也都加倍
+    const allThree = [
+        c(7, 0), c(7, 1), c(7, 2), c(7, 3),
+        53, c(15, 0), c(15, 1),
+        c(14, 0), c(14, 1), c(14, 2), c(5, 0),
+        c(8, 0), c(9, 0), c(10, 0), c(11, 0), c(12, 0), c(13, 0),
+    ];
+    assert.equal(allThree.length, 17);
+    const allThreeView = doublingView({ me: allThree, bottom: [52, c(15, 2), c(15, 3)] });
+    for (const level of ['easy', 'normal', 'hard']) {
+        const res = bot.decideDouble(allThreeView, level);
+        assert.equal(res.value, 1, `${level} 三项全占应加倍`);
+        assert.match(res.reason, /三项全占/);
+    }
+});
+
+test('decideDouble adapts to laizi wild patching/soft bombs and tightens single-bomb hands in no_shuffle', () => {
+    // 1) 癞子补顺子实现整齐度高（wild = 5）：小王 + 22 + AAA带3 + KKK带4 + 7-8-9-[癞5]-J-Q（牌力强 + 5 手整齐）→ 加倍
+    const laiziPatched = hand(16, 15, 15, 14, 14, 14, 3, 13, 13, 13, 4, 7, 8, 9, 5, 11, 12);
+    assert.equal(laiziPatched.length, 17);
+    const laiziPatchedRes = bot.decideDouble(doublingView({ me: laiziPatched, variant: 'laizi', wild: 5 }), 'normal');
+    assert.equal(laiziPatchedRes.value, 1);
+    assert.match(laiziPatchedRes.reason, /牌力强.*牌型整齐/);
+
+    // 2) 合理的癞子软炸（wild = 5）：QQQ + 单癞子(5) 组软炸 QQQQ + 7-8-9-10-J + KKK带3 + AA + 44（有炸弹 + 5 手整齐）→ 加倍
+    const laiziValidSoftBomb = hand(12, 12, 12, 5, 7, 8, 9, 10, 11, 13, 13, 13, 3, 14, 14, 4, 4);
+    assert.equal(laiziValidSoftBomb.length, 17);
+    const laiziSoftRes = bot.decideDouble(doublingView({ me: laiziValidSoftBomb, variant: 'laizi', wild: 5 }), 'normal');
+    assert.equal(laiziSoftRes.value, 1);
+    assert.match(laiziSoftRes.reason, /有炸弹.*牌型整齐/);
+
+    // 3) 拒绝极弱单癞子强凑软炸（wild = 6）：444 + 单癞子(6) + 大王 + 22 + AA + 散牌（仅牌力强一项，不把 444+单癞算炸弹）→ 不加倍
+    const laiziWeakForced = hand(4, 4, 4, 6, 17, 15, 15, 14, 14, 3, 3, 5, 8, 9, 11, 13, 13);
+    assert.equal(laiziWeakForced.length, 17);
+    assert.equal(bot.decideDouble(doublingView({ me: laiziWeakForced, variant: 'laizi', wild: 6 }), 'normal').value, 0);
+    assert.equal(bot.decideDouble(doublingView({ me: laiziWeakForced, variant: 'laizi', wild: 6 }), 'hard').value, 0);
+
+    // 4) 拒绝同一张单癞子既凑软炸又补顺子（wild = 5）：JJJ + 单癞子(5) + 3 + 4 + 6-7-8-9 + QQQ + KK + AA → 不加倍
+    const laiziSingleWildConflict = hand(11, 11, 11, 5, 3, 4, 6, 7, 8, 9, 12, 12, 12, 13, 13, 14, 14);
+    assert.equal(laiziSingleWildConflict.length, 17);
+    assert.equal(bot.decideDouble(doublingView({ me: laiziSingleWildConflict, variant: 'laizi', wild: 5 }), 'normal').value, 0);
+
+    // 5) 不洗牌模式：普通单炸 + 5 手整齐但无大牌（7777 + 8-9-10-J-Q + KKK带3 + AA + 55）不泛滥加倍；双炸 + 4 手整齐则正常加倍
+    const oneBombNeat = hand(7, 7, 7, 7, 8, 9, 10, 11, 12, 13, 13, 13, 3, 14, 14, 5, 5);
+    const noShuffleOneBomb = bot.decideDouble(doublingView({ me: oneBombNeat, variant: 'no_shuffle' }), 'normal');
+    assert.equal(noShuffleOneBomb.value, 0, '不洗牌普通单炸+无大牌不应泛滥加倍');
+
+    const twoBombsNeat = hand(6, 6, 6, 6, 7, 7, 7, 7, 8, 9, 10, 11, 12, 13, 13, 13, 3);
+    assert.equal(twoBombsNeat.length, 17);
+    const noShuffleTwoBombs = bot.decideDouble(doublingView({ me: twoBombsNeat, variant: 'no_shuffle' }), 'normal');
+    assert.equal(noShuffleTwoBombs.value, 1, '不洗牌双炸+整齐应加倍');
+
+    // 6) 四癞子炸：四张癞子（wild = 6）+ 牌力强（大王 + 22）→ 有炸弹 + 牌力强加倍，且四张癞子不重复折算进牌力分
+    const fourWildBomb = hand(6, 6, 6, 6, 17, 15, 15, 3, 3, 4, 4, 8, 8, 9, 10, 11, 13);
+    assert.equal(fourWildBomb.length, 17);
+    assert.equal(bot.decideDouble(doublingView({ me: fourWildBomb, variant: 'laizi', wild: 6 }), 'normal').value, 1);
+    const fourWildScattered = hand(6, 6, 6, 6, 3, 3, 4, 4, 5, 8, 8, 9, 10, 11, 13, 14, 15);
+    assert.equal(fourWildScattered.length, 17);
+    assert.equal(bot.decideDouble(doublingView({ me: fourWildScattered, variant: 'laizi', wild: 6 }), 'normal').value, 0, '四癞子炸+散小牌不得一牌两吃');
+});
+
+test('decideDouble never leaks hidden cards when reshuffling opponents and leaves decideBid completely unchanged', () => {
+    // 构造真实线上加倍阶段：座位 0 直接叫 3 分成为地主，座位 1、2 进入加倍阶段
+    const state = engine.createHandState({ variant: 'laizi', doublingEnabled: true, firstBidder: 0 });
+    engine.applyAction(state, 0, { action: 'bid', value: 3 }, { actor: 'bot', reason: '叫 3 分' });
+    assert.equal(state.status, 'doubling');
+
+    for (const farmerSeat of [1, 2]) {
+        const baseView = engine.buildSeatView(state, farmerSeat);
+        const baselineDecisions = Object.fromEntries(bot.LEVELS.map(lvl => [lvl, bot.decide(baseView, lvl)]));
+        const otherFarmer = farmerSeat === 1 ? 2 : 1;
+        const bottomSet = new Set(state.bottom);
+        const landlordHidden = state.hands[0].filter(card => !bottomSet.has(card));
+        const hiddenPool = [...landlordHidden, ...state.hands[otherFarmer]];
+
+        for (let trial = 0; trial < 20; trial += 1) {
+            const shuffled = hiddenPool.slice().sort((a, b) => ((a * 37 + trial * 23) % 53) - ((b * 37 + trial * 23) % 53));
+            const cloned = JSON.parse(JSON.stringify(state));
+            cloned.hands[0] = [...state.bottom, ...shuffled.slice(0, landlordHidden.length)];
+            cloned.hands[otherFarmer] = shuffled.slice(landlordHidden.length);
+            const reshuffledView = engine.buildSeatView(cloned, farmerSeat);
+            for (const lvl of bot.LEVELS) {
+                assert.deepEqual(bot.decide(reshuffledView, lvl), baselineDecisions[lvl], `重洗暗牌第 ${trial} 次 ${lvl} 加倍决策必须完全一致`);
+            }
+        }
+    }
+
+    // decideBid 零回归校验：原叫分分值与阈值（5->1, 7->2, 9->3）保持不变
+    const bidZero = { me: { seat_index: 0, cards: hand(17, 3, 3, 4, 4, 6, 6, 7, 7, 9, 9, 10, 10, 11, 13, 14, 14) }, seats: [], hand: { status: 'bidding', bids: [] } };
+    const bidOne = { me: { seat_index: 0, cards: hand(17, 15, 3, 3, 4, 4, 6, 6, 7, 7, 9, 9, 10, 11, 13, 14, 8) }, seats: [], hand: { status: 'bidding', bids: [] } };
+    const bidTwo = { me: { seat_index: 0, cards: hand(17, 15, 15, 3, 3, 4, 4, 6, 6, 7, 7, 9, 9, 10, 11, 13, 14) }, seats: [], hand: { status: 'bidding', bids: [] } };
+    const bidThree = { me: { seat_index: 0, cards: hand(16, 17, 15, 3, 3, 4, 4, 6, 6, 7, 7, 9, 9, 10, 11, 13, 14) }, seats: [], hand: { status: 'bidding', bids: [] } };
+    assert.equal(bot.decideBid(bidZero, 'normal').value, 0);
+    assert.equal(bot.decideBid(bidOne, 'normal').value, 1);
+    assert.equal(bot.decideBid(bidTwo, 'normal').value, 2);
+    assert.equal(bot.decideBid(bidThree, 'normal').value, 3);
+});
