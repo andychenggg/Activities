@@ -595,9 +595,26 @@ function updateOnlineSettings(db, game, body) {
         updates.action_timeout_seconds = seconds;
     }
     if (Object.keys(updates).length === 0) throw new TexasError(400, '没有需要修改的设置');
+    const oldSeconds = Number(game.action_timeout_seconds || 30);
     Object.entries(updates).forEach(([column, value]) => {
         db.prepare(`UPDATE texas_holdem_games SET ${column} = ? WHERE id = ?`).run(value, game.id);
+        game[column] = value;
     });
+    if (updates.action_timeout_seconds !== undefined && updates.action_timeout_seconds !== oldSeconds) {
+        const hand = getCurrentHand(db, game.id);
+        if (hand) {
+            const row = getOnlineRow(db, hand.id);
+            const seat = row?.current_seat_id ? getSeat(db, row.current_seat_id) : null;
+            if (row && row.action_deadline_ms != null && seat && !seat.is_bot && !seat.leave_requested && seat.status === 'seated') {
+                const effectiveNow = game.online_paused_at != null ? Number(game.online_paused_at) : nowMs();
+                const oldMs = oldSeconds * 1000;
+                const newMs = updates.action_timeout_seconds * 1000;
+                const current = Number(row.action_deadline_ms);
+                const nextDeadline = newMs > oldMs ? current + (newMs - oldMs) : Math.min(current, effectiveNow + newMs);
+                db.prepare(`UPDATE texas_holdem_online_hands SET action_deadline_ms = ?, updated_at = CURRENT_TIMESTAMP WHERE hand_id = ?`).run(nextDeadline, hand.id);
+            }
+        }
+    }
     return updates;
 }
 

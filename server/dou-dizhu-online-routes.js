@@ -12,6 +12,16 @@ const BOT_NAMES = ['电脑甲', '电脑乙'];
 const MAX_HINTS = 15;
 const ONLINE_WINDOW_MS = 20000;
 
+function adjustDeadline(currentDeadlineMs, oldSeconds, newSeconds, effectiveNow) {
+    if (currentDeadlineMs === null || currentDeadlineMs === undefined) return null;
+    const oldMs = Number(oldSeconds) * 1000;
+    const newMs = Number(newSeconds) * 1000;
+    const current = Number(currentDeadlineMs);
+    if (newMs > oldMs) return current + (newMs - oldMs);
+    if (newMs < oldMs) return Math.min(current, effectiveNow + newMs);
+    return current;
+}
+
 class OnlineError extends Error {
     constructor(status, message, details = {}) {
         super(message);
@@ -335,7 +345,7 @@ function createOnlineService(db) {
 
     // 托管开关、暂停/继续、下一把、结束牌局只表达意图，与当前局面无关，不做乐观锁比较
     // 地主投降也一样：电脑刚出过牌不影响投降的意图，能否投降由引擎按当前局面判断
-    const INTENT_COMMANDS = new Set(['set_auto', 'pause', 'resume', 'ready', 'next_hand', 'end_game', 'surrender']);
+    const INTENT_COMMANDS = new Set(['set_auto', 'pause', 'resume', 'ready', 'next_hand', 'end_game', 'surrender', 'update_settings']);
 
     function executeCommand(gameId, identityInput, body, now = Date.now()) {
         return db.transaction(() => {
@@ -359,6 +369,21 @@ function createOnlineService(db) {
                 db.prepare(`UPDATE dou_dizhu_online_invites SET revoked_at = CURRENT_TIMESTAMP WHERE game_id = ? AND revoked_at IS NULL`).run(game.id);
                 db.prepare(`INSERT INTO dou_dizhu_online_invites (game_id, token_hash) VALUES (?, ?)`).run(game.id, hashToken(token));
                 return { revision: bumpRevision(game), inviteToken: token };
+            }
+            if (command === 'update_settings') {
+                requireOwner(identity);
+                const turnSeconds = Number(body.turnSeconds ?? body.turn_seconds);
+                if (!TURN_SECONDS.includes(turnSeconds)) throw new OnlineError(400, '出牌时限只能是 15、30 或 60 秒');
+                const oldSeconds = Number(game.online_turn_seconds || 15);
+                db.prepare(`UPDATE dou_dizhu_games SET online_turn_seconds = ? WHERE id = ?`).run(turnSeconds, game.id);
+                game.online_turn_seconds = turnSeconds;
+                const hand = getLatestHand(game.id);
+                if (hand && hand.turn_deadline_ms !== null && hand.turn_deadline_ms !== undefined && !['finished', 'redeal', 'abandoned'].includes(hand.status)) {
+                    const effectiveNow = game.online_paused_at_ms !== null && game.online_paused_at_ms !== undefined ? Number(game.online_paused_at_ms) : now;
+                    const nextDeadline = adjustDeadline(hand.turn_deadline_ms, oldSeconds, turnSeconds, effectiveNow);
+                    db.prepare(`UPDATE dou_dizhu_online_hands SET turn_deadline_ms = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(nextDeadline, hand.id);
+                }
+                return { revision: bumpRevision(game) };
             }
             if (command === 'end_game') {
                 requireOwner(identity);

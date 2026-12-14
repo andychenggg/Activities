@@ -8,7 +8,9 @@ import {
     List,
     ListItemButton,
     ListItemText,
+    MenuItem,
     Stack,
+    TextField,
     Typography,
 } from "@mui/material";
 import { CardRow } from "./PlayingCard";
@@ -106,6 +108,34 @@ export function ChooseComboDialog({ open, options = [], onChoose, onClose }) {
             </DialogContent>
             <DialogActions>
                 <Button onClick={onClose}>取消</Button>
+            </DialogActions>
+        </Dialog>
+    );
+}
+
+export function SettingsDialog({ open, onClose, turnSeconds, onChangeTurnSeconds, busy }) {
+    return (
+        <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs" PaperProps={{ sx: { borderRadius: "10px" } }}>
+            <DialogTitle sx={{ fontWeight: 900 }}>牌桌设置</DialogTitle>
+            <DialogContent>
+                <Stack spacing={1.5} sx={{ pt: 0.5 }}>
+                    <TextField
+                        select
+                        size="small"
+                        label="每步思考时长"
+                        value={turnSeconds || 30}
+                        disabled={busy}
+                        onChange={event => onChangeTurnSeconds(Number(event.target.value))}
+                    >
+                        {[15, 30, 60].map(seconds => <MenuItem key={seconds} value={seconds}>{seconds} 秒</MenuItem>)}
+                    </TextField>
+                    <Typography sx={{ fontSize: 12.5, color: "#66758a" }}>
+                        修改后立即生效，当前回合倒计时也会同步调整；超时将由普通电脑代打并自动进入托管。
+                    </Typography>
+                </Stack>
+            </DialogContent>
+            <DialogActions sx={{ p: 2 }}>
+                <Button variant="contained" onClick={onClose}>完成</Button>
             </DialogActions>
         </Dialog>
     );

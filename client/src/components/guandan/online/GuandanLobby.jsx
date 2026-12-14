@@ -34,6 +34,7 @@ export default function GuandanLobby({
     onSit,
     onBack,
     onRotateInvite,
+    onOpenSettings,
 }) {
     const [copied, setCopied] = useState(false);
     const [botLevelBySeat, setBotLevelBySeat] = useState({ 1: "normal", 2: "normal", 3: "normal" });
@@ -72,8 +73,9 @@ export default function GuandanLobby({
                     </Stack>
                     <Chip
                         size="small"
-                        label={`出牌 ${snapshot.game.turn_seconds} 秒`}
-                        sx={{ bgcolor: "rgba(255,255,255,.16)", color: "#fff", fontWeight: 700 }}
+                        label={isOwner && onOpenSettings ? `出牌 ${snapshot.game.turn_seconds} 秒 ✎` : `出牌 ${snapshot.game.turn_seconds} 秒`}
+                        onClick={isOwner && onOpenSettings ? onOpenSettings : undefined}
+                        sx={{ bgcolor: "rgba(255,255,255,.16)", color: "#fff", fontWeight: 700, cursor: isOwner && onOpenSettings ? "pointer" : "default" }}
                     />
                 </Stack>
 

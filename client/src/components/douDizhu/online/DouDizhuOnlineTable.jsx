@@ -14,15 +14,17 @@ import PauseIcon from "@mui/icons-material/Pause";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import GridViewIcon from "@mui/icons-material/GridView";
 import FlagOutlinedIcon from "@mui/icons-material/FlagOutlined";
+import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import landlordImage from "../../../../../asset/dou-dizhu-online-landlord.webp";
 import farmerImage from "../../../../../asset/dou-dizhu-online-farmer.webp";
 import { fullViewportHeight } from "../../../utils/viewport";
 import {
     BOT_LEVEL_LABELS, CARD_RATIO, COUNTER_LABELS, COUNTER_RANKS, SPRING_LABELS, VARIANT_LABELS, areCardImagesReady, cardRank, outstandingCounts, preferCards, preloadCardImages, rankLabel, seatRelation, smartPick, sortCards,
 } from "../../../utils/douDizhuCards";
+import { resolvePlay } from "../../../utils/douDizhuCombos";
 import PlayingCard, { CardBack, CardRow } from "./PlayingCard";
 import OnlineLobby from "./OnlineLobby";
-import { BotExplainDialog, ChoiceDialog, HistoryDrawer } from "./OnlineDialogs";
+import { BotExplainDialog, ChoiceDialog, HistoryDrawer, SettingsDialog } from "./OnlineDialogs";
 
 const COUNTER_STORAGE_KEY = "scorehub:dou-dizhu-counter";
 // 牌桌界面放大系数（手机 1，大屏最多 1.8），由 DouDizhuOnlineTable 按视口提供；按钮等控件最多放大 1.5 倍
@@ -185,30 +187,33 @@ function OpponentPanel({ player, seat, role, score, relation, active, deadline, 
     </Stack>;
 }
 
-// 出过的牌：按可用宽度收紧重叠，牌尽量大；compact（横屏矮屏）不显示牌型文字省高度。
-function SeatAction({ entry, seat, status, wildRank, compact, slim = false, cardWidth = 48 }) {
+// 出过的牌：固定牌宽，超出列宽自动折成多行叠放；compact（横屏矮屏）不显示牌型文字省高度。
+function SeatAction({ entry, seat, status, wildRank, compact, slim = false, cardWidth = 48, maxPerRow = 9 }) {
     if (status === "bidding" && seat?.bid !== null && seat?.bid !== undefined) return <SeatBubble compact={compact} slim={slim} text={seat.bid ? `叫 ${seat.bid} 分` : "不叫"} tone={seat.bid ? "warn" : "muted"} />;
     if (status === "doubling" && seat?.can_double === false) return null;
     if (status === "doubling" && seat?.doubled !== null && seat?.doubled !== undefined) return <SeatBubble compact={compact} slim={slim} text={seat.doubled ? "加倍" : "不加倍"} tone={seat.doubled ? "warn" : "muted"} />;
     if (!entry) return null;
     if (entry.action === "pass") return <SeatBubble compact={compact} slim={slim} text="不出" tone="muted" />;
-    if (entry.action === "play") return <Stack alignItems="center" spacing={0.3} sx={{ width: "100%", minWidth: 0 }}>
-        <CardRow cards={entry.cards} wildRank={wildRank} size={cardWidth} overlap={0.74} fit sx={{ width: "100%" }} />
-        {!compact && <Typography sx={{ color: "rgba(255,255,255,.85)", fontSize: 12, fontWeight: 700 }}>{entry.combo?.label}</Typography>}
+    if (entry.action === "play") return <Stack alignItems="center" spacing={0.3} sx={{ width: "100%", minWidth: 0, overflow: "hidden", px: 0.25, boxSizing: "border-box" }}>
+        <CardRow cards={entry.cards} wildRank={wildRank} size={cardWidth} overlap={0.74} fit maxPerRow={maxPerRow} sx={{ width: "100%" }} />
+        {!compact && <Typography sx={{ maxWidth: "100%", textAlign: "center", color: "rgba(255,255,255,.85)", fontSize: 12, fontWeight: 700 }}>{entry.combo?.label}</Typography>}
     </Stack>;
     return null;
 }
 
-// 一把结束：在各家出牌位置直接摊开剩下的牌并标出本把得分；出完牌的那家留着最后一手
-function FinishedSeat({ cards, lastPlay, change, wildRank, cardWidth, compact }) {
+// 一把结束：在各家出牌位置按统一牌宽摊开剩下的牌（超出单行上限自动换行），得分与牌型按词组可折行，杜绝跨列文字重叠
+function FinishedSeat({ cards, lastPlay, change, wildRank, cardWidth, compact, maxPerRow = 10 }) {
     const ui = useContext(UiScale);
     const shown = cards.length ? sortCards(cards) : lastPlay?.cards || [];
-    return <Stack alignItems="center" spacing={0.4} sx={{ width: "100%", minWidth: 0 }}>
-        {shown.length > 0 && <CardRow cards={shown} wildRank={wildRank} size={cardWidth} overlap={0.74} fit sx={{ width: "100%" }} />}
-        <Typography component="div" sx={{ display: "flex", alignItems: "baseline", gap: 0.8, color: cards.length ? "rgba(255,255,255,.85)" : "#fde68a", fontSize: Math.round((compact ? 12 : 13) * ui), fontWeight: 800, whiteSpace: "nowrap" }}>
-            {change !== null && change !== undefined && <Box component="span" sx={{ fontSize: Math.round((compact ? 18 : 24) * ui), fontWeight: 900, color: change >= 0 ? "#fde047" : "#fca5a5", textShadow: "0 2px 6px rgba(0,0,0,.45)" }}>{signed(change)}</Box>}
-            <span>{cards.length ? `剩 ${cards.length} 张` : `出完了${lastPlay?.combo?.label ? ` · ${lastPlay.combo.label}` : ""}`}</span>
-        </Typography>
+    const primaryText = cards.length ? `剩 ${cards.length} 张` : "出完了";
+    const comboText = !cards.length && lastPlay?.combo?.label ? `· ${lastPlay.combo.label}` : "";
+    return <Stack alignItems="center" spacing={0.35} sx={{ width: "100%", minWidth: 0, overflow: "hidden", px: 0.25, boxSizing: "border-box" }}>
+        {shown.length > 0 && <CardRow cards={shown} wildRank={wildRank} size={cardWidth} overlap={0.74} fit maxPerRow={maxPerRow} sx={{ width: "100%" }} />}
+        <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "baseline", columnGap: 0.6, rowGap: 0.1, maxWidth: "100%", textAlign: "center", color: cards.length ? "rgba(255,255,255,.85)" : "#fde68a", fontSize: Math.round((compact ? 12 : 13) * ui), fontWeight: 800 }}>
+            {change !== null && change !== undefined && <Box component="span" sx={{ fontSize: Math.round((compact ? 18 : 22) * ui), fontWeight: 900, lineHeight: 1.15, color: change >= 0 ? "#fde047" : "#fca5a5", textShadow: "0 2px 6px rgba(0,0,0,.45)", whiteSpace: "nowrap" }}>{signed(change)}</Box>}
+            <Box component="span" sx={{ whiteSpace: "nowrap" }}>{primaryText}</Box>
+            {comboText && <Box component="span" sx={{ whiteSpace: "nowrap" }}>{comboText}</Box>}
+        </Box>
     </Stack>;
 }
 
@@ -277,7 +282,7 @@ function ResultBar({ snapshot, mySeat, onNextHand, onEnd, busy, compact, dense =
 }
 
 // 手牌：点一张选/取消；按住横向滑过一串牌，松手后自动提出其中的顺子、连对、三带、对子等。
-function HandFan({ cards, selected, onToggle, onSwipe, wildRank, cardWidth, disabled, marked, wideStep = false }) {
+function HandFan({ cards, selected, onToggle, onSwipe, wildRank, cardWidth, disabled, marked, maxStepRatio = 0.25 }) {
     const ref = useRef(null);
     const drag = useRef(null);
     const [preview, setPreview] = useState(() => new Set());
@@ -304,9 +309,8 @@ function HandFan({ cards, selected, onToggle, onSwipe, wildRank, cardWidth, disa
         observer.observe(element);
         return () => observer.disconnect();
     }, []);
-    // 牌挨紧：每张完整露出左上角大号点数和花色；手机横屏宽敞时放宽到约 0.30（最多不超可用宽度），方便手指点选
-    const maxStepRatio = wideStep ? 0.30 : 0.25;
-    const step = cards.length > 1 ? Math.min(cardWidth * maxStepRatio, (width - cardWidth - 4) / (cards.length - 1)) : 0;
+    // 牌挨紧：每张完整露出左上角大号点数和花色；手机端适当放宽步进上限，牌少时自动撑满可用宽度，方便手指点选
+    const step = cards.length > 1 ? Math.min(cardWidth * maxStepRatio, (width - cardWidth - 2) / (cards.length - 1)) : 0;
     const cardAt = (x, y) => {
         const element = document.elementFromPoint(x, y)?.closest?.("[data-card]");
         if (!element || !ref.current?.contains(element)) return null;
@@ -452,6 +456,7 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
     const [choices, setChoices] = useState(null);
     const [logOpen, setLogOpen] = useState(false);
     const [explainOpen, setExplainOpen] = useState(false);
+    const [settingsOpen, setSettingsOpen] = useState(false);
     const [menuAnchor, setMenuAnchor] = useState(null);
     const [confirmEnd, setConfirmEnd] = useState(false);
     const [confirmSurrender, setConfirmSurrender] = useState(false);
@@ -490,6 +495,16 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
         });
     }, [myCards]);
     useEffect(() => { setHintIndex(0); }, [handKey, table?.hand.lead?.seat_index, table?.hand.history?.length]);
+
+    const myPlayingTurn = mySeat !== null && status === "playing" && table?.hand.current_seat === mySeat;
+    const lead = table?.hand.lead && table.hand.lead.seat_index !== mySeat ? table.hand.lead : null;
+    const leadCombo = lead?.combo || null;
+    // 提牌时实时前端校验：凑牌过程中静默控制“出牌”按钮亮/灰，点击灰按钮原地提示原因、不发请求也不乐观上桌
+    const playCheck = useMemo(() => {
+        if (!myPlayingTurn || selected.size === 0) return null;
+        return resolvePlay([...selected], wildRank, leadCombo);
+    }, [myPlayingTurn, selected, wildRank, leadCombo]);
+    const canPlaySelected = Boolean(playCheck && !playCheck.error);
 
     // 乐观显示：点了出牌/不出/叫分/加倍，先把结果画到桌上，不等网络往返；服务端拒绝时撤回
     const [pending, setPending] = useState(null);
@@ -545,9 +560,10 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
     if (game.online_status === "lobby" && game.status === "active") {
         return <TableShell snapshot={snapshot} onBack={onBack} compact={compact} slim={shortLandscape} insetSides={insetSides} onMenu={event => setMenuAnchor(event.currentTarget)}>
             {message && <Alert severity="warning" onClose={() => setMessage("")} sx={{ m: 1 }}>{message}</Alert>}
-            <OnlineLobby snapshot={snapshot} inviteUrl={inviteUrl} onCommand={run} onRotateInvite={() => run("rotate_invite").then(data => data && onRotateInvite?.(data))} onSit={onSit} onExplain={() => setExplainOpen(true)} busy={busy} />
+            <OnlineLobby snapshot={snapshot} inviteUrl={inviteUrl} onCommand={run} onRotateInvite={() => run("rotate_invite").then(data => data && onRotateInvite?.(data))} onSit={onSit} onExplain={() => setExplainOpen(true)} onSettings={viewer.can_manage ? () => setSettingsOpen(true) : null} busy={busy} />
             <BotExplainDialog open={explainOpen} onClose={() => setExplainOpen(false)} />
-            <TableMenu anchor={menuAnchor} onClose={() => setMenuAnchor(null)} snapshot={snapshot} inviteUrl={inviteUrl} onLog={() => setLogOpen(true)} onExplain={() => setExplainOpen(true)} onEnd={() => setConfirmEnd(true)} summaryPath={null} onNavigate={onNavigate} onAuto={null} />
+            <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} turnSeconds={game.turn_seconds} busy={busy} onChangeTurnSeconds={seconds => run("update_settings", { turnSeconds: seconds })} />
+            <TableMenu anchor={menuAnchor} onClose={() => setMenuAnchor(null)} snapshot={snapshot} inviteUrl={inviteUrl} onLog={() => setLogOpen(true)} onExplain={() => setExplainOpen(true)} onSettings={viewer.can_manage ? () => setSettingsOpen(true) : null} onEnd={() => setConfirmEnd(true)} summaryPath={null} onNavigate={onNavigate} onAuto={null} />
             <EndDialog open={confirmEnd} onClose={() => setConfirmEnd(false)} onConfirm={() => { setConfirmEnd(false); run("end_game"); }} />
         </TableShell>;
     }
@@ -567,7 +583,6 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
         (status === "doubling" && table.seats[mySeat].doubled === null)
         || ((status === "bidding" || status === "playing") && table.hand.current_seat === mySeat)
     );
-    const lead = table?.hand.lead && table.hand.lead.seat_index !== mySeat ? table.hand.lead : null;
     const mustLead = status === "playing" && myTurn && !lead;
     const deadline = hand?.deadline_ms;
     const activeSeat = status === "playing" || status === "bidding" ? table.hand.current_seat : null;
@@ -575,31 +590,35 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
     // 单张/对子/三张：点哪张就提起这张加上同点数里除它以外最小的几张，凑够上家张数，之前提起的别的牌放下；
     // 已经提了同点数的牌（或另一张王）再点就是在凑炸弹/王炸，直接加进去；
     // 其它牌型：提起的张数超过上家那手时，放下最早提起的、和这张点数不同的牌。
-    const toggle = card => setSelected(current => {
-        if (current.has(card)) {
-            const next = new Set(current);
-            next.delete(card);
-            return next;
-        }
-        if (status !== "playing" || !lead) return new Set([...current, card]);
-        const rank = cardRank(card);
-        const sameGroup = other => cardRank(other) === rank || (rank >= 16 && cardRank(other) >= 16);
-        if ([...current].some(sameGroup)) return new Set([...current, card]);
-        const size = lead.cards.length;
-        if (["single", "pair", "triple"].includes(lead.combo?.type)) {
-            const others = myCards.filter(other => other !== card && cardRank(other) === rank).sort((a, b) => Number(myBottom.has(b)) - Number(myBottom.has(a)) || a - b);
-            return new Set([card, ...others.slice(0, size - 1)]);
-        }
-        const next = [...current, card];
-        while (next.length > size) {
-            const index = next.findIndex(other => !sameGroup(other));
-            if (index < 0) break;
-            next.splice(index, 1);
-        }
-        return new Set(next);
-    });
+    const toggle = card => {
+        setMessage("");
+        setSelected(current => {
+            if (current.has(card)) {
+                const next = new Set(current);
+                next.delete(card);
+                return next;
+            }
+            if (status !== "playing" || !lead) return new Set([...current, card]);
+            const rank = cardRank(card);
+            const sameGroup = other => cardRank(other) === rank || (rank >= 16 && cardRank(other) >= 16);
+            if ([...current].some(sameGroup)) return new Set([...current, card]);
+            const size = lead.cards.length;
+            if (["single", "pair", "triple"].includes(lead.combo?.type)) {
+                const others = myCards.filter(other => other !== card && cardRank(other) === rank).sort((a, b) => Number(myBottom.has(b)) - Number(myBottom.has(a)) || a - b);
+                return new Set([card, ...others.slice(0, size - 1)]);
+            }
+            const next = [...current, card];
+            while (next.length > size) {
+                const index = next.findIndex(other => !sameGroup(other));
+                if (index < 0) break;
+                next.splice(index, 1);
+            }
+            return new Set(next);
+        });
+    };
     // 滑选：全部已选中就取消；已经选了别的牌时把滑过的牌加进去（不动已选的牌）；什么都没选时才智能提牌
     const swipe = (cards) => {
+        setMessage("");
         const allSelected = cards.every(card => selected.has(card));
         if (allSelected) {
             setSelected(current => new Set([...current].filter(card => !cards.includes(card))));
@@ -617,13 +636,22 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
     const applyHint = () => {
         if (!hints?.length) { setMessage("没有能大过上家的牌，只能不出"); return; }
         const hint = hints[hintIndex % hints.length];
+        setMessage("");
         setSelected(new Set(preferCards(hint.cards, myCards, myBottom)));
         setHintIndex(index => index + 1);
     };
-    const playSelected = async (comboKey = null) => {
-        const cards = [...selected];
+    const playSelected = async (comboKey = null, cardsOverride = null) => {
+        const cards = cardsOverride || [...selected];
         if (!cards.length) { setMessage("先点选要出的牌"); return; }
-        const data = await act("play", { cards, ...(comboKey ? { comboKey } : {}) }, { action: "play", cards });
+        const checked = resolvePlay(cards, wildRank, leadCombo, comboKey);
+        if (checked.error) { setMessage(checked.error); return; }
+        if (checked.choices) {
+            setMessage("");
+            setChoices({ cards, list: checked.choices });
+            return;
+        }
+        setMessage("");
+        const data = await act("play", { cards, ...(comboKey ? { comboKey } : {}) }, { action: "play", cards, combo: checked.combo });
         if (data) setSelected(new Set());
     };
 
@@ -650,10 +678,20 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
     // 牌的尺寸：手机矮横屏把顶部合并成一行、头像移到牌堆左侧后，手牌可以占屏高 35%（大幅放大方便点击）；竖屏/大屏保持原比例
     const handWidth = shortLandscape
         ? Math.max(52, Math.floor(Math.min((viewport.w - sideCol * 2 - 20) / (1 + 0.22 * 19), (viewport.h * 0.35) / CARD_RATIO, 130)))
-        : Math.max(40, Math.floor(Math.min((viewport.w - 16) / (1 + 0.19 * 19), (viewport.h * (compact ? 0.28 : 0.21)) / CARD_RATIO, 170)));
+        : Math.max(40, Math.floor(Math.min((viewport.w - (landscape ? 20 : 10)) / (1 + 0.24 * 19), (viewport.h * (compact ? 0.28 : 0.21)) / CARD_RATIO, 170)));
+    const sidePanelW = shortLandscape ? 148 : Math.round(190 * ui);
+    const playColW = landscape
+        ? Math.max(96, Math.floor((viewport.w - (shortLandscape ? 8 : 20) - sidePanelW * 2 - (shortLandscape ? 20 : 48)) / 3))
+        : Math.max(120, Math.floor((viewport.w - 20 - 12) / 2));
+    // 出过的牌固定尺寸且单列至少能一排放下 6 张（单张/对子/三带/顺子/三连对单行同大，长顺子/飞机自动换 2 行）
+    const maxColPlayW = Math.floor(playColW / (1 + 0.26 * 5)) - 1;
     const playWidth = shortLandscape
-        ? Math.max(36, Math.min(54, Math.round((viewport.h * 0.20) / CARD_RATIO)))
-        : Math.max(36, Math.round(handWidth * (compact ? 0.6 : landscape ? 0.8 : 0.72)));
+        ? Math.max(34, Math.min(48, Math.round((viewport.h * 0.20) / CARD_RATIO), maxColPlayW))
+        : Math.max(36, Math.min(Math.round(handWidth * (compact ? 0.6 : landscape ? 0.8 : 0.72)), maxColPlayW));
+    // 结算摊牌三家统一牌宽（单列最多约 9~10 张一行，20 张最多 2 行，杜绝 2 张巨牌与 14 张小牌同屏悬殊）
+    const finishedCardWidth = shortLandscape
+        ? Math.min(playWidth, 36)
+        : Math.max(34, Math.min(playWidth, Math.floor(playColW / (1 + 0.26 * 8)) - 1, Math.round(46 * ui)));
     const topCardWidth = shortLandscape ? 18 : compact ? 30 : Math.round(38 * ui);
     const finished = status === "finished";
     const lastRound = summary?.last_round;
@@ -662,7 +700,7 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
     const showActions = mySeat !== null && game.status === "active" && !finished && !pending && (autoOn || myTurn);
     const handCards = pending?.action === "play" ? myCards.filter(card => !pending.cards.includes(card)) : myCards;
     const pendingView = !pending ? null
-        : pending.action === "play" ? <SeatAction entry={{ action: "play", cards: sortCards(pending.cards) }} status={status} wildRank={wildRank} compact slim={shortLandscape} cardWidth={playWidth} />
+        : pending.action === "play" ? <SeatAction entry={{ action: "play", cards: sortCards(pending.cards), combo: pending.combo || null }} status={status} wildRank={wildRank} compact slim={shortLandscape} cardWidth={playWidth} />
             : <SeatBubble compact={compact} slim={shortLandscape} tone={pending.value ? "warn" : "muted"} text={{
                 pass: "不出", bid: pending.value ? `叫 ${pending.value} 分` : "不叫", double: pending.value ? "加倍" : "不加倍",
             }[pending.action]} />;
@@ -673,10 +711,10 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
     const myColumn = sideCol;
     // 轮到的座位：出牌位置换成大闹钟（上一手留在那里会误以为还没出）
     const played = seat => (finished
-        ? <FinishedSeat cards={table.seats[seat].remaining_cards || []} lastPlay={lastPlayOf(seat)} change={changeOf(seat)} wildRank={wildRank} cardWidth={playWidth} compact={compact} />
+        ? <FinishedSeat cards={table.seats[seat].remaining_cards || []} lastPlay={lastPlayOf(seat)} change={changeOf(seat)} wildRank={wildRank} cardWidth={finishedCardWidth} compact={compact} maxPerRow={10} />
         : seatActive(seat) && (deadline || !game.paused)
         ? <TurnClock deadline={deadline} now={clockNow} size={clockSize} thinking={seat !== mySeat && !game.paused} />
-        : <SeatAction entry={trick.get(seat)} seat={table?.seats[seat]} status={status} wildRank={wildRank} compact={compact || seat === bottomSeat} slim={shortLandscape} cardWidth={playWidth} />);
+        : <SeatAction entry={trick.get(seat)} seat={table?.seats[seat]} status={status} wildRank={wildRank} compact={compact || seat === bottomSeat} slim={shortLandscape} cardWidth={playWidth} maxPerRow={9} />);
     const counterVisible = showCounter && table && ["playing", "finished"].includes(status);
     // 我（观战时是 1 号位）出的牌放在牌桌中间靠下，和两家对手的出牌在同一张桌面上；
     // 轮到我时闹钟跟按钮在一起，这里空着；一把结束时我的剩牌就在手里，只有我出完了才在这里留最后一手。
@@ -752,9 +790,9 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
                 {finished && !pending ? resultBar : showActions ? <>
                     <ActionBar
                         status={status} myTurn={myTurn} mustLead={mustLead} busy={busy} table={table} mySeat={mySeat}
-                        selectedCount={selected.size} hasHints={(hints || []).length > 0} compact={compact} slim roomy={viewport.w >= 600}
+                        selectedCount={selected.size} canPlay={canPlaySelected} hasHints={(hints || []).length > 0} compact={compact} slim roomy={viewport.w >= 600}
                         onBid={value => act("bid", { value }, { action: "bid", value })} onDouble={value => act("double", { value }, { action: "double", value })}
-                        onPass={() => { setSelected(new Set()); act("pass", {}, { action: "pass" }); }} onHint={applyHint} onPlay={() => playSelected()} onClear={() => setSelected(new Set())}
+                        onPass={() => { setMessage(""); setSelected(new Set()); act("pass", {}, { action: "pass" }); }} onHint={applyHint} onPlay={() => playSelected()} onClear={() => { setMessage(""); setSelected(new Set()); }}
                         auto={autoOn} onAuto={toggleAuto}
                     />
                     {autoOn && prompt && <Typography noWrap sx={{ color: "rgba(255,255,255,.8)", fontWeight: 800, fontSize: 12 }}>{prompt}</Typography>}
@@ -772,7 +810,7 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
                 </Box>
                 <Box sx={{ minWidth: 0 }}>
                     {mySeat !== null
-                        ? <HandFan cards={handCards} selected={selected} onToggle={toggle} onSwipe={swipe} wildRank={wildRank} cardWidth={handWidth} disabled={game.status !== "active"} marked={myBottom} wideStep />
+                        ? <HandFan cards={handCards} selected={selected} onToggle={toggle} onSwipe={swipe} wildRank={wildRank} cardWidth={handWidth} disabled={game.status !== "active"} marked={myBottom} maxStepRatio={0.30} />
                         : <Typography sx={{ py: 1.5, textAlign: "center", color: "rgba(255,255,255,.85)", fontSize: 13 }}>观战中：只能看到出过的牌和各家剩余张数。</Typography>}
                 </Box>
                 <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", pb: 0.4 }}>
@@ -805,9 +843,9 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
                         "&::after": { content: '""', position: "absolute", top: "100%", left: "50%", transform: "translateX(-50%)", border: "7px solid transparent", borderTopColor: "rgba(17,24,39,.92)" } }}>{message}</Box>}
                     {showActions ? <ActionBar
                         status={status} myTurn={myTurn} mustLead={mustLead} busy={busy} table={table} mySeat={mySeat}
-                        selectedCount={selected.size} hasHints={(hints || []).length > 0} compact={compact} roomy={viewport.w >= 600}
+                        selectedCount={selected.size} canPlay={canPlaySelected} hasHints={(hints || []).length > 0} compact={compact} roomy={viewport.w >= 600}
                         onBid={value => act("bid", { value }, { action: "bid", value })} onDouble={value => act("double", { value }, { action: "double", value })}
-                        onPass={() => { setSelected(new Set()); act("pass", {}, { action: "pass" }); }} onHint={applyHint} onPlay={() => playSelected()} onClear={() => setSelected(new Set())}
+                        onPass={() => { setMessage(""); setSelected(new Set()); act("pass", {}, { action: "pass" }); }} onHint={applyHint} onPlay={() => playSelected()} onClear={() => { setMessage(""); setSelected(new Set()); }}
                         auto={autoOn} onAuto={toggleAuto}
                     /> : null}
                     {finished && !pending ? resultBar : <Typography noWrap sx={{ height: promptHeight, maxWidth: "100%", color: myTurn ? "#fde68a" : "rgba(255,255,255,.85)", fontWeight: 900, fontSize: Math.round((compact ? 12.5 : 14.5) * buttonUi), textAlign: "center", lineHeight: 1.3 }}>{pending ? "" : prompt}</Typography>}
@@ -816,14 +854,15 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
                 {landscape && <Box />}
             </Box>
             {mySeat !== null
-                ? <HandFan cards={handCards} selected={selected} onToggle={toggle} onSwipe={swipe} wildRank={wildRank} cardWidth={handWidth} disabled={game.status !== "active"} marked={myBottom} />
+                ? <Box sx={{ mx: landscape ? 0 : -0.5 }}><HandFan cards={handCards} selected={selected} onToggle={toggle} onSwipe={swipe} wildRank={wildRank} cardWidth={handWidth} disabled={game.status !== "active"} marked={myBottom} maxStepRatio={landscape ? 0.25 : 0.34} /></Box>
                 : <Typography sx={{ py: 2, textAlign: "center", color: "rgba(255,255,255,.85)" }}>观战中：只能看到出过的牌和各家剩余张数，看不到任何人的手牌。</Typography>}
         </Box>}
 
         <HistoryDrawer open={logOpen} onClose={() => setLogOpen(false)} history={table?.hand.history} nameOf={nameOf} wildRank={wildRank} />
         <BotExplainDialog open={explainOpen} onClose={() => setExplainOpen(false)} />
-        <ChoiceDialog choices={choices?.list} onClose={() => setChoices(null)} onPick={key => { setChoices(null); playSelected(key); }} />
-        <TableMenu anchor={menuAnchor} onClose={() => setMenuAnchor(null)} snapshot={snapshot} inviteUrl={inviteUrl} onLog={() => setLogOpen(true)} onExplain={() => setExplainOpen(true)} onEnd={() => setConfirmEnd(true)} summaryPath={summaryPath} onNavigate={onNavigate} onAuto={me && game.status === "active" ? () => toggleAuto(!autoOn) : null} autoOn={autoOn}
+        <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} turnSeconds={game.turn_seconds} busy={busy} onChangeTurnSeconds={seconds => run("update_settings", { turnSeconds: seconds })} />
+        <ChoiceDialog choices={choices?.list} onClose={() => setChoices(null)} onPick={key => { const pickedCards = choices?.cards; setChoices(null); playSelected(key, pickedCards); }} />
+        <TableMenu anchor={menuAnchor} onClose={() => setMenuAnchor(null)} snapshot={snapshot} inviteUrl={inviteUrl} onLog={() => setLogOpen(true)} onExplain={() => setExplainOpen(true)} onSettings={viewer.can_manage && game.status === "active" ? () => setSettingsOpen(true) : null} onEnd={() => setConfirmEnd(true)} summaryPath={summaryPath} onNavigate={onNavigate} onAuto={me && game.status === "active" ? () => toggleAuto(!autoOn) : null} autoOn={autoOn}
             counterOn={showCounter} onToggleCounter={table ? toggleCounter : null} onPause={canPause && !game.paused ? () => run("pause") : null}
             onSurrender={canSurrender ? () => setConfirmSurrender(true) : null} />
         <EndDialog open={confirmEnd} onClose={() => setConfirmEnd(false)} onConfirm={() => { setConfirmEnd(false); run("end_game"); }} />
@@ -851,7 +890,7 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
     </TableShell></UiScale.Provider>;
 }
 
-function ActionBar({ status, myTurn, mustLead, busy, auto, table, mySeat, selectedCount, hasHints, compact, slim = false, roomy, onBid, onDouble, onPass, onHint, onPlay, onClear, onAuto }) {
+function ActionBar({ status, myTurn, mustLead, busy, auto, table, mySeat, selectedCount, canPlay, hasHints, compact, slim = false, roomy, onBid, onDouble, onPass, onHint, onPlay, onClear, onAuto }) {
     // 按钮做大：竖屏 54px 高，横屏矮屏 48px，手机矮横屏 34px，大屏再按系数放大（最多 1.5 倍）
     const ui = Math.min(1.5, useContext(UiScale));
     const px = value => Math.round(value * ui);
@@ -869,6 +908,14 @@ function ActionBar({ status, myTurn, mustLead, busy, auto, table, mySeat, select
     const gap = slim ? 1 : roomy ? 1.6 * ui : 0.8;
     // 只有两三个按钮时（出牌、加倍）每个再宽一点
     const wide = { ...buttonSx, minWidth: slim ? 78 : px(roomy ? 120 : 96) };
+    const playBlocked = selectedCount > 0 && !canPlay;
+    const mutedPlay = {
+        ...wide,
+        color: "rgba(255,255,255,.58)",
+        bgcolor: "rgba(71,85,105,.62)",
+        boxShadow: "none",
+        "&:hover": { bgcolor: "rgba(71,85,105,.74)", boxShadow: "none" },
+    };
     if (auto) {
         return <Stack direction="row" spacing={gap} alignItems="center">
             <Chip label="托管中" sx={{ height: slim ? 26 : 32, fontSize: slim ? 12.5 : 14, bgcolor: "#fde68a", color: "#713f12", fontWeight: 900 }} />
@@ -895,7 +942,14 @@ function ActionBar({ status, myTurn, mustLead, busy, auto, table, mySeat, select
             <Button variant="contained" onClick={onPass} disabled={busy || mustLead} sx={greyOf(wide)}>不出</Button>
             {roomy && selectedCount > 0 && <Button variant="contained" onClick={onClear} disabled={busy} sx={grey}>重选</Button>}
             <Button data-hint-button variant="contained" onClick={onHint} disabled={busy} sx={{ ...wide, bgcolor: hasHints ? "#0ea5e9" : "#64748b", "&:hover": { bgcolor: "#0284c7" } }}>提示</Button>
-            <Button variant="contained" color="warning" onClick={onPlay} disabled={busy || selectedCount === 0} sx={wide}>出牌</Button>
+            <Button
+                variant="contained"
+                color={playBlocked ? "inherit" : "warning"}
+                onClick={onPlay}
+                disabled={busy || selectedCount === 0}
+                data-play-valid={selectedCount > 0 ? String(Boolean(canPlay)) : undefined}
+                sx={playBlocked ? mutedPlay : wide}
+            >出牌</Button>
         </Stack>;
     }
     return null;
@@ -940,7 +994,7 @@ function TableShell({ snapshot, onBack, onMenu, onPause, compact, slim = false, 
     </Box>;
 }
 
-function TableMenu({ anchor, onClose, snapshot, inviteUrl, onLog, onExplain, onEnd, summaryPath, onNavigate, onAuto, autoOn, counterOn, onToggleCounter, onPause, onSurrender }) {
+function TableMenu({ anchor, onClose, snapshot, inviteUrl, onLog, onExplain, onSettings, onEnd, summaryPath, onNavigate, onAuto, autoOn, counterOn, onToggleCounter, onPause, onSurrender }) {
     const close = (action) => () => { onClose(); action?.(); };
     const copy = async () => {
         try { await navigator.clipboard.writeText(inviteUrl); } catch { window.prompt("复制邀请链接", inviteUrl); }
@@ -953,6 +1007,7 @@ function TableMenu({ anchor, onClose, snapshot, inviteUrl, onLog, onExplain, onE
         {onSurrender && <MenuItem onClick={close(onSurrender)}><ListItemIcon><FlagOutlinedIcon fontSize="small" /></ListItemIcon>投降（这一把判农民赢）</MenuItem>}
         {onAuto && <MenuItem onClick={close(onAuto)}><ListItemIcon><SmartToyOutlinedIcon fontSize="small" /></ListItemIcon>{autoOn ? "取消托管" : "托管（电脑代打）"}</MenuItem>}
         {inviteUrl && snapshot.game.status === "active" && <MenuItem onClick={close(copy)}><ListItemIcon><ContentCopyIcon fontSize="small" /></ListItemIcon>复制邀请链接</MenuItem>}
+        {onSettings && <MenuItem onClick={close(onSettings)}><ListItemIcon><SettingsOutlinedIcon fontSize="small" /></ListItemIcon>牌桌设置（{snapshot.game.turn_seconds} 秒）</MenuItem>}
         {summaryPath && <MenuItem onClick={close(() => onNavigate(summaryPath))}><ListItemIcon><BarChartIcon fontSize="small" /></ListItemIcon>查看战绩</MenuItem>}
         {snapshot.viewer.can_manage && snapshot.game.status === "active" && <MenuItem onClick={close(onEnd)} sx={{ color: "#c2410c" }}><ListItemIcon><StopCircleOutlinedIcon fontSize="small" sx={{ color: "#c2410c" }} /></ListItemIcon>结束牌局</MenuItem>}
     </Menu>;

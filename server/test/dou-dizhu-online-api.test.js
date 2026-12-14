@@ -516,3 +516,77 @@ test('the landlord can surrender after the second play: farmers win, their held 
         fs.rmSync(tempDir, { recursive: true, force: true });
     }
 });
+
+test('owner can update turn_seconds in lobby and mid-game, adjusting current deadline immediately', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scorehub-ddz-settings-'));
+    const db = new Database(path.join(tempDir, 'settings.db'));
+    db.pragma('foreign_keys = ON');
+    db.transaction(() => initializeFreshDatabase(db))();
+    db.prepare(`INSERT INTO users (username, password, role, nickname) VALUES ('host', 'x', 'user', '房主')`).run();
+    db.prepare(`INSERT INTO users (username, password, role, nickname) VALUES ('friend', 'x', 'user', '朋友')`).run();
+    process.env.DOU_DIZHU_BOT_DELAY_MS = '1000';
+    const { createOnlineService } = require('../dou-dizhu-online-routes');
+    const service = createOnlineService(db);
+    try {
+        const host = { userId: 1 };
+        const friend = { userId: 2 };
+        const { id } = service.createGame({ userId: 1, nickname: '房主' }, { turnSeconds: 15 });
+        let now = 6_000_000;
+        service.join(service.getGame(id), { user: { userId: 2 }, seatIndex: 1 });
+        let snap = service.buildResponse(id, host, now);
+        assert.equal(snap.game.turn_seconds, 15);
+
+        // 非房主禁止修改；非法时限 400
+        assert.throws(() => service.executeCommand(id, friend, { command: 'update_settings', turnSeconds: 30, expectedRevision: snap.game.revision }, now), /只有创建者/);
+        assert.throws(() => service.executeCommand(id, host, { command: 'update_settings', turnSeconds: 45, expectedRevision: snap.game.revision }, now), /15、30 或 60/);
+
+        // 大厅中房主可修改
+        service.executeCommand(id, host, { command: 'update_settings', turnSeconds: 30, expectedRevision: snap.game.revision }, now);
+        snap = service.buildResponse(id, host, now);
+        assert.equal(snap.game.turn_seconds, 30);
+
+        service.executeCommand(id, host, { command: 'add_bot', seatIndex: 2, level: 'normal', expectedRevision: snap.game.revision }, now);
+        snap = service.buildResponse(id, host, now);
+        service.executeCommand(id, host, { command: 'start', expectedRevision: snap.game.revision }, now);
+
+        // 推进到轮到真人
+        for (let step = 0; step < 10; step += 1) {
+            snap = service.buildResponse(id, host, now);
+            if (snap.hand.deadline_ms !== null) break;
+            now += 1100;
+        }
+        assert.ok(snap.hand.deadline_ms !== null, '应轮到真人');
+        const initialDeadline = snap.hand.deadline_ms;
+
+        // 思考 10 秒后，房主把 30 秒延长到 60 秒（旧 revision 也能改）：当前截止时间立即顺延 +30 秒
+        now += 10_000;
+        service.executeCommand(id, host, { command: 'update_settings', turnSeconds: 60, expectedRevision: 0 }, now);
+        snap = service.buildResponse(id, host, now);
+        assert.equal(snap.game.turn_seconds, 60);
+        assert.equal(snap.hand.deadline_ms, initialDeadline + 30_000);
+
+        // 缩短到 15 秒：不瞬间超时，截止时间封顶为 now + 15 秒
+        service.executeCommand(id, host, { command: 'update_settings', turnSeconds: 15, expectedRevision: snap.game.revision }, now);
+        snap = service.buildResponse(id, host, now);
+        assert.equal(snap.game.turn_seconds, 15);
+        assert.equal(snap.hand.deadline_ms, now + 15_000);
+
+        // 暂停期间修改时长，继续后保持新时长下的剩余时间
+        now += 5_000; // 剩 10 秒
+        service.executeCommand(id, host, { command: 'pause', expectedRevision: snap.game.revision }, now);
+        now += 20_000;
+        service.executeCommand(id, host, { command: 'update_settings', turnSeconds: 30, expectedRevision: snap.game.revision }, now);
+        service.executeCommand(id, host, { command: 'resume', expectedRevision: snap.game.revision }, now);
+        snap = service.buildResponse(id, host, now);
+        assert.equal(snap.game.turn_seconds, 30);
+        assert.equal(snap.hand.deadline_ms, now + 25_000, '暂停前剩 10 秒，15→30 秒应多出 15 秒共剩 25 秒');
+
+        // 结束后不能修改
+        service.executeCommand(id, host, { command: 'end_game', expectedRevision: snap.game.revision }, now);
+        assert.throws(() => service.executeCommand(id, host, { command: 'update_settings', turnSeconds: 60, expectedRevision: snap.game.revision }, now), /已经结束/);
+    } finally {
+        delete process.env.DOU_DIZHU_BOT_DELAY_MS;
+        db.close();
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+});

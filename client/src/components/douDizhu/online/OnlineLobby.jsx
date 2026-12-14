@@ -7,7 +7,7 @@ import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import { BOT_LEVEL_LABELS, VARIANT_HINTS, VARIANT_LABELS } from "../../../utils/douDizhuCards";
 
-export default function OnlineLobby({ snapshot, inviteUrl, onCommand, onRotateInvite, onSit, onExplain, busy }) {
+export default function OnlineLobby({ snapshot, inviteUrl, onCommand, onRotateInvite, onSit, onExplain, onSettings, busy }) {
     const { game, players, viewer } = snapshot;
     const canManage = viewer.can_manage;
     const [levels, setLevels] = useState({ 1: "normal", 2: "normal" });
@@ -31,7 +31,14 @@ export default function OnlineLobby({ snapshot, inviteUrl, onCommand, onRotateIn
             <Typography sx={{ color: "#a7f3e4", fontSize: 12, fontWeight: 900 }}>等待开局</Typography>
             <Typography sx={{ color: "#fff", fontSize: 20, fontWeight: 900, mt: 0.3 }}>{game.name}</Typography>
             <Stack direction="row" spacing={0.7} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
-                {[`玩法：${VARIANT_LABELS[game.variant]}`, `出牌 ${game.turn_seconds} 秒`, `每分底分 ${game.default_base_score}`, game.doubling_enabled ? "可加倍" : null, game.allow_guests ? "游客可坐下" : "仅登录用户可坐下"].filter(Boolean)
+                <Chip size="small" label={`玩法：${VARIANT_LABELS[game.variant]}`} sx={{ bgcolor: "rgba(255,255,255,.14)", color: "#fff", fontWeight: 700 }} />
+                <Chip
+                    size="small"
+                    label={canManage && onSettings ? `每步 ${game.turn_seconds} 秒 ✎` : `每步 ${game.turn_seconds} 秒`}
+                    onClick={canManage && onSettings ? onSettings : undefined}
+                    sx={{ bgcolor: "rgba(255,255,255,.14)", color: "#fff", fontWeight: 700, cursor: canManage && onSettings ? "pointer" : "default" }}
+                />
+                {[`每分底分 ${game.default_base_score}`, game.doubling_enabled ? "可加倍" : null, game.allow_guests ? "游客可坐下" : "仅登录用户可坐下"].filter(Boolean)
                     .map(label => <Chip key={label} size="small" label={label} sx={{ bgcolor: "rgba(255,255,255,.14)", color: "#fff", fontWeight: 700 }} />)}
             </Stack>
             <Typography sx={{ mt: 1, color: "rgba(255,255,255,.75)", fontSize: 12.5 }}>{VARIANT_HINTS[game.variant]}</Typography>

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-    Alert,
     Box,
     Button,
     Chip,
@@ -11,6 +10,7 @@ import {
     Paper,
     Stack,
     Typography,
+    useMediaQuery,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
@@ -32,7 +32,7 @@ import {
 } from "../../../utils/guandanCards";
 import { fullViewportHeight } from "../../../utils/viewport";
 import CardCounter from "./CardCounter";
-import { BotGuideDialog, ChooseComboDialog, HistoryDialog } from "./GuandanDialogs";
+import { BotGuideDialog, ChooseComboDialog, HistoryDialog, SettingsDialog } from "./GuandanDialogs";
 import GuandanLobby from "./GuandanLobby";
 import PlayingCard, { CardRow } from "./PlayingCard";
 
@@ -117,10 +117,13 @@ export default function GuandanOnlineTable({
 }) {
     const [selected, setSelected] = useState([]);
     const [busy, setBusy] = useState(false);
+    // 乐观显示：前端校验通过后点“出牌”或“不出”立刻更新牌桌，不等网络往返；服务端拒绝时自动撤回
+    const [pending, setPending] = useState(null);
     const [actionError, setActionError] = useState("");
     const [showCounter, setShowCounter] = useState(true);
     const [historyOpen, setHistoryOpen] = useState(false);
     const [guideOpen, setGuideOpen] = useState(false);
+    const [settingsOpen, setSettingsOpen] = useState(false);
     const [menuAnchor, setMenuAnchor] = useState(null);
     const [comboChoices, setComboChoices] = useState(null);
     const [hintIndex, setHintIndex] = useState(0);
@@ -128,6 +131,7 @@ export default function GuandanOnlineTable({
     const [nowMs, setNowMs] = useState(() => Date.now());
     const [swipePreview, setSwipePreview] = useState([]);
     const swipeRef = useRef({ active: false, startCard: null, moved: false, cards: [] });
+    const shortLandscape = useMediaQuery("(min-width: 620px) and (max-height: 460px)");
 
     const game = snapshot.game;
     const table = snapshot.table;
@@ -157,6 +161,13 @@ export default function GuandanOnlineTable({
         setHintIndex(0);
     }, [handSignature, myCards]);
 
+    // 牌桌上的操作提示几秒后自动消失（点一下也会消失）
+    useEffect(() => {
+        if (!actionError || game.status === "lobby") return undefined;
+        const timer = window.setTimeout(() => setActionError(""), 3500);
+        return () => window.clearTimeout(timer);
+    }, [actionError, game.status]);
+
     const run = async (commandName, payload = {}) => {
         if (busy) return null;
         setBusy(true);
@@ -174,10 +185,34 @@ export default function GuandanOnlineTable({
         }
     };
 
+    const act = async (commandName, payload, optimistic) => {
+        if (busy) return null;
+        setPending(optimistic);
+        try {
+            return await run(commandName, payload);
+        } finally {
+            setPending(null);
+        }
+    };
+
     const actingSeats = hand?.acting_seats || [];
     const myTurn = isSeated && game.status === "playing" && !game.paused && actingSeats.includes(viewerSeat);
     const phase = hand?.phase || "playing";
     const leadCombo = hand?.lead && hand.lead.seat_index !== viewerSeat ? hand.lead.combo : null;
+
+    // 提牌时实时前端校验：凑牌过程中静默控制“出牌”按钮亮/灰，点击灰按钮原地提示原因、不发请求也不乐观上桌
+    const playCheck = useMemo(() => {
+        if (!myTurn || phase !== "playing" || selected.length === 0) return null;
+        const allInterp = interpretations(selected, level);
+        if (!allInterp.length) return { error: "这几张牌不是合法牌型" };
+        const validInterp = leadCombo ? allInterp.filter(item => beats(item, leadCombo)) : allInterp;
+        if (!validInterp.length) {
+            return { error: `${allInterp[allInterp.length - 1].label}压不过${leadCombo.label}` };
+        }
+        if (validInterp.length > 1) return { choices: validInterp };
+        return { combo: validInterp[0] };
+    }, [myTurn, phase, selected, level, leadCombo]);
+    const canPlaySelected = Boolean(playCheck && !playCheck.error);
 
     const tributeAllowed = useMemo(() => {
         if (!myTurn || phase !== "tribute") return new Set();
@@ -191,16 +226,26 @@ export default function GuandanOnlineTable({
 
     if (game.status === "lobby") {
         return (
-            <GuandanLobby
-                snapshot={snapshot}
-                busy={busy}
-                error={actionError}
-                inviteUrl={inviteUrl}
-                onCommand={run}
-                onSit={onSit}
-                onBack={onBack}
-                onRotateInvite={onRotateInvite}
-            />
+            <>
+                <GuandanLobby
+                    snapshot={snapshot}
+                    busy={busy}
+                    error={actionError}
+                    inviteUrl={inviteUrl}
+                    onCommand={run}
+                    onSit={onSit}
+                    onBack={onBack}
+                    onRotateInvite={onRotateInvite}
+                    onOpenSettings={snapshot.viewer.can_manage ? () => setSettingsOpen(true) : null}
+                />
+                <SettingsDialog
+                    open={settingsOpen}
+                    onClose={() => setSettingsOpen(false)}
+                    turnSeconds={game.turn_seconds}
+                    busy={busy}
+                    onChangeTurnSeconds={seconds => run("update_settings", { turnSeconds: seconds })}
+                />
+            </>
         );
     }
 
@@ -231,6 +276,7 @@ export default function GuandanOnlineTable({
 
     // 点选/划牌处理
     const toggleCard = (cardId) => {
+        setActionError("");
         if (phase === "tribute" || phase === "return") {
             setSelected(prev => (prev.length === 1 && prev[0] === cardId ? [] : [cardId]));
             return;
@@ -285,22 +331,34 @@ export default function GuandanOnlineTable({
     const handlePlayClick = async () => {
         if (!selected.length) return;
         const allInterp = interpretations(selected, level);
+        if (!allInterp.length) {
+            setActionError("这几张牌不是合法牌型");
+            return;
+        }
         const validInterp = leadCombo ? allInterp.filter(item => beats(item, leadCombo)) : allInterp;
         if (validInterp.length === 0) {
-            setActionError(allInterp.length ? "选中的牌压不过桌面当前牌型" : "选中的牌不是合法牌型");
+            setActionError(`${allInterp[allInterp.length - 1].label}压不过${leadCombo.label}`);
             return;
         }
         if (validInterp.length > 1) {
-            setComboChoices(validInterp);
+            setActionError("");
+            setComboChoices({ cards: selected.slice(), options: validInterp });
             return;
         }
-        const res = await run("play", { cards: selected, chosenKey: validInterp[0].key });
+        const cards = selected.slice();
+        const combo = validInterp[0];
+        setActionError("");
+        const res = await act("play", { cards, chosenKey: combo.key }, { action: "play", cards: combo.cards, combo });
         if (res) setSelected([]);
     };
 
     const handleChooseCombo = async (chosenKey) => {
+        const current = comboChoices;
         setComboChoices(null);
-        const res = await run("play", { cards: selected, chosenKey });
+        if (!current) return;
+        const combo = current.options.find(item => item.key === chosenKey);
+        if (!combo) return;
+        const res = await act("play", { cards: current.cards, chosenKey }, { action: "play", cards: combo.cards, combo });
         if (res) setSelected([]);
     };
 
@@ -328,10 +386,23 @@ export default function GuandanOnlineTable({
         if (res) setSelected([]);
     };
 
-    // 手牌分两行展示（超过 14 张时上下两排，避免手机竖屏挤成一条）
-    const handRows = myCards.length > 14
-        ? [myCards.slice(0, Math.ceil(myCards.length / 2)), myCards.slice(Math.ceil(myCards.length / 2))]
-        : [myCards];
+    // 手牌分两行展示（竖屏/常规屏超过 14 张时上下两排，避免挤成一条；手机矮横屏宽度充裕保持单排省高度），所有行共用同一牌宽保证上下两排牌大小一致
+    const shownCards = pending?.action === "play" ? myCards.filter(card => !pending.cards.includes(card)) : myCards;
+    const singleRowLimit = shortLandscape ? 27 : 14;
+    const handRows = shownCards.length > singleRowLimit
+        ? [shownCards.slice(0, Math.ceil(shownCards.length / 2)), shownCards.slice(Math.ceil(shownCards.length / 2))]
+        : [shownCards];
+    const displayLead = pending?.action === "play"
+        ? { seat_index: viewerSeat, cards: pending.cards, combo: pending.combo }
+        : hand?.lead;
+    const playBlocked = selected.length > 0 && !canPlaySelected;
+    const maxHandRowLen = Math.max(0, ...handRows.map(row => row.length));
+    const handCardWidth = shortLandscape
+        ? (maxHandRowLen > 18 ? 40 : 44)
+        : (maxHandRowLen > 10 ? 44 : 50);
+    const handOverlapPx = maxHandRowLen > 1
+        ? (shortLandscape && maxHandRowLen > 16 ? Math.round(handCardWidth * 0.62) : Math.max(16, Math.min(26, Math.round(handCardWidth * 0.56))))
+        : 0;
 
     const lastRecord = snapshot.records?.[snapshot.records.length - 1] || null;
     const history = hand?.history || [];
@@ -415,12 +486,6 @@ export default function GuandanOnlineTable({
                 </Box>
             )}
 
-            {actionError && (
-                <Alert severity="warning" onClose={() => setActionError("")} sx={{ mx: 1, mt: 0.5, py: 0, flexShrink: 0 }}>
-                    {actionError}
-                </Alert>
-            )}
-
             {/* 牌桌主体区 */}
             <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "space-between", p: 1, position: "relative" }}>
                 {/* 上方对家（队友） */}
@@ -482,17 +547,20 @@ export default function GuandanOnlineTable({
                                 {hand?.tribute?.anti && history.length === 0 && (
                                     <Chip size="small" label="本把抗贡（免进贡，头游首出）" sx={{ bgcolor: "#f59e0b", color: "#1c1917", fontWeight: 900 }} />
                                 )}
-                                {hand?.lead ? (
-                                    <Stack alignItems="center" spacing={0.5} sx={{ width: "100%" }}>
-                                        <Typography sx={{ fontSize: 12, color: "#e2e8f0", fontWeight: 800 }}>
-                                            {nameOf(hand.lead.seat_index)}：{hand.lead.combo?.label}
+                                {displayLead ? (
+                                    <Stack alignItems="center" spacing={0.5} sx={{ width: "100%", minWidth: 0, overflow: "hidden", px: 0.25, boxSizing: "border-box" }}>
+                                        <Typography sx={{ fontSize: 12, color: "#e2e8f0", fontWeight: 800, maxWidth: "100%", textAlign: "center" }}>
+                                            {nameOf(displayLead.seat_index)}：{displayLead.combo?.label}
                                         </Typography>
-                                        <CardRow cards={hand.lead.cards} size="sm" overlap={0.45} fit level={level} sx={{ width: "100%" }} />
+                                        <CardRow cards={displayLead.cards} size="sm" overlap={0.58} fit maxPerRow={8} level={level} sx={{ width: "100%" }} />
                                     </Stack>
                                 ) : (
                                     <Typography sx={{ fontSize: 13, color: "rgba(255,255,255,.78)", fontWeight: 800 }}>
                                         轮到 {nameOf(hand?.current_seat)} 首出
                                     </Typography>
+                                )}
+                                {pending?.action === "pass" && (
+                                    <Chip size="small" label="不出" sx={{ bgcolor: "rgba(15,23,42,.72)", color: "#e2e8f0", fontWeight: 900, border: "1px solid rgba(255,255,255,.3)" }} />
                                 )}
                             </>
                         )}
@@ -557,7 +625,7 @@ export default function GuandanOnlineTable({
                                                     />
                                                 </Stack>
                                                 {sv?.remaining_cards?.length > 0 ? (
-                                                    <CardRow cards={sv.remaining_cards} size="xs" overlap={0.54} fit level={level} sx={{ justifyContent: "flex-start" }} />
+                                                    <CardRow cards={sv.remaining_cards} size="xs" overlap={0.54} fit maxPerRow={14} level={level} sx={{ width: "100%", justifyContent: "flex-start" }} />
                                                 ) : (
                                                     <Typography sx={{ fontSize: 11, color: "#94a3b8" }}>已出完</Typography>
                                                 )}
@@ -595,7 +663,37 @@ export default function GuandanOnlineTable({
             </Box>
 
             {/* 底部操作区与手牌 */}
-            <Box sx={{ bgcolor: "rgba(0,0,0,.38)", borderTop: "1px solid rgba(255,255,255,.14)", px: 1, pt: 0.75, pb: 1.25, flexShrink: 0 }}>
+            <Box sx={{ position: "relative", bgcolor: "rgba(0,0,0,.38)", borderTop: "1px solid rgba(255,255,255,.14)", px: 1, pt: 0.75, pb: 1.25, flexShrink: 0 }}>
+                {/* 操作提示（牌型不对、压不过等）浮在按钮正上方，不挤动牌桌 */}
+                {actionError && (
+                    <Box
+                        role="alert"
+                        onClick={() => setActionError("")}
+                        sx={{
+                            position: "absolute",
+                            left: "50%",
+                            top: 0,
+                            transform: "translate(-50%, calc(-100% - 8px))",
+                            zIndex: 35,
+                            maxWidth: "min(calc(100% - 16px), 460px)",
+                            width: "max-content",
+                            px: 1.6,
+                            py: 0.7,
+                            borderRadius: 2,
+                            bgcolor: "rgba(15,23,42,.92)",
+                            color: "#fde68a",
+                            border: "1px solid rgba(253,230,138,.55)",
+                            boxShadow: "0 6px 18px rgba(0,0,0,.35)",
+                            fontSize: shortLandscape ? 13 : 14,
+                            fontWeight: 900,
+                            lineHeight: 1.35,
+                            textAlign: "center",
+                            cursor: "pointer",
+                        }}
+                    >
+                        {actionError}
+                    </Box>
+                )}
                 {/* 操作按钮栏 */}
                 <Stack
                     data-guide="actions"
@@ -606,6 +704,7 @@ export default function GuandanOnlineTable({
                     flexWrap="wrap"
                     useFlexGap
                     sx={{
+                        minHeight: 37,
                         mb: 0.75,
                         "& .MuiButton-root.Mui-disabled": {
                             color: "rgba(255,255,255,.42)",
@@ -624,15 +723,32 @@ export default function GuandanOnlineTable({
                             还贡
                         </Button>
                     )}
-                    {isSeated && game.status === "playing" && phase === "playing" && myTurn && (
+                    {isSeated && game.status === "playing" && phase === "playing" && myTurn && !pending && (
                         <>
-                            <Button variant="outlined" disabled={busy || !leadCombo} onClick={() => run("pass")} sx={{ color: "#fff", borderColor: "rgba(255,255,255,.4)" }}>
+                            <Button
+                                variant="outlined"
+                                disabled={busy || !leadCombo}
+                                onClick={() => { setActionError(""); setSelected([]); act("pass", {}, { action: "pass" }); }}
+                                sx={{ color: "#fff", borderColor: "rgba(255,255,255,.4)" }}
+                            >
                                 不出
                             </Button>
                             <Button variant="outlined" disabled={busy} onClick={handleHint} sx={{ color: "#fde68a", borderColor: "rgba(253,230,138,.5)" }}>
                                 提示
                             </Button>
-                            <Button variant="contained" color="warning" disabled={busy || selected.length === 0} onClick={handlePlayClick}>
+                            <Button
+                                variant="contained"
+                                color={playBlocked ? "inherit" : "warning"}
+                                disabled={busy || selected.length === 0}
+                                data-play-valid={selected.length > 0 ? String(canPlaySelected) : undefined}
+                                onClick={handlePlayClick}
+                                sx={playBlocked ? {
+                                    color: "rgba(255,255,255,.52)",
+                                    bgcolor: "rgba(255,255,255,.14)",
+                                    boxShadow: "none",
+                                    "&:hover": { bgcolor: "rgba(255,255,255,.2)", boxShadow: "none" },
+                                } : undefined}
+                            >
                                 出牌
                             </Button>
                         </>
@@ -667,33 +783,29 @@ export default function GuandanOnlineTable({
                         onPointerCancel={handleHandPointerUp}
                         sx={{ touchAction: "none", py: 0.5 }}
                     >
-                        {myCards.length === 0 ? (
+                        {shownCards.length === 0 ? (
                             <Typography sx={{ textAlign: "center", fontSize: 13, color: "#fde68a", py: 1, fontWeight: 800 }}>
                                 你已出完手牌！{seatViewOf(viewerSeat)?.finish_rank ? `（${FINISH_LABELS[seatViewOf(viewerSeat).finish_rank]}）` : ""}
                             </Typography>
                         ) : (
-                            handRows.map((row, rowIdx) => {
-                                const cardWidth = row.length > 10 ? 44 : 50;
-                                const overlapPx = row.length > 1 ? Math.max(16, Math.min(26, Math.round(cardWidth * 0.56))) : 0;
-                                return (
-                                    <Box key={rowIdx} sx={{ display: "flex", justifyContent: "center", overflowX: "visible", pt: 1.1 }}>
+                            handRows.map((row, rowIdx) => (
+                                    <Box key={rowIdx} sx={{ display: "flex", justifyContent: "center", overflowX: "visible", pt: shortLandscape ? 0.75 : 1.1 }}>
                                         {row.map((card, idx) => (
                                             <PlayingCard
                                                 key={card}
                                                 data-card-id={card}
                                                 card={card}
-                                                size={cardWidth}
+                                                size={handCardWidth}
                                                 selected={selected.includes(card)}
                                                 preview={swipePreview.includes(card)}
                                                 wild={isWild(card, level)}
                                                 highlight={tributeAllowed.has(card) || returnAllowed.has(card)}
                                                 onPointerDown={handleCardPointerDown(card)}
-                                                sx={{ ml: idx === 0 ? 0 : `-${overlapPx}px` }}
+                                                sx={{ ml: idx === 0 ? 0 : `-${handOverlapPx}px` }}
                                             />
                                         ))}
                                     </Box>
-                                );
-                            })
+                            ))
                         )}
                     </Stack>
                 ) : (
@@ -715,6 +827,11 @@ export default function GuandanOnlineTable({
                         生成新链接
                     </MenuItem>
                 )}
+                {snapshot.viewer.can_manage && game.status !== "completed" && (
+                    <MenuItem onClick={() => { setMenuAnchor(null); setSettingsOpen(true); }}>
+                        牌桌设置（{game.turn_seconds} 秒）
+                    </MenuItem>
+                )}
                 {detailPath && onNavigate && (
                     <MenuItem onClick={() => { setMenuAnchor(null); onNavigate(detailPath); }}>牌局详情</MenuItem>
                 )}
@@ -728,7 +845,8 @@ export default function GuandanOnlineTable({
 
             <HistoryDialog open={historyOpen} onClose={() => setHistoryOpen(false)} history={history} players={snapshot.players} level={level} />
             <BotGuideDialog open={guideOpen} onClose={() => setGuideOpen(false)} />
-            <ChooseComboDialog open={Boolean(comboChoices)} options={comboChoices || []} onChoose={handleChooseCombo} onClose={() => setComboChoices(null)} />
+            <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} turnSeconds={game.turn_seconds} busy={busy} onChangeTurnSeconds={seconds => run("update_settings", { turnSeconds: seconds })} />
+            <ChooseComboDialog open={Boolean(comboChoices)} options={comboChoices?.options || []} onChoose={handleChooseCombo} onClose={() => setComboChoices(null)} />
         </Box>
     );
 }

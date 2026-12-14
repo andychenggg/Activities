@@ -89,3 +89,37 @@ test('smartPick results are always legal server plays on random swipes', { skip 
         else assert.deepEqual(picked, [], '没有能出的牌型时不选牌');
     }
 });
+
+test('client resolvePlay matches the server on combo labels and errors', { skip }, async () => {
+    const client = await loadClient();
+    const randomInt = seeded(19);
+    for (let round = 0; round < 120; round += 1) {
+        const [mine, other] = cards.deal(randomInt);
+        const leadPlays = cards.generatePlays(other);
+        const lead = round % 3 ? leadPlays[randomInt(leadPlays.length)].combo : null;
+        const requiredCard = !lead && round % 4 === 0 ? 0 : null;
+        const size = 1 + randomInt(6);
+        const sample = mine.slice(0, Math.min(size, mine.length));
+        assert.deepEqual(
+            client.resolvePlay(sample, lead, requiredCard),
+            cards.resolvePlay(sample, lead, requiredCard),
+        );
+    }
+    // 覆盖各种固定边界：首手缺 ♦3、张数不匹配、压不过、同花/葫芦/金刚/同花顺标签一致
+    const cases = [
+        [hand('sA'), null, 0],
+        [hand('d3'), null, 0],
+        [hand('s5 h5'), cards.identify(hand('d9')), null],
+        [hand('d5 c5'), cards.identify(hand('s5 h5')), null],
+        [hand('hK hJ h8 h6 h3'), cards.identify(hand('d3 c4 h5 s6 d7')), null],
+        [hand('sK hK dK cK d5'), cards.identify(hand('s9 h9 d9 c3 s3')), null],
+        [hand('d3 d4 d5 d6 d7'), cards.identify(hand('sA hA dA cA d2')), null],
+        [hand('s4 h7'), null, null],
+    ];
+    cases.forEach(([sample, lead, requiredCard]) => {
+        assert.deepEqual(
+            client.resolvePlay(sample, lead, requiredCard),
+            cards.resolvePlay(sample, lead, requiredCard),
+        );
+    });
+});

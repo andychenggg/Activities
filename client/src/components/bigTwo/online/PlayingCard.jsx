@@ -43,11 +43,11 @@ export default function PlayingCard({ card, size = "md", selected = false, previ
     </Box>;
 }
 
-// 一排牌：fit 时按可用宽度自动收紧重叠，放不下再整体缩小，保证每张至少露出左上角点数（约 1/5 牌宽）。
-export function CardRow({ cards, size = "sm", overlap = 0.45, fit = false, dimmed = false, sx }) {
+// 一排或多排牌：固定牌宽不随张数缩小；fit 或指定 maxPerRow 时超出可用宽度的牌自动折成多行叠放，保证所有牌大小一致。
+export function CardRow({ cards, size = "sm", overlap = 0.45, fit = false, maxPerRow = 0, rowOverlap = 0.5, dimmed = false, sx }) {
     const ref = useRef(null);
     const [available, setAvailable] = useState(null);
-    // 挂载时先同步量一次宽度再绘制：否则第一帧按默认牌宽排开、下一帧才收紧，换人出牌时会跳一下
+    // 挂载时先同步量一次宽度再绘制，避免首帧未折行跳动
     useLayoutEffect(() => {
         if (!fit || !ref.current) return undefined;
         setAvailable(ref.current.getBoundingClientRect().width);
@@ -56,11 +56,24 @@ export function CardRow({ cards, size = "sm", overlap = 0.45, fit = false, dimme
         return () => observer.disconnect();
     }, [fit]);
     const baseWidth = cardWidthOf(size);
-    const fitting = fit && available && cards.length > 1;
-    const width = fitting ? Math.max(20, Math.min(baseWidth, Math.floor(available / (1 + 0.24 * (cards.length - 1))))) : baseWidth;
-    let step = width * (1 - overlap);
-    if (fitting) step = Math.max(width * 0.24, Math.min(step, (available - width) / (cards.length - 1)));
-    return <Box ref={ref} sx={{ display: "flex", justifyContent: "center", minWidth: 0, ...sx }}>
-        {cards.map((card, index) => <PlayingCard key={card} card={card} size={width} dimmed={dimmed} sx={{ ml: index === 0 ? 0 : `${step - width}px` }} />)}
+    const cardHeight = Math.round(baseWidth * CARD_RATIO);
+    const step = Math.max(1, Math.round(baseWidth * (1 - overlap)));
+    let perRow = cards.length || 1;
+    if (fit && available && cards.length > 1) {
+        const fitCount = available >= baseWidth ? Math.floor((available - baseWidth) / step) + 1 : 1;
+        perRow = Math.max(1, fitCount);
+    }
+    if (maxPerRow > 0) perRow = Math.min(perRow, maxPerRow);
+    const rows = [];
+    for (let i = 0; i < cards.length; i += perRow) {
+        rows.push(cards.slice(i, i + perRow));
+    }
+    const justify = sx?.justifyContent || "center";
+    const alignItems = justify === "flex-start" ? "flex-start" : justify === "flex-end" ? "flex-end" : "center";
+    const rowPull = Math.round(cardHeight * rowOverlap);
+    return <Box ref={ref} sx={{ display: "flex", flexDirection: "column", alignItems, minWidth: 0, ...sx }}>
+        {rows.map((row, rowIndex) => <Box key={rowIndex} sx={{ display: "flex", justifyContent: justify, mt: rowIndex === 0 ? 0 : `-${rowPull}px`, position: "relative", zIndex: rowIndex }}>
+            {row.map((card, index) => <PlayingCard key={card} card={card} size={baseWidth} dimmed={dimmed} sx={{ ml: index === 0 ? 0 : `${step - baseWidth}px` }} />)}
+        </Box>)}
     </Box>;
 }

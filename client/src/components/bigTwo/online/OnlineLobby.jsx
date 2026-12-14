@@ -10,7 +10,7 @@ import { BOT_LEVEL_LABELS, withBotFaces } from "../../../utils/bigTwoCards";
 
 const SEATS = [0, 1, 2, 3];
 
-export default function OnlineLobby({ snapshot, inviteUrl, onCommand, onRotateInvite, onSit, onExplain, onRules, busy }) {
+export default function OnlineLobby({ snapshot, inviteUrl, onCommand, onRotateInvite, onSit, onExplain, onRules, onSettings, busy }) {
     const { game, viewer } = snapshot;
     const players = withBotFaces(snapshot.players);
     const canManage = viewer.can_manage;
@@ -42,7 +42,14 @@ export default function OnlineLobby({ snapshot, inviteUrl, onCommand, onRotateIn
             <Typography sx={{ color: "#ffd6c9", fontSize: 12, fontWeight: 900 }}>等待开局</Typography>
             <Typography sx={{ color: "#fff", fontSize: 20, fontWeight: 900, mt: 0.3 }}>{game.name}</Typography>
             <Stack direction="row" spacing={0.7} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
-                {["4 人 · 每人 13 张", `每步 ${game.turn_seconds} 秒`, game.score_mode === "rules" ? "规则罚分" : "剩几张罚几分", game.allow_guests ? "游客可坐下" : "仅登录用户可坐下"]
+                <Chip size="small" label="4 人 · 每人 13 张" sx={{ bgcolor: "rgba(255,255,255,.14)", color: "#fff", fontWeight: 700 }} />
+                <Chip
+                    size="small"
+                    label={canManage && onSettings ? `每步 ${game.turn_seconds} 秒 ✎` : `每步 ${game.turn_seconds} 秒`}
+                    onClick={canManage && onSettings ? onSettings : undefined}
+                    sx={{ bgcolor: "rgba(255,255,255,.14)", color: "#fff", fontWeight: 700, cursor: canManage && onSettings ? "pointer" : "default" }}
+                />
+                {[game.score_mode === "rules" ? "规则罚分" : "剩几张罚几分", game.allow_guests ? "游客可坐下" : "仅登录用户可坐下"]
                     .map(label => <Chip key={label} size="small" label={label} sx={{ bgcolor: "rgba(255,255,255,.14)", color: "#fff", fontWeight: 700 }} />)}
             </Stack>
 

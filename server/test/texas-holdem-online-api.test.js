@@ -283,6 +283,15 @@ test('guest seating can be restricted to logged-in users; offline tables reject 
         snapshot = (await h.hostCommand(alice, gameId, 'start_game')).data.snapshot;
         assert.equal(snapshot.online.hand.action_deadline_ms, h.clock.now + 15_000);
 
+        // 局中修改行动限时：延长立即顺延当前倒计时，缩短封顶到新时限
+        h.clock.now += 5_000;
+        snapshot = (await h.hostCommand(alice, gameId, 'update_online_settings', { actionTimeoutSeconds: 60 })).data.snapshot;
+        assert.equal(snapshot.online.action_timeout_seconds, 60);
+        assert.equal(snapshot.online.hand.action_deadline_ms, h.clock.now + 55_000);
+        snapshot = (await h.hostCommand(alice, gameId, 'update_online_settings', { actionTimeoutSeconds: 15 })).data.snapshot;
+        assert.equal(snapshot.online.action_timeout_seconds, 15);
+        assert.equal(snapshot.online.hand.action_deadline_ms, h.clock.now + 15_000);
+
         // 线下牌桌：默认模式，不接受线上命令
         const offline = await h.request('/texas-holdem/games', {
             method: 'POST', cookie: alice,

@@ -470,3 +470,76 @@ test('服务层：超时托管、暂停冻结计时、只有入座真人能暂�
         fs.rmSync(tempDir, { recursive: true, force: true });
     }
 });
+
+test('服务层：房主可在大厅与局中修改思考时长并立即同步当前倒计时', () => {
+    const { tempDir, db } = tempDb('scorehub-guandan-settings-');
+    const insertUser = db.prepare(`INSERT INTO users (username, password, role, nickname) VALUES (?, 'x', 'user', ?)`);
+    insertUser.run('host', '房主');
+    insertUser.run('friend', '朋友');
+    process.env.GUANDAN_BOT_DELAY_MS = '1000';
+    process.env.GUANDAN_RESULT_DELAY_MS = '5000';
+    const { createOnlineService } = require('../guandan-online-routes');
+    const service = createOnlineService(db);
+    try {
+        const host = { userId: 1 };
+        const friend = { userId: 2 };
+        const { id } = service.createGame({ userId: 1, nickname: '房主' }, { turnSeconds: 30 });
+        let now = 3_000_000;
+        service.join(service.getGame(id), { user: { userId: 2, nickname: '朋友' }, seatIndex: 1 });
+        let snap = service.buildResponse(id, host, now);
+        assert.equal(snap.game.turn_seconds, 30);
+
+        assert.throws(() => service.executeCommand(id, friend, { command: 'update_settings', turnSeconds: 60 }, now), /只有创建者/);
+        assert.throws(() => service.executeCommand(id, host, { command: 'update_settings', turnSeconds: 45 }, now), /15、30 或 60/);
+
+        service.executeCommand(id, host, { command: 'update_settings', turnSeconds: 15 }, now);
+        snap = service.buildResponse(id, host, now);
+        assert.equal(snap.game.turn_seconds, 15);
+
+        [2, 3].forEach(seatIndex => {
+            service.executeCommand(id, host, { command: 'add_bot', seatIndex, level: 'normal', expectedRevision: snap.game.revision }, now);
+            snap = service.buildResponse(id, host, now);
+        });
+        service.executeCommand(id, host, { command: 'start', expectedRevision: snap.game.revision }, now);
+
+        for (let step = 0; step < 30; step += 1) {
+            snap = service.buildResponse(id, host, now);
+            if (snap.hand.deadline_ms !== null) break;
+            now += 1100;
+        }
+        assert.ok(snap.hand.deadline_ms !== null, '应轮到真人');
+        const initialDeadline = snap.hand.deadline_ms;
+
+        // 15→60 秒：当前倒计时立即顺延 +45 秒
+        now += 5_000;
+        service.executeCommand(id, host, { command: 'update_settings', turnSeconds: 60 }, now);
+        snap = service.buildResponse(id, host, now);
+        assert.equal(snap.game.turn_seconds, 60);
+        assert.equal(snap.hand.deadline_ms, initialDeadline + 45_000);
+
+        // 60→15 秒：封顶到 now + 15 秒
+        service.executeCommand(id, host, { command: 'update_settings', turnSeconds: 15 }, now);
+        snap = service.buildResponse(id, host, now);
+        assert.equal(snap.game.turn_seconds, 15);
+        assert.equal(snap.hand.deadline_ms, now + 15_000);
+
+        // 暂停期间调整，恢复后保持正确剩余时间
+        now += 5_000; // 剩 10 秒
+        service.executeCommand(id, host, { command: 'pause' }, now);
+        now += 40_000;
+        service.executeCommand(id, host, { command: 'update_settings', turnSeconds: 30 }, now);
+        service.executeCommand(id, host, { command: 'resume' }, now);
+        snap = service.buildResponse(id, host, now);
+        assert.equal(snap.game.turn_seconds, 30);
+        assert.equal(snap.hand.deadline_ms, now + 25_000);
+
+        // 结束后不能修改
+        service.executeCommand(id, host, { command: 'end_game', expectedRevision: snap.game.revision }, now);
+        assert.throws(() => service.executeCommand(id, host, { command: 'update_settings', turnSeconds: 60 }, now), /已经结束/);
+    } finally {
+        delete process.env.GUANDAN_BOT_DELAY_MS;
+        delete process.env.GUANDAN_RESULT_DELAY_MS;
+        db.close();
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+});

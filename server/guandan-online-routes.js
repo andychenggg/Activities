@@ -12,7 +12,17 @@ const TURN_SECONDS = [15, 30, 60];
 const BOT_NAMES = ['电脑甲', '电脑乙', '电脑丙'];
 const MAX_HINTS = 15;
 const ONLINE_WINDOW_MS = 20000;
-const NO_REVISION_COMMANDS = new Set(['set_auto', 'pause', 'resume']);
+const NO_REVISION_COMMANDS = new Set(['set_auto', 'pause', 'resume', 'update_settings']);
+
+function adjustDeadline(currentDeadlineMs, oldSeconds, newSeconds, effectiveNow) {
+    if (currentDeadlineMs === null || currentDeadlineMs === undefined) return null;
+    const oldMs = Number(oldSeconds) * 1000;
+    const newMs = Number(newSeconds) * 1000;
+    const current = Number(currentDeadlineMs);
+    if (newMs > oldMs) return current + (newMs - oldMs);
+    if (newMs < oldMs) return Math.min(current, effectiveNow + newMs);
+    return current;
+}
 
 class OnlineError extends Error {
     constructor(status, message, details = {}) {
@@ -397,6 +407,22 @@ function createOnlineService(db) {
                 db.prepare(`UPDATE guandan_online_invites SET revoked_at = CURRENT_TIMESTAMP WHERE game_id = ? AND revoked_at IS NULL`).run(game.id);
                 db.prepare(`INSERT INTO guandan_online_invites (game_id, token_hash) VALUES (?, ?)`).run(game.id, hashToken(token));
                 return { revision: bumpRevision(game), inviteToken: token };
+            }
+
+            if (command === 'update_settings') {
+                requireOwner(identity);
+                const turnSeconds = Number(body.turnSeconds ?? body.turn_seconds);
+                if (!TURN_SECONDS.includes(turnSeconds)) throw new OnlineError(400, '出牌时限只能是 15、30 或 60 秒');
+                const oldSeconds = Number(game.turn_seconds || 30);
+                db.prepare(`UPDATE guandan_games SET turn_seconds = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(turnSeconds, game.id);
+                game.turn_seconds = turnSeconds;
+                const hand = getLatestHand(game.id);
+                if (hand && hand.turn_deadline_ms !== null && hand.turn_deadline_ms !== undefined && hand.phase !== 'finished' && hand.phase !== 'abandoned') {
+                    const effectiveNow = game.paused_at_ms !== null && game.paused_at_ms !== undefined ? Number(game.paused_at_ms) : now;
+                    const nextDeadline = adjustDeadline(hand.turn_deadline_ms, oldSeconds, turnSeconds, effectiveNow);
+                    db.prepare(`UPDATE guandan_online_hands SET turn_deadline_ms = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(nextDeadline, hand.id);
+                }
+                return { revision: bumpRevision(game) };
             }
 
             if (command === 'end_game') {
