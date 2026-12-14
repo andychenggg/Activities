@@ -32,25 +32,64 @@ function equalArcAngles(count, rx, ry) {
 // 下注筹码放在座位朝桌心方向固定像素距离处（随 scale 放大），避开座位自身的名字和气泡：
 // - 上下方向空间不够（手机横屏）时，改放在座位右侧；
 // - 仍会压住桌心公共牌区域（board，像素半宽/半高）时标记 betHidden，此时座位气泡已写明下注额。
-export function seatPositions(seatCount, anchorIndex = 0, { landscape = false, aspect = landscape ? 2.6 : 0.65, size = null, scale = 1, centerY = 50, board = null } = {}) {
+// centerBox 为桌心实际占用区（覆盖等待开局面板、公共牌+底池+状态、结算面板），座位包围盒按像素安全距主动避让。
+export function seatPositions(seatCount, anchorIndex = 0, {
+    landscape = false,
+    compact = false,
+    aspect = landscape ? 2.6 : 0.65,
+    size = null,
+    scale = 1,
+    centerY = 50,
+    board = null,
+    centerBox = null,
+} = {}) {
     const width = size?.width || 100 * aspect;
     const height = size?.height || 100;
-    // 按座位实际像素半高（含亮牌与赢钱/牌型气泡约 58px * scale）算纵向安全边距，保证任何屏幕高度都不顶破顶栏或压进底部操作区
-    const marginY = size?.height ? Math.min(28, Math.ceil(((58 * scale) / height) * 100) + 1) : (landscape ? 16 : 13);
-    const minY = Math.max(landscape ? 14 : 11, marginY);
-    const maxY = Math.min(landscape ? 86 : 89, 100 - marginY);
+    // 按座位实际像素半高（紧凑横屏约 45px * scale，常规含亮牌与牌型气泡约 58px * scale）算纵向安全边距，不顶破顶栏或压进底部操作区
+    const seatMarginHalfH = (compact ? 45 : 58) * scale;
+    const seatAvoidHalfH = (compact ? 46 : 64) * scale;
+    const seatAvoidHalfW = (compact ? 46 : 50) * scale;
+    const marginY = size?.height ? Math.min(compact ? 30 : 28, Math.ceil(((seatMarginHalfH + 2) / height) * 100)) : (landscape ? 16 : 13);
+    const minX = landscape ? 8 : (seatCount >= 7 ? 10 : 11);
+    const maxX = landscape ? 92 : (seatCount >= 7 ? 90 : 89);
+    const minY = Math.max(compact ? 12 : landscape ? 14 : 11, marginY);
+    const maxY = Math.min(compact ? 88 : landscape ? 86 : 89, 100 - marginY);
     const rx = landscape ? 42 : (seatCount >= 7 ? 42 : 39);
     const ry = Math.max(22, Math.min(landscape ? 39 : 41, (maxY - minY) / 2));
     const radius = { x: rx, y: ry };
     const angles = equalArcAngles(seatCount, radius.x * aspect, radius.y);
     const chip = { w: 36 * scale, h: 15 * scale };
+    const avoidBox = centerBox || board;
+    const avoidGap = compact ? 6 : 8;
     const positions = new Map();
     for (let seatIndex = 0; seatIndex < seatCount; seatIndex += 1) {
         const offset = (seatIndex - anchorIndex + seatCount) % seatCount;
         const cos = Math.cos(angles[offset]);
         const sin = Math.sin(angles[offset]);
-        const x = clamp(50 + radius.x * cos, landscape ? 8 : (seatCount >= 7 ? 10 : 11), landscape ? 92 : (seatCount >= 7 ? 90 : 89));
-        const y = clamp(50 + radius.y * sin, minY, maxY);
+        let x = clamp(50 + radius.x * cos, minX, maxX);
+        let y = clamp(50 + radius.y * sin, minY, maxY);
+        if (avoidBox && size?.width && size?.height) {
+            const reqX = avoidBox.halfWidth + seatAvoidHalfW + avoidGap;
+            const reqY = avoidBox.halfHeight + seatAvoidHalfH + avoidGap;
+            let sx = ((x - 50) / 100) * width;
+            let sy = ((y - centerY) / 100) * height;
+            if (Math.abs(sx) < reqX && Math.abs(sy) < reqY) {
+                const pushVerticalFirst = Math.abs(sx) < 1 || (reqY - Math.abs(sy)) <= (reqX - Math.abs(sx));
+                if (pushVerticalFirst) {
+                    y = clamp(centerY + ((sy >= 0 ? reqY : -reqY) / height) * 100, minY, maxY);
+                    sy = ((y - centerY) / 100) * height;
+                    if (Math.abs(sy) < reqY && Math.abs(sx) >= 1) {
+                        x = clamp(50 + ((sx >= 0 ? reqX : -reqX) / width) * 100, minX, maxX);
+                    }
+                } else {
+                    x = clamp(50 + ((sx >= 0 ? reqX : -reqX) / width) * 100, minX, maxX);
+                    sx = ((x - 50) / 100) * width;
+                    if (Math.abs(sx) < reqX) {
+                        y = clamp(centerY + ((sy >= 0 ? reqY : -reqY) / height) * 100, minY, maxY);
+                    }
+                }
+            }
+        }
         // 座位到桌心的像素向量；上下方向座位更高（名字 + 气泡），需要走得更远
         const dx = ((50 - x) / 100) * width;
         const dy = ((centerY - y) / 100) * height;
