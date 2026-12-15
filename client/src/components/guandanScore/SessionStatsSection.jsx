@@ -314,18 +314,33 @@ export function AuditLogList({ auditLogs = [], seats = [] }) {
                             </Typography>
                         )}
 
-                        {log.details?.before && log.details?.after && (
-                            <Box sx={{ mt: 0.6, p: 0.85, borderRadius: 1.5, bgcolor: "#f8fafc", border: "1px solid #e2e8f0" }}>
-                                <Typography sx={{ fontSize: 11.5, color: "#475569" }}>
-                                    改前：甲 {levelLabel(log.details.before.team0Level)} / 乙 {levelLabel(log.details.before.team1Level)}
-                                    {Array.isArray(log.details.before.rankings) && `（${log.details.before.rankings.map(s => seatDisplayName(s, seats)).join("→")}）`}
-                                </Typography>
-                                <Typography sx={{ fontSize: 11.5, color: "#0f172a", fontWeight: 700 }}>
-                                    改后：甲 {levelLabel(log.details.after.team0Level)} / 乙 {levelLabel(log.details.after.team1Level)}
-                                    {Array.isArray(log.details.after.rankings) && `（${log.details.after.rankings.map(s => seatDisplayName(s, seats)).join("→")}）`}
-                                </Typography>
-                            </Box>
-                        )}
+                        {log.details?.before && log.details?.after && (() => {
+                            const pType = log.details.proposalType;
+                            const beforeLabel = pType === "record_hand" ? "入账前" : pType === "void_hand" ? "作废前" : "改前";
+                            const afterLabel = pType === "record_hand" ? "入账后" : pType === "void_hand" ? "作废后" : "改后";
+                            const fmtRanks = (arr) => arr.map((s, idx) => `${RANK_TITLES[idx]} ${seatDisplayName(s, seats)}`).join(" / ");
+                            return (
+                                <Box sx={{ mt: 0.6, p: 0.85, borderRadius: 1.5, bgcolor: "#f8fafc", border: "1px solid #e2e8f0" }}>
+                                    {log.details.handNumber && (
+                                        <Typography sx={{ fontSize: 11, fontWeight: 800, color: "#64748b", mb: 0.25 }}>
+                                            第 {log.details.handNumber} 把
+                                        </Typography>
+                                    )}
+                                    <Typography sx={{ fontSize: 11.5, color: "#475569" }}>
+                                        {beforeLabel}：甲 {levelLabel(log.details.before.team0Level)} / 乙 {levelLabel(log.details.before.team1Level)}
+                                        {Array.isArray(log.details.before.rankings) && `（${fmtRanks(log.details.before.rankings)}）`}
+                                    </Typography>
+                                    <Typography sx={{ fontSize: 11.5, color: "#0f172a", fontWeight: 700 }}>
+                                        {afterLabel}：甲 {levelLabel(log.details.after.team0Level)} / 乙 {levelLabel(log.details.after.team1Level)}
+                                        {log.details.after.isVoided
+                                            ? "（已作废）"
+                                            : Array.isArray(log.details.after.rankings)
+                                                ? `（${fmtRanks(log.details.after.rankings)}）`
+                                                : ""}
+                                    </Typography>
+                                </Box>
+                            );
+                        })()}
 
                         {Array.isArray(log.details?.confirmations) && log.details.confirmations.length > 0 && (
                             <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.65 }}>

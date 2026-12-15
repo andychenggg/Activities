@@ -46,6 +46,7 @@ export default function GuandanScorePublic({ token: inviteCode }) {
 
     const [guestToken, setGuestToken] = useState(() => readStorage(guestKey));
     const [pendingClaim, setPendingClaim] = useState(() => readJsonStorage(claimKey));
+    const [tokenRevokedNotice, setTokenRevokedNotice] = useState(false);
     const [busy, setBusy] = useState(false);
     const [actionError, setActionError] = useState("");
     const [claimFeedback, setClaimFeedback] = useState(null);
@@ -53,6 +54,7 @@ export default function GuandanScorePublic({ token: inviteCode }) {
     const saveGuestToken = useCallback((nextToken) => {
         writeStorage(guestKey, nextToken);
         setGuestToken(nextToken || "");
+        if (nextToken) setTokenRevokedNotice(false);
     }, [guestKey]);
 
     const savePendingClaim = useCallback((nextClaim) => {
@@ -66,9 +68,13 @@ export default function GuandanScorePublic({ token: inviteCode }) {
     );
 
     const handleSnapshot = useCallback((nextSnap) => {
-        // 游客旧令牌在快照里被标明失效时，主动清理无效本地令牌避免反复携带
-        if (nextSnap?.me?.guestTokenInvalid && guestToken) {
-            writeStorage(guestKey, "");
+        // 游客旧令牌在快照里被标明失效时，清理本地与内存里的失效令牌，并保留醒目失效提示直到重新入座或认领
+        if (nextSnap?.me?.guestTokenInvalid) {
+            setTokenRevokedNotice(true);
+            if (guestToken) {
+                writeStorage(guestKey, "");
+                setGuestToken("");
+            }
         }
     }, [guestKey, guestToken]);
 
@@ -146,6 +152,7 @@ export default function GuandanScorePublic({ token: inviteCode }) {
             const code = extractGuandanScoreErrorCode(err);
             const msg = extractGuandanScoreError(err);
             if (code === GUANDAN_SCORE_ERROR_CODES.GUEST_TOKEN_INVALID) {
+                setTokenRevokedNotice(true);
                 saveGuestToken("");
                 reload({ force: true, silent: true });
             } else if (
@@ -204,6 +211,7 @@ export default function GuandanScorePublic({ token: inviteCode }) {
                 onRefresh={reload}
                 onBack={null}
                 localPendingClaim={pendingClaim}
+                tokenRevokedNotice={tokenRevokedNotice}
                 claimFeedback={claimFeedback}
                 onClearClaimFeedback={() => setClaimFeedback(null)}
                 onResetInvite={() => runAction(() => api.resetGuandanScoreInvite(roomId))}

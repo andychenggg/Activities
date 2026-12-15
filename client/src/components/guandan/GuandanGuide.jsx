@@ -6,7 +6,6 @@ import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import GitHubIcon from "@mui/icons-material/GitHub";
-import PhotoCameraOutlinedIcon from "@mui/icons-material/PhotoCameraOutlined";
 import { useNavigate } from "react-router-dom";
 import { siteInfo } from "../../config/siteInfo";
 import ContactEmail from "../ContactEmail";
@@ -46,49 +45,43 @@ const OFFLINE_INTRO = [
     "打完一局换搭档再来一局，每人胜局数按人累计，散场自动生成只读战绩页",
 ];
 
-// 真实流程截图槽位：Phase 2 前后端联调完成后由 capture-guandan-guide.cjs 跑出真实页面截图，将 imageReady 置为 true 即可自动展示
+// 线下记分真实流程截图（由 client/scripts/capture-guandan-guide.cjs --only=offline 跑真实流程生成）
 const OFFLINE_STEPS = [
     {
         title: "点「新建线下记分」，选好打 A 规则",
         text: "固定 4 人两队。建桌时从两种打 A 规则里选一个：默认是一直打 A 不退回；如果你们平时玩“打 A 三次不过打回 2”，直接勾选第二种就行。",
         image: "offline-create",
-        slotCaption: "建桌弹窗：桌名与两种打 A 规则选择",
-        imageReady: false,
+        imageReady: true,
     },
     {
         title: "面对面扫码或发链接，也能添「线下席位」",
         text: "大厅会直接在本地生成二维码和邀请链接，牌友扫一下填个昵称就能入座，不用注册；要是长辈没拿手机，房主点空位的「添加线下席位」填上名字，后面提案由房主代确认就行。",
         image: "offline-lobby",
-        slotCaption: "大厅分队座位、本地二维码与线下席位",
-        imageReady: false,
+        imageReady: true,
     },
     {
         title: "点「录一把」：双下只点两个人就能提交",
         text: "打完一把点「录一把」，顺手点头游和二游就行：如果是同一队拿了头游和二游（双下），系统直接帮你补齐三游和末游；不同队时再补点一个三游，末游自动补齐。提交前会实时预览谁升几级、有没有过 A、下把打谁的几以及进贡方向。",
         image: "offline-record",
-        slotCaption: "快捷点选名次与提交前实时结果预览",
-        imageReady: false,
+        imageReady: true,
     },
     {
         title: "全桌确认入账，房主可代确认线下席位",
         text: "提案提交后会置顶展示，所有人点「确认无误」才正式改级数；点错名次可以点「驳回」写上原因重填，或者由发起人/房主点「撤销提案」。房主可以代线下席位或临时走开的牌友确认，审计里会醒目标出「房主代确认」，全桌看得一清二楚。",
         image: "offline-proposal",
-        slotCaption: "置顶待确认提案、四人进度与房主代确认",
-        imageReady: false,
+        imageReady: true,
     },
     {
         title: "录错了能改能作废，系统自动从头重算",
         text: "已经入账的把次发现记错，随时在「本局记录」里点「修改」或「作废」，全桌确认后会从第 1 把按顺序全部重放一遍，把后面的级数、打 A 失败次数和胜负全算准，审计里留好改前改后对比。如果改完后前面某把其实已经过 A 赢了，系统会拦住并提醒你先把后面的把次作废。",
         image: "offline-history",
-        slotCaption: "本局记录、展开审计详情与改/作废重放预览",
-        imageReady: false,
+        imageReady: true,
     },
     {
         title: "一局结束换搭档重打，散场留只读战绩",
         text: "有队过 A（或全桌确认「结束本局」）后，房主点「再来一局」就能在大厅自由换座换搭档，新局两队从 2 重新打起，每个人的胜局数还是按人头准确累计。整晚打完点「结束整场」，原来的邀请链接自动变成只读战绩页，发群里随时回看。",
         image: "offline-summary",
-        slotCaption: "个人胜局排行、多局战绩与只读战绩页",
-        imageReady: false,
+        imageReady: true,
     },
 ];
 
@@ -300,6 +293,7 @@ function OfflineGuide({ onCreateOffline, onSwitchTab }) {
         <>
             <Stack spacing={0.5} alignItems="center" sx={{ mb: 2, textAlign: "center" }}>
                 {OFFLINE_INTRO.map(line => <Typography key={line} sx={{ fontSize: 14, color: "#33445a" }}>{line}</Typography>)}
+                <Typography sx={{ pt: 0.5, fontSize: 12.5, color: "#a3afbf" }}>下面的图都是真实页面截图</Typography>
             </Stack>
 
             <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 1 }}>
@@ -342,45 +336,18 @@ function OfflineGuide({ onCreateOffline, onSwitchTab }) {
                                 <Typography sx={{ fontWeight: 900, fontSize: 14, color: "#102033" }}>{step.title}</Typography>
                             </Stack>
                             <Typography sx={{ fontSize: 12.5, color: "#475569", mb: 1.25, lineHeight: 1.65 }}>{step.text}</Typography>
-                            {step.imageReady ? (
-                                <Box
-                                    component="img"
-                                    src={shot(step.image)}
-                                    alt={step.title}
-                                    loading="lazy"
-                                    sx={{
-                                        width: "100%",
-                                        borderRadius: 1.5,
-                                        border: "1px solid #e2e8f0",
-                                        display: "block",
-                                    }}
-                                />
-                            ) : (
-                                <Box
-                                    data-guide-slot={step.image}
-                                    sx={{
-                                        py: 3,
-                                        px: 2,
-                                        borderRadius: 1.5,
-                                        border: "1px dashed #e5cfa6",
-                                        bgcolor: "#fffdf8",
-                                        display: "flex",
-                                        flexDirection: "column",
-                                        alignItems: "center",
-                                        justifyContent: "center",
-                                        textAlign: "center",
-                                        gap: 0.5,
-                                    }}
-                                >
-                                    <PhotoCameraOutlinedIcon sx={{ fontSize: 22, color: "#c28733" }} />
-                                    <Typography sx={{ fontSize: 12, fontWeight: 800, color: "#78350f" }}>
-                                        {step.slotCaption}
-                                    </Typography>
-                                    <Typography sx={{ fontSize: 11, color: "#9a7b4f" }}>
-                                        真实流程截图槽位（待联调脚本自动生成）
-                                    </Typography>
-                                </Box>
-                            )}
+                            <Box
+                                component="img"
+                                src={shot(step.image)}
+                                alt={step.title}
+                                loading="lazy"
+                                sx={{
+                                    width: "100%",
+                                    borderRadius: 1.5,
+                                    border: "1px solid #e2e8f0",
+                                    display: "block",
+                                }}
+                            />
                         </Paper>
                     ))}
                 </Box>

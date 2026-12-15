@@ -82,6 +82,7 @@ export default function GuandanScoreBoard({
     onRefresh,
     onBack,
     localPendingClaim,
+    tokenRevokedNotice = false,
     claimFeedback,
     onClearClaimFeedback,
     onResetInvite,
@@ -281,7 +282,7 @@ export default function GuandanScoreBoard({
                         </Alert>
                     )}
 
-                    {me?.guestTokenInvalid && !isFinished && (
+                    {(me?.guestTokenInvalid || tokenRevokedNotice) && !isFinished && (
                         <Alert
                             severity="warning"
                             action={

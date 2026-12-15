@@ -129,19 +129,23 @@ export default function HandHistorySection({
                                             />
                                             {hand.passedA && <Chip size="small" label="过 A 获胜" color="warning" sx={{ fontWeight: 900 }} />}
                                             {hand.resetTo2 && <Chip size="small" label="满 3 次退回打 2" color="error" sx={{ fontWeight: 800 }} />}
-                                            {!hand.resetTo2 && hand.failedATeam !== null && hand.failedATeam !== undefined && (
-                                                <Chip
-                                                    size="small"
-                                                    label={
-                                                        rule === FAIL_A_RULES.RESET_TO_2
-                                                            ? `${teamName(hand.failedATeam)}打 A 失败 ${failAfter[hand.failedATeam]}/${ACE_FAIL_RESET_THRESHOLD}`
-                                                            : `${teamName(hand.failedATeam)}打 A 未过`
-                                                    }
-                                                    color="warning"
-                                                    variant="outlined"
-                                                    sx={{ fontWeight: 800 }}
-                                                />
-                                            )}
+                                            {!hand.resetTo2 && hand.failedATeam !== null && hand.failedATeam !== undefined && (() => {
+                                                const failCount = hand.failACountAfter ?? failAfter[hand.failedATeam];
+                                                const label = rule === FAIL_A_RULES.RESET_TO_2
+                                                    ? `${teamName(hand.failedATeam)}打 A 失败 ${failCount ?? "?"}/${ACE_FAIL_RESET_THRESHOLD}`
+                                                    : failCount
+                                                        ? `${teamName(hand.failedATeam)}打 A 未过（第 ${failCount} 次）`
+                                                        : `${teamName(hand.failedATeam)}打 A 未过`;
+                                                return (
+                                                    <Chip
+                                                        size="small"
+                                                        label={label}
+                                                        color="warning"
+                                                        variant="outlined"
+                                                        sx={{ fontWeight: 800 }}
+                                                    />
+                                                );
+                                            })()}
                                         </>
                                     )}
                                 </Stack>
@@ -258,9 +262,25 @@ export default function HandHistorySection({
                                                         </Stack>
                                                     )}
                                                     {log.details?.before && log.details?.after && (
-                                                        <Typography sx={{ mt: 0.5, fontSize: 11.5, color: "#475569" }}>
-                                                            变更对比：甲 {levelLabel(log.details.before.team0Level)}/乙 {levelLabel(log.details.before.team1Level)} → 甲 {levelLabel(log.details.after.team0Level)}/乙 {levelLabel(log.details.after.team1Level)}
-                                                        </Typography>
+                                                        <Box sx={{ mt: 0.6, p: 0.75, borderRadius: 1.25, bgcolor: "#ffffff", border: "1px solid #e2e8f0" }}>
+                                                            {log.details.handNumber && (
+                                                                <Typography sx={{ fontSize: 11, fontWeight: 800, color: "#64748b", mb: 0.25 }}>
+                                                                    涉及把次：第 {log.details.handNumber} 把
+                                                                </Typography>
+                                                            )}
+                                                            <Typography sx={{ fontSize: 11.5, color: "#475569" }}>
+                                                                改前：甲 {levelLabel(log.details.before.team0Level)} / 乙 {levelLabel(log.details.before.team1Level)}
+                                                                {Array.isArray(log.details.before.rankings) && `（${log.details.before.rankings.map((s, idx) => `${RANK_TITLES[idx]} ${seatDisplayName(s, seats)}`).join(" / ")}）`}
+                                                            </Typography>
+                                                            <Typography sx={{ fontSize: 11.5, color: "#0f172a", fontWeight: 700 }}>
+                                                                改后：甲 {levelLabel(log.details.after.team0Level)} / 乙 {levelLabel(log.details.after.team1Level)}
+                                                                {log.details.after.isVoided
+                                                                    ? "（已作废）"
+                                                                    : Array.isArray(log.details.after.rankings)
+                                                                        ? `（${log.details.after.rankings.map((s, idx) => `${RANK_TITLES[idx]} ${seatDisplayName(s, seats)}`).join(" / ")}）`
+                                                                        : ""}
+                                                            </Typography>
+                                                        </Box>
                                                     )}
                                                 </Box>
                                             ))}

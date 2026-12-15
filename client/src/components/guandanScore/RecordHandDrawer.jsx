@@ -156,6 +156,7 @@ export default function RecordHandDrawer({
 
     const handleClear = () => {
         setPicked([]);
+        setExpanded(false);
     };
 
     const handleExpandToggle = () => {
