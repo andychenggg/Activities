@@ -30,6 +30,8 @@ COPY guandan-rules.js .
 COPY guandan-online.js .
 COPY guandan-bot.js .
 COPY guandan-online-routes.js .
+COPY guandan-score-rules.js .
+COPY guandan-score.js .
 COPY chinese-eight-ball.js .
 COPY chinese-eight-ball-routes.js .
 COPY chase-score.js .

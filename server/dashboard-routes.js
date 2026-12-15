@@ -26,6 +26,18 @@ const IN_PROGRESS_SQL = `
         SELECT 'guandan', g.id, g.name, g.status, g.updated_at,
             (SELECT COUNT(*) FROM guandan_hand_records r WHERE r.game_id = g.id)
         FROM guandan_games g WHERE g.owner_id = @userId AND g.status IN ('lobby', 'playing')
+        UNION ALL
+        SELECT 'guandan-score', r.id, r.name, r.status, r.updated_at,
+            (SELECT COUNT(*) FROM guandan_score_rounds rd WHERE rd.room_id = r.id)
+        FROM guandan_score_rooms r
+        WHERE r.status IN ('lobby', 'playing')
+          AND (
+              r.owner_id = @userId
+              OR EXISTS (
+                  SELECT 1 FROM guandan_score_players p
+                  WHERE p.room_id = r.id AND p.user_id = @userId AND p.seat_index IS NOT NULL
+              )
+          )
     )
     ORDER BY julianday(updated_at) DESC, module ASC, id DESC
     LIMIT @limit

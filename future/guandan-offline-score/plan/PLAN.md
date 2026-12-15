@@ -264,6 +264,7 @@
         "failedATeam": null,
         "failACountsBefore": [0, 0],
         "failACountsAfter": [0, 0],
+        "failACountAfter": null,
         "resetTo2": false,
         "nextPlayTeam": 0,
         "nextPlayLevel": 5,
@@ -421,13 +422,14 @@
       "details": {
         "proposalType": "record_hand",
         "proposalVersion": 1,
+        "handNumber": 1,
         "proposedByName": "张三",
         "confirmations": [
           { "seatIndex": 0, "displayName": "张三", "isProxy": false, "proxyByName": null, "label": "本人确认" },
           { "seatIndex": 2, "displayName": "李四（线下）", "isProxy": true, "proxyByName": "张三", "label": "房主代确认" }
         ],
-        "before": { "team0Level": 2, "team1Level": 2, "currentPlayTeam": 0, "currentPlayLevel": 2 },
-        "after": { "team0Level": 5, "team1Level": 2, "currentPlayTeam": 0, "currentPlayLevel": 5 },
+        "before": { "team0Level": 2, "team1Level": 2, "currentPlayTeam": 0, "currentPlayLevel": 2, "rankings": null, "isVoided": false },
+        "after": { "team0Level": 5, "team1Level": 2, "currentPlayTeam": 0, "currentPlayLevel": 5, "rankings": [0, 2, 1, 3], "isVoided": false },
         "rejectReason": null
       },
       "createdAt": "2026-12-16T03:05:00.000Z"
@@ -448,7 +450,7 @@
   - 双下：`payers` 为输方两人，`receivers` 为 `[rankings[0], rankings[1]]`（大牌给头游、小牌给二游）。
   - 尚未录第一把或本局已结束：`type: 'none'`, `payers: []`, `receivers: []`。
 - `playerStats`：仅统计 `status === 'finished'` 的局；若该局 `winnerTeam !== null`（即过 A 获胜），胜方两位玩家（按该局固化 `round_seats` 快照的 `playerId` 匹配，不受后续换座影响）`wins + 1`，该局 4 人均 `roundsPlayed + 1`；手动结束（`finishReason === 'manual', winnerTeam === null`）计 `roundsPlayed + 1` 不计 `wins`。
-- `auditLogs.action` 枚举：`room_created`、`invite_reset`、`seat_joined`、`seat_swapped`、`seat_kicked`、`offline_seat_added`、`offline_seat_removed`、`claim_approved`、`claim_rejected`、`round_started`、`proposal_created`、`proposal_updated`、`proposal_confirmed`、`proposal_approved`、`proposal_rejected`、`proposal_cancelled`、`room_finished`。涉及房主代确认时，`confirmations[i].isProxy = true` 且 `label = '房主代确认'`，同时 `summary` 明确包含“房主代确认”。
+- `auditLogs.action` 枚举：`room_created`、`invite_reset`、`seat_joined`、`seat_swapped`、`seat_kicked`、`offline_seat_added`、`offline_seat_removed`、`claim_approved`、`claim_rejected`、`round_started`、`proposal_created`、`proposal_updated`、`proposal_confirmed`、`proposal_approved`、`proposal_rejected`、`proposal_cancelled`、`room_finished`。涉及房主代确认时，`confirmations[i].isProxy = true` 且 `label = '房主代确认'`，同时 `summary` 明确包含“房主代确认”。对于 `record_hand`、`edit_hand`、`void_hand` 的 `proposal_approved` 审计，`details` 额外附带 `handNumber`、`before.rankings`、`after.rankings` 及 `after.isVoided`（`edit_hand` 提供改前/改后 4 席 `rankings`；`void_hand` 时 `before.rankings` 为原名次、`after.rankings` 为 `null` 且 `after.isVoided = true`）。
 
 #### 首页“进行中”聚合集成（复用既有接口）
 - 复用现有 `GET /dashboard/in-progress`（无需新增独立接口），在 `server/dashboard-routes.js` 中增加 `UNION ALL` 查询分支：
