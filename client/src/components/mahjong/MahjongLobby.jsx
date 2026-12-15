@@ -60,7 +60,7 @@ export default function MahjongLobby({
     // 移除座位二次确认
     const [removeTarget, setRemoveTarget] = useState(null);
 
-    const { game, viewer, players = [], logged_in: loggedIn, seat_claims: seatClaims = [] } = snapshot;
+    const { game, viewer, players = [], logged_in: loggedIn, pending_claims: pendingClaims = [], my_claim: myClaim = null } = snapshot;
     const seatCount = game.seat_count;
     const playerBySeat = new Map(players.map((p) => [p.seat_index, p]));
     const slots = Array.from({ length: seatCount }, (_, idx) => ({
@@ -72,7 +72,7 @@ export default function MahjongLobby({
     const isSeated = viewer.seat_index !== null && viewer.seat_index !== undefined;
     const isReadonly = viewer.kind === "readonly";
     const allFull = players.length >= seatCount;
-    const guestPlayers = players.filter((p) => p.is_guest && !p.is_owner && !p.is_offline_seat);
+    const guestPlayers = players.filter((p) => p.claimable);
     const inviteUrl = inviteToken ? `${window.location.origin}/?mahjong=${encodeURIComponent(inviteToken)}` : "";
 
     const runAction = async (key, fn) => {
@@ -178,11 +178,23 @@ export default function MahjongLobby({
             {/* 房主待审批认领 */}
             {isOwner && (
                 <MahjongClaimBanner
-                    seatClaims={seatClaims}
+                    seatClaims={pendingClaims}
                     players={players}
                     onApprove={onApproveClaim}
                     onReject={onRejectClaim}
                 />
+            )}
+
+            {/* 游客大厅待审批认领状态 */}
+            {!isReadonly && !isSeated && myClaim?.status === "pending" && (
+                <Alert severity="info" sx={{ borderRadius: 2 }}>
+                    你已申请认领 {myClaim.seat_index + 1} 号位（{myClaim.seat_name || ""}），等待房主批准…
+                </Alert>
+            )}
+            {!isReadonly && !isSeated && myClaim?.status === "rejected" && (
+                <Alert severity="warning" sx={{ borderRadius: 2 }}>
+                    你的认领申请已被房主拒绝{myClaim.reject_reason ? `（原因：${myClaim.reject_reason}）` : ""}，核实后可重新申请。
+                </Alert>
             )}
 
             {/* 座位网格 */}
@@ -364,17 +376,17 @@ export default function MahjongLobby({
             {/* 房主/邀请本地二维码卡片 */}
             {!isReadonly && (inviteUrl || isOwner) && (
                 <Paper elevation={0} sx={{ p: 1.6, borderRadius: 2.5, border: "1px solid #dfe7f0", bgcolor: "#ffffff" }}>
-                    <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
-                        <Typography sx={{ fontWeight: 900, fontSize: 14.5, color: "#102033" }}>
-                            扫码入座（邀请二维码）
+                    <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={0.75}>
+                        <Typography sx={{ fontWeight: 900, fontSize: 14, color: "#102033", whiteSpace: "nowrap" }}>
+                            扫码入座二维码
                         </Typography>
-                        <Stack direction="row" spacing={0.5}>
+                        <Stack direction="row" spacing={0.25} sx={{ flexShrink: 0 }}>
                             {inviteUrl && (
                                 <Button
                                     size="small"
                                     startIcon={<QrCode2OutlinedIcon />}
                                     onClick={() => setShowQrInline((v) => !v)}
-                                    sx={{ color: "#6d28d9" }}
+                                    sx={{ color: "#6d28d9", whiteSpace: "nowrap", minWidth: 0, px: 0.75 }}
                                 >
                                     {showQrInline ? "隐藏" : "显示"}
                                 </Button>
@@ -382,7 +394,7 @@ export default function MahjongLobby({
                             <Button
                                 size="small"
                                 onClick={() => onOpenShareDialog?.("invite")}
-                                sx={{ color: "#475569" }}
+                                sx={{ color: "#475569", whiteSpace: "nowrap", minWidth: 0, px: 0.75 }}
                             >
                                 邀请 / 只读链接
                             </Button>

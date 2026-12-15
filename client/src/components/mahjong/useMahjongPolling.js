@@ -3,16 +3,12 @@ import { extractMahjongError, PROPOSAL_VERSION_COMMANDS } from "../../api/mahjon
 import { getMahjongPollInterval } from "../../utils/mahjongScore";
 
 /**
- * 麻将记分统一轮询与命令管理 Hook（对齐 PLAN.md §5.4 / §5.5 / §3.5）：
+ * 麻将记分统一轮询与命令管理 Hook（对齐 server/mahjong-routes.js）：
  * - 单调版本号守卫：忽略旧 revision 的过期轮询响应
- * - 自适应轮询间隔：
- *   · settled：停止轮询
- *   · B 模式有 pending_proposal 或 pending 认领：1500ms
- *   · B 模式空闲：2000ms
- *   · A 模式公开只读看板：3000ms
- *   · A 模式房主页：不开启后台定时轮询（切回前台时刷新一次）
- * - visibilitychange / focus 回到前台立即拉取最新快照
- * - 409 冲突（REVISION_CONFLICT / PROPOSAL_VERSION_CONFLICT）：刷新最新快照并提示核对，不静默重试写账命令
+ * - 轻量轮询：后台轮询携带 sinceRevision，无变化（{ unchanged: true }）时不触发 React 重渲染或重置表单
+ * - 自适应轮询间隔：settled 停止；B 模式有待确认/待认领 1500ms、空闲 2000ms；A 模式公开只读 3000ms、房主不定时轮询
+ * - visibilitychange / focus 回到前台立即拉取
+ * - 409 冲突（REVISION_CONFLICT / PROPOSAL_VERSION_CONFLICT / PROPOSAL_NOT_PENDING）：强制全量刷新并提示核对，不静默重试写账命令
  */
 export function useMahjongPolling({
     fetcher,
@@ -34,11 +30,12 @@ export function useMahjongPolling({
     onSnapshotRef.current = onSnapshot;
 
     const accept = useCallback((next, { force = false } = {}) => {
-        if (!next?.game) return;
+        if (!next || next.unchanged) return;
+        if (!next.game) return;
         const nextRev = Number(next.game.revision || 0);
-        // 单调版本号守卫：同一牌局下不让旧轮询响应覆盖更新的状态
         const sameGame = snapshotRef.current?.game?.id === next.game.id;
-        if (!force && sameGame && nextRev < revisionRef.current) {
+        // 若收到 token_invalidated 信号，即便 revision 相同也要放行更新
+        if (!force && sameGame && nextRev < revisionRef.current && !next.viewer?.token_invalidated) {
             return;
         }
         revisionRef.current = nextRev;
@@ -52,8 +49,13 @@ export function useMahjongPolling({
         if (inFlightRef.current && !force) return null;
         inFlightRef.current = true;
         try {
-            const data = await fetcher();
-            if (data) accept(data, { force });
+            const sinceRevision = (!force && revisionRef.current > 0) ? revisionRef.current : undefined;
+            const data = await fetcher(sinceRevision);
+            if (data && !data.unchanged) {
+                accept(data, { force });
+            } else if (data?.unchanged) {
+                setError("");
+            }
             return data;
         } catch (err) {
             setError(extractMahjongError(err, errorText));
@@ -64,7 +66,7 @@ export function useMahjongPolling({
         }
     }, [fetcher, accept, errorText]);
 
-    // 首次加载或 fetcher 变化时（如 token 变化）重置版本号并全量加载
+    // 首次加载或 fetcher 变化时（如 token 变化）强制全量拉取
     useEffect(() => {
         revisionRef.current = 0;
         load({ force: true });
@@ -74,9 +76,8 @@ export function useMahjongPolling({
     const isSettled = snapshot?.game?.status === "settled";
 
     useEffect(() => {
-        if (isSettled) return undefined;
-
-        const timer = pollInterval
+        // 结算后严格停止后台定时轮询；仅在切回前台/聚焦时做一次轻量 sinceRevision 检查，以便房主「重新打开牌局」时自动恢复
+        const timer = !isSettled && pollInterval
             ? window.setInterval(() => {
                 if (document.visibilityState === "visible") {
                     load({ force: false });
@@ -85,7 +86,7 @@ export function useMahjongPolling({
             : null;
 
         const handleWake = () => {
-            if (document.visibilityState === "visible" && snapshotRef.current?.game?.status !== "settled") {
+            if (document.visibilityState === "visible") {
                 load({ force: false });
             }
         };
@@ -120,6 +121,7 @@ export function useMahjongPolling({
 
         try {
             const result = await sender(commandPayload);
+            setNotice("");
             if (result?.snapshot) {
                 accept(result.snapshot, { force: true });
             } else {
@@ -130,11 +132,12 @@ export function useMahjongPolling({
             const status = err?.response?.status;
             const code = err?.response?.data?.code;
             if (status === 409) {
-                // 收到 409 冲突时立即拉取最新快照并提示核对，不静默重试写账命令
                 await load({ force: true });
-                const conflictMsg = code === "PROPOSAL_VERSION_CONFLICT" || code === "PROPOSAL_NOT_PENDING"
-                    ? "提案已被更新或处理，已为你刷新最新状态，请核对后再操作。"
-                    : extractMahjongError(err, "牌局状态已更新，已为你刷新最新数据，请核对后再提交。");
+                const conflictMsg = code === "PROPOSAL_VERSION_CONFLICT"
+                    ? `提案内容已更新至 v${err?.response?.data?.proposalVersion || ""}，已为你刷新最新内容，请核对后再操作。`
+                    : code === "PROPOSAL_NOT_PENDING"
+                        ? "该提案已结束，已为你刷新最新牌桌状态。"
+                        : extractMahjongError(err, "牌局状态已更新，已为你刷新最新数据，请核对后再提交。");
                 setNotice(conflictMsg);
             }
             throw err;

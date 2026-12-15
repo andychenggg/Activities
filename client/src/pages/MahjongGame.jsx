@@ -20,7 +20,7 @@ export default function MahjongGame() {
         setLinks(readStoredLinks(gameId));
     }, [gameId]);
 
-    const fetcher = useCallback(() => api.mahjong.getGame(gameId), [gameId]);
+    const fetcher = useCallback((sinceRevision) => api.mahjong.getGame(gameId, { sinceRevision }), [gameId]);
     const sender = useCallback((commandPayload) => api.mahjong.sendCommand(gameId, commandPayload), [gameId]);
 
     const { snapshot, loading, error, notice, setNotice, runCommand } = useMahjongPolling({

@@ -2,9 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Box, Button, CircularProgress } from "@mui/material";
 import { api } from "../api/api";
 import {
-    readClaimToken,
     readGuestToken,
-    writeClaimToken,
     writeGuestToken,
 } from "../api/mahjongScoreApi";
 import MahjongTable from "../components/mahjong/MahjongTable";
@@ -12,38 +10,31 @@ import { useMahjongPolling } from "../components/mahjong/useMahjongPolling";
 import { fullViewportHeight } from "../utils/viewport";
 
 /**
- * 麻将公开链接入口（/?mahjong=<token>，对齐 PLAN §3.3 / §7 / §8.2）：
+ * 麻将公开链接入口（/?mahjong=<token>，对齐 server/mahjong-routes.js）：
  * - 只读看板链接（link_type === "readonly"）：纯只读实时看板，不渲染任何写入控件
  * - 邀请链接（link_type === "invite"）：支持已登录用户自动匹配入座，支持游客填昵称入座并在 localStorage 按 gameId 持久化
- * - 游客丢令牌认领座位：发起 POST /public/mahjong/:token/claim 并暂存 claimToken；
- *   房主批准后，下次轮询自动接管座位并转为正式 participantToken；旧设备令牌失效后自动清理并友好提示
+ * - 游客丢令牌认领座位：POST /public/mahjong/:token/claim 返回 participantToken（=== claimToken），
+ *   前端直接作为本地游客令牌持久化；待审批期间快照根级返回 my_claim；房主批准后自动识别为已入座玩家；
+ *   旧设备收到 viewer.token_invalidated === true 或写命令 403 SEAT_REQUIRED 时，自动清理失效令牌并引导重认领
  */
 export default function MahjongPublic({ token }) {
     const [participantToken, setParticipantToken] = useState(() => readGuestToken({ inviteToken: token }));
-    const [claimToken, setClaimToken] = useState(() => readClaimToken(token));
     const [tokenRevokedNotice, setTokenRevokedNotice] = useState("");
     const knownGameIdRef = useRef(null);
-    const hadActiveGuestTokenRef = useRef(Boolean(participantToken));
 
-    // 当切换到新 token URL 时重置本地引用
     useEffect(() => {
         const storedGuest = readGuestToken({ inviteToken: token });
-        const storedClaim = readClaimToken(token);
         setParticipantToken(storedGuest);
-        setClaimToken(storedClaim);
-        hadActiveGuestTokenRef.current = Boolean(storedGuest);
         knownGameIdRef.current = null;
         setTokenRevokedNotice("");
     }, [token]);
 
-    const activeTokenForRequest = participantToken || claimToken;
-
     const fetcher = useCallback(
-        () => api.mahjong.getPublicGame(token, {
-            participantToken: activeTokenForRequest,
-            claimToken,
+        (sinceRevision) => api.mahjong.getPublicGame(token, {
+            participantToken,
+            sinceRevision,
         }),
-        [token, activeTokenForRequest, claimToken]
+        [token, participantToken]
     );
 
     const sender = useCallback(
@@ -59,53 +50,29 @@ export default function MahjongPublic({ token }) {
         const gid = next.game.id;
         knownGameIdRef.current = gid;
 
-        // 轮换链接后：如果按 gameId 存过游客令牌而当前 URL token 没存，自动续绑！
+        // 轮换链接后：如果按 gameId 存过游客令牌而当前 URL token 没存，自动续绑
         if (!participantToken && !next.logged_in && next.viewer?.link_type === "invite") {
             const byGame = readGuestToken({ gameId: gid });
             if (byGame && byGame !== participantToken) {
                 setParticipantToken(byGame);
-                hadActiveGuestTokenRef.current = true;
                 return;
             }
         }
 
-        // 认领申请已获房主批准：claimToken 已被后端写入 participant_token_hash，服务端识别入座
-        if (claimToken && !participantToken && next.viewer?.seat_index !== null && !next.logged_in) {
-            writeGuestToken({ gameId: gid, inviteToken: token, participantToken: claimToken });
-            writeClaimToken(token, "");
-            setParticipantToken(claimToken);
-            setClaimToken("");
-            hadActiveGuestTokenRef.current = true;
-            setTokenRevokedNotice("");
-            return;
+        // 若本地有 token 且后端已将其关联到该 gameId，则同步按 gameId 备份（轮换邀请链接后不丢失）
+        if (participantToken && !next.logged_in && next.viewer?.seat_index !== null) {
+            writeGuestToken({ gameId: gid, inviteToken: token, participantToken });
         }
 
-        // 若认领申请已被拒绝，清除旧 claimToken 允许重新发起
-        if (claimToken && next.viewer?.my_claim?.status === "rejected") {
-            writeClaimToken(token, "");
-            setClaimToken("");
-        }
-
-        // 检测旧设备令牌失效：显式 token_revoked，或原本持有游客令牌却在开局后被降级为观战
-        const revoked = Boolean(next.viewer?.token_revoked)
-            || (
-                hadActiveGuestTokenRef.current
-                && Boolean(participantToken)
-                && !next.logged_in
-                && next.viewer?.link_type === "invite"
-                && next.game.status === "active"
-                && next.viewer?.seat_index === null
-            );
-
-        if (revoked) {
+        // 旧设备令牌失效检测（服务端强制返回完整快照且 viewer.token_invalidated === true）
+        if (next.viewer?.token_invalidated) {
             writeGuestToken({ gameId: gid, inviteToken: token, participantToken: "" });
             setParticipantToken("");
-            hadActiveGuestTokenRef.current = false;
-            setTokenRevokedNotice("你的座位凭证已失效（可能已被其他设备认领或重置）。如需恢复该座位，请点击「认领我的座位」重新申请。");
+            setTokenRevokedNotice("座位令牌已失效（已被新设备认领或重置）。如需恢复该座位，请点击下方「认领我的座位」重新申请。");
         }
-    }, [token, participantToken, claimToken]);
+    }, [token, participantToken]);
 
-    const { snapshot, loading, error, notice, setNotice, accept, runCommand } = useMahjongPolling({
+    const { snapshot, loading, error, notice, setNotice, load, accept, runCommand } = useMahjongPolling({
         fetcher,
         sender,
         onSnapshot: handleSnapshot,
@@ -122,7 +89,6 @@ export default function MahjongPublic({ token }) {
         if (res.participantToken) {
             writeGuestToken({ gameId: gid, inviteToken: token, participantToken: res.participantToken });
             setParticipantToken(res.participantToken);
-            hadActiveGuestTokenRef.current = true;
             setTokenRevokedNotice("");
         }
         if (res.snapshot) accept(res.snapshot, { force: true });
@@ -130,9 +96,13 @@ export default function MahjongPublic({ token }) {
 
     const handleRequestClaim = useCallback(async ({ seatIndex, note }) => {
         const res = await api.mahjong.requestSeatClaim(token, { seatIndex, note });
-        if (res.claimToken) {
-            writeClaimToken(token, res.claimToken);
-            setClaimToken(res.claimToken);
+        const gid = res.snapshot?.game?.id ?? knownGameIdRef.current;
+        const issued = res.participantToken || res.claimToken;
+        if (issued) {
+            // 后端批准后直接使该 claimToken 成为该座位的新 participantToken
+            writeGuestToken({ gameId: gid, inviteToken: token, participantToken: issued });
+            setParticipantToken(issued);
+            setTokenRevokedNotice("");
         }
         if (res.snapshot) accept(res.snapshot, { force: true });
         setNotice("认领申请已提交，请告知房主在牌桌上点击「批准认领」。");
@@ -142,17 +112,19 @@ export default function MahjongPublic({ token }) {
         try {
             return await runCommand(commandName, payload);
         } catch (err) {
-            // AC-33：旧令牌调用写命令返回 403，清理旧令牌并引导重认领
-            if (err?.response?.status === 403 && participantToken && !snapshot?.logged_in) {
+            const status = err?.response?.status;
+            const code = err?.response?.data?.code;
+            // 旧令牌提交写命令返回 403 SEAT_REQUIRED：清理本地失效令牌、强制刷新并提示重认领
+            if (status === 403 && code === "SEAT_REQUIRED" && participantToken && !snapshot?.logged_in) {
                 const gid = snapshot?.game?.id ?? knownGameIdRef.current;
                 writeGuestToken({ gameId: gid, inviteToken: token, participantToken: "" });
                 setParticipantToken("");
-                hadActiveGuestTokenRef.current = false;
-                setTokenRevokedNotice("当前设备凭证已失效（座位可能已被新设备认领），请点击「认领我的座位」重新申请。");
+                setTokenRevokedNotice("座位令牌已失效（已被新设备认领或你尚未入座）。如需恢复该座位，请点击「认领我的座位」重新申请。");
+                load({ force: true });
             }
             throw err;
         }
-    }, [runCommand, participantToken, snapshot, token]);
+    }, [runCommand, participantToken, snapshot, token, load]);
 
     if (loading) {
         return (

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
     Alert,
     Box,
@@ -173,6 +173,12 @@ export default function MahjongShareDialog({
     const isMulti = recordMode === "multi_confirm";
     const defaultTab = initialTab || (isMulti ? "invite" : "readonly");
     const [tab, setTab] = useState(defaultTab);
+
+    useEffect(() => {
+        if (open) {
+            setTab(initialTab || (isMulti ? "invite" : "readonly"));
+        }
+    }, [open, initialTab, isMulti]);
 
     const activeTab = isMulti ? tab : "readonly";
 

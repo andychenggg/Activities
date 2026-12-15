@@ -241,6 +241,11 @@ test("自适应轮询间隔策略对齐 PLAN §5.5", () => {
     assert.equal(getMahjongPollInterval({
         game: { status: "active", record_mode: "multi_confirm" },
         pending_proposal: null,
+        pending_claims: [{ id: 1, seat_index: 2 }],
+    }), 1500);
+    assert.equal(getMahjongPollInterval({
+        game: { status: "active", record_mode: "multi_confirm" },
+        pending_proposal: null,
         seat_claims: [{ id: 1, status: "pending" }],
     }), 1500);
     // B 模式空闲 => 2000ms
@@ -277,41 +282,63 @@ test("命令并发契约对齐 PLAN §3.5：确认/驳回/代确认传 proposalI
     const hb = buildMahjongCommandBody({ command: "heartbeat", expectedRevision: 5 });
     assert.equal("expectedRevision" in hb, false);
 
-    for (const cmd of ["submit_round", "edit_round", "void_round", "rebuy", "settle_game", "reopen_game", "add_offline_seat", "approve_seat_claim", "reject_seat_claim"]) {
+    for (const cmd of ["submit_round", "edit_round", "void_round", "rebuy", "void_rebuy", "update_proposal", "cancel_proposal", "settle_game", "reopen_game", "add_offline_seat", "approve_seat_claim", "reject_seat_claim"]) {
         const body = buildMahjongCommandBody({ command: cmd, expectedRevision: 7 });
         assert.equal(body.expectedRevision, 7, `${cmd} 必须传 expectedRevision`);
     }
 });
 
-test("快照归一化器支持线下席位、提案版本、认领请求与 game_reopened 审计", () => {
+test("快照归一化器支持 Phase 2 后端精确契约（unchanged、根级 pending_claims/my_claim、claimable、token_invalidated、is_liuju、update_proposal）", () => {
+    // 1. sinceRevision 轻量无变化响应
+    const unchanged = normalizeMahjongSnapshot({ unchanged: true, revision: 12 });
+    assert.deepEqual(unchanged, { unchanged: true, revision: 12 });
+
+    // 2. 完整快照：根级 pending_claims / my_claim / claimable / token_invalidated / is_liuju / can_direct_void / parent_proposal_id
     const snap = normalizeMahjongSnapshot({
         game: { id: 9, name: "测试桌", record_mode: "multi_confirm", seat_count: 4, initial_buy_in: 100, status: "active", revision: 3 },
-        viewer: { kind: "owner", seat_index: 0, can_manage: true, can_act: true },
+        viewer: { kind: "spectator", seat_index: null, can_manage: false, can_act: false, token_invalidated: true },
         players: [
             { seat_index: 0, name: "房主", is_owner: true, initial_buy_in: 100, rebuy_total: 0, total_buy_in: 100, current_chips: 100, net_profit: 0 },
-            { seat_index: 1, name: "老王", is_offline_seat: 1, initial_buy_in: 100, rebuy_total: 0, total_buy_in: 100, current_chips: 100, net_profit: 0 },
+            { seat_index: 1, name: "老王", is_offline_seat: true, initial_buy_in: 100, rebuy_total: 0, total_buy_in: 100, current_chips: 100, net_profit: 0 },
+            { seat_index: 2, name: "游客甲", is_guest: true, claimable: true, initial_buy_in: 100, rebuy_total: 0, total_buy_in: 100, current_chips: 100, net_profit: 0 },
+        ],
+        rounds: [
+            { id: 10, round_no: 1, status: "committed", is_liuju: true, can_direct_void: true, events: [{ type: "liuju" }], deltas: [0, 0, 0, 0] },
         ],
         pending_proposal: {
             id: 5,
             proposal_type: "new_round",
             version: 2,
             proposer_seat: 0,
+            parent_proposal_id: 4,
+            required_count: 4,
             payload: { events: [{ type: "zimo", winner_seat: 0, unit_score: 5 }], deltas: [15, -5, -5, -5] },
             votes: [
-                { seat_index: 0, decision: "confirmed", is_proxy: 0 },
-                { seat_index: 1, decision: "confirmed", is_proxy: 1, proxy_reason: "线下席位" },
+                { seat_index: 0, decision: "confirmed", is_proxy: false },
+                { seat_index: 1, decision: "confirmed", is_proxy: true, is_offline_seat: true, proxy_reason: "线下席位" },
             ],
         },
-        seat_claims: [{ id: 8, seat_index: 2, status: "pending", note: "换手机" }],
+        pending_claims: [{ id: 8, seat_index: 2, seat_name: "游客甲", note: "换手机", created_at: "2026-12-16 01:00:00" }],
+        my_claim: { id: 8, seat_index: 2, seat_name: "游客甲", status: "pending", note: "换手机", reject_reason: null },
         audit_logs: [{ id: 1, revision: 3, action: "game_reopened", actor_seat: 0, actor_name: "房主", reason: "加打一圈" }],
     });
 
+    assert.equal(snap.viewer.token_invalidated, true);
     assert.equal(snap.players[1].is_offline_seat, true);
     assert.equal(snap.players[1].is_guest, false);
+    assert.equal(snap.players[2].claimable, true);
+    assert.equal(snap.rounds[0].is_liuju, true);
+    assert.equal(snap.rounds[0].can_direct_void, true);
     assert.equal(snap.pending_proposal.version, 2);
+    assert.equal(snap.pending_proposal.parent_proposal_id, 4);
+    assert.equal(snap.pending_proposal.required_count, 4);
     assert.equal(snap.pending_proposal.confirmed_count, 2);
     assert.equal(snap.pending_proposal.votes[1].is_proxy, true);
-    assert.equal(snap.seat_claims.length, 1);
+    assert.equal(snap.pending_proposal.votes[1].is_offline_seat, true);
+    assert.equal(snap.pending_claims.length, 1);
+    assert.equal(snap.pending_claims[0].seat_name, "游客甲");
+    assert.equal(snap.my_claim.id, 8);
+    assert.equal(snap.my_claim.status, "pending");
     assert.equal(AUDIT_ACTION_META.game_reopened.label, "重新打开牌局");
 });
 
@@ -334,6 +361,16 @@ test("静态红线守护：四分类指南、滚动声明、禁用裸 100vh、�
         ["online", "线上对局"],
         ["faq", "常见问题"],
     ]);
+
+    // 2b. MahjongGuide 引用的全部真实流程截图必须存在于 client/public/guide/mahjong/*.jpg
+    const shotDir = path.resolve(CLIENT_SRC, "../public/guide/mahjong");
+    const shotNames = [...guideSrc.matchAll(/image:\s*["']([^"']+)["']/g)].map((m) => m[1]);
+    assert.ok(shotNames.length >= 6, `MahjongGuide 应至少包含 6 张真实截图，当前 ${shotNames.length}`);
+    for (const name of shotNames) {
+        const imgPath = path.join(shotDir, `${name}.jpg`);
+        assert.equal(fs.existsSync(imgPath), true, `缺少指南截图文件: ${imgPath}`);
+        assert.ok(fs.statSync(imgPath).size > 5000, `指南截图文件异常过小: ${imgPath}`);
+    }
 
     // 3. 确认已彻底移除 PNG 导出文件，且不存在任何外部二维码接口与番数计算器字段
     assert.equal(fs.existsSync(path.join(CLIENT_SRC, "utils/mahjongExport.js")), false);

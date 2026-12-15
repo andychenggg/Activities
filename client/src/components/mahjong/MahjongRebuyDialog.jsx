@@ -31,6 +31,10 @@ export default function MahjongRebuyDialog({
     initialBuyIn = 100,
     recordMode = "host_only",
     defaultSeatIndex = null,
+    mode = "create", // "create" | "update_proposal"
+    initialAmount = null,
+    initialNote = "",
+    proposalVersion = null,
     onSubmit,
 }) {
     const canChooseAnySeat = Boolean(viewer?.can_manage);
@@ -54,10 +58,10 @@ export default function MahjongRebuyDialog({
             ? defaultSeatIndex
             : (selectablePlayers[0]?.seat_index ?? 0);
         setSeatIndex(preferred);
-        setAmountRaw(String(initialBuyIn || 100));
-        setNote("");
+        setAmountRaw(String(initialAmount || initialBuyIn || 100));
+        setNote(initialNote || "");
         setError("");
-    }, [open, defaultSeatIndex, selectablePlayers, initialBuyIn]);
+    }, [open, defaultSeatIndex, selectablePlayers, initialBuyIn, initialAmount, initialNote]);
 
     const selectedPlayer = selectablePlayers.find((p) => p.seat_index === seatIndex);
     const parsedAmount = parseStrictPositiveInt(amountRaw);
@@ -82,12 +86,17 @@ export default function MahjongRebuyDialog({
     };
 
     const isMultiMode = recordMode === "multi_confirm";
+    const isUpdateProposal = mode === "update_proposal";
 
     return (
         <Dialog open={open} onClose={() => !submitting && onClose?.()} fullWidth maxWidth="xs" PaperProps={{ sx: { borderRadius: 2.5 } }}>
             <DialogTitle sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontWeight: 900, py: 1.5 }}>
                 <Typography component="span" sx={{ fontWeight: 900, fontSize: 17 }}>
-                    {isMultiMode ? "发起补码提案" : "一键补码"}
+                    {isUpdateProposal
+                        ? `修改待确认补码（当前 v${proposalVersion || 1}）`
+                        : isMultiMode
+                            ? "发起补码提案"
+                            : "一键补码"}
                 </Typography>
                 <IconButton size="small" onClick={onClose} disabled={submitting} aria-label="关闭">
                     <CloseIcon fontSize="small" />
@@ -96,9 +105,11 @@ export default function MahjongRebuyDialog({
             <DialogContent dividers>
                 <Stack spacing={1.65}>
                     <Alert severity="info" sx={{ py: 0.5, fontSize: 12.5 }}>
-                        {isMultiMode
-                            ? "补码提交后需全桌确认入账。生效后该玩家的累计投入与当前筹码同步增加，净胜负不变。"
-                            : "补码后该玩家的累计投入与当前筹码同步增加，净胜负保持不变，并记入审计历史。"}
+                        {isUpdateProposal
+                            ? `原地修改后提案版本号将升至 v${Number(proposalVersion || 1) + 1}，并清空除发起人与线下席位外的确认投票。`
+                            : isMultiMode
+                                ? "补码提交后需全桌确认入账。生效后该玩家的累计投入与当前筹码同步增加，净胜负不变。"
+                                : "补码后该玩家的累计投入与当前筹码同步增加，净胜负保持不变，并记入审计历史。"}
                     </Alert>
                     {error && <Alert severity="error">{error}</Alert>}
 
@@ -206,7 +217,13 @@ export default function MahjongRebuyDialog({
                     onClick={handleSubmit}
                     sx={{ bgcolor: "#7c3aed", "&:hover": { bgcolor: "#6d28d9" } }}
                 >
-                    {submitting ? "提交中..." : isMultiMode ? "提交补码待确认" : "确认补码"}
+                    {submitting
+                        ? "提交中..."
+                        : isUpdateProposal
+                            ? `保存修改（升级至 v${Number(proposalVersion || 1) + 1}）`
+                            : isMultiMode
+                                ? "提交补码待确认"
+                                : "确认补码"}
                 </Button>
             </DialogActions>
         </Dialog>

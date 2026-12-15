@@ -197,11 +197,13 @@ export default function MahjongRecordDialog({
     players = [],
     seatCount = 4,
     recordMode = "host_only",
-    mode = "submit_round", // "submit_round" | "edit_round"
+    mode = "submit_round", // "submit_round" | "edit_round" | "update_proposal_round" | "update_proposal_edit_round"
     initialEvents = null,
     initialNote = "",
+    initialReason = "",
     editRoundNumber = null,
     parentProposalId = null,
+    proposalVersion = null,
     onSubmit,
 }) {
     const [queuedEvents, setQueuedEvents] = useState([]);
@@ -217,7 +219,7 @@ export default function MahjongRecordDialog({
         setSubmitError("");
         setShowPayers(false);
         setRoundNote(initialNote || "");
-        setEditReason("");
+        setEditReason(initialReason || "");
 
         if (Array.isArray(initialEvents) && initialEvents.length > 1) {
             setQueuedEvents(initialEvents);
@@ -229,7 +231,7 @@ export default function MahjongRecordDialog({
             setQueuedEvents([]);
             setDraft(createEmptyDraft(seatCount));
         }
-    }, [open, seatCount, initialEvents, initialNote]);
+    }, [open, seatCount, initialEvents, initialNote, initialReason]);
 
     const seatName = (idx) => players.find((p) => p.seat_index === idx)?.name || `${idx + 1}号位`;
 
@@ -370,9 +372,11 @@ export default function MahjongRecordDialog({
         setQueuedEvents((prev) => prev.filter((_, i) => i !== idx));
     };
 
-    const isEditMode = mode === "edit_round";
+    const isEditMode = mode === "edit_round" || mode === "update_proposal_edit_round";
+    const isUpdateProposal = mode === "update_proposal_round" || mode === "update_proposal_edit_round";
+    const isUpdateNewRoundPureLiuju = mode === "update_proposal_round" && roundAggregate.valid && roundAggregate.isPureLiuju;
     const reasonRequiredMissing = isEditMode && !editReason.trim();
-    const canSubmit = roundAggregate.valid && !reasonRequiredMissing && !submitting;
+    const canSubmit = roundAggregate.valid && !isUpdateNewRoundPureLiuju && !reasonRequiredMissing && !submitting;
 
     const handleSubmit = async () => {
         if (!canSubmit) return;
@@ -395,19 +399,21 @@ export default function MahjongRecordDialog({
     };
 
     const isMultiMode = recordMode === "multi_confirm";
-    const isDirectLiuju = isMultiMode && !isEditMode && roundAggregate.valid && roundAggregate.isPureLiuju;
+    const isDirectLiuju = isMultiMode && mode === "submit_round" && roundAggregate.valid && roundAggregate.isPureLiuju;
 
     const submitLabel = submitting
         ? "提交中..."
-        : isEditMode
-            ? (isMultiMode ? "发起修改提案（需全桌确认）" : "保存修改并重算筹码")
-            : parentProposalId
-                ? "修改并重新提交确认"
-                : isDirectLiuju
-                    ? "直接记录流局（免确认）"
-                    : isMultiMode
-                        ? "提交并等待全桌确认"
-                        : "确认入账";
+        : isUpdateProposal
+            ? `保存修改（升级至 v${Number(proposalVersion || 1) + 1}）`
+            : isEditMode
+                ? (isMultiMode ? "发起修改提案（需全桌确认）" : "保存修改并重算筹码")
+                : parentProposalId
+                    ? "修改并重新提交确认"
+                    : isDirectLiuju
+                        ? "直接记录流局（免确认）"
+                        : isMultiMode
+                            ? "提交并等待全桌确认"
+                            : "确认入账";
 
     return (
         <Dialog
@@ -419,11 +425,13 @@ export default function MahjongRecordDialog({
         >
             <DialogTitle sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontWeight: 900, py: 1.4, px: 2 }}>
                 <Typography component="span" sx={{ fontWeight: 900, fontSize: 17 }}>
-                    {isEditMode
-                        ? `修改第 ${editRoundNumber || ""} 把`
-                        : parentProposalId
-                            ? "修改并重提本把"
-                            : "记一把"}
+                    {isUpdateProposal
+                        ? `修改待确认提案（当前 v${proposalVersion || 1}）`
+                        : isEditMode
+                            ? `修改第 ${editRoundNumber || ""} 把`
+                            : parentProposalId
+                                ? "修改并重提本把"
+                                : "记一把"}
                 </Typography>
                 <IconButton size="small" onClick={onClose} disabled={submitting} aria-label="关闭">
                     <CloseIcon fontSize="small" />
@@ -432,7 +440,17 @@ export default function MahjongRecordDialog({
 
             <DialogContent dividers sx={{ px: { xs: 1.5, sm: 2.25 }, py: 1.75 }}>
                 <Stack spacing={1.75}>
-                    {isEditMode && (
+                    {isUpdateProposal && (
+                        <Alert severity="info" sx={{ py: 0.5, fontSize: 12.5 }}>
+                            原地修改后提案版本号将升至 v{Number(proposalVersion || 1) + 1}，并清空除发起人与线下席位外的确认投票；旧版本确认将自动失效。
+                        </Alert>
+                    )}
+                    {isUpdateNewRoundPureLiuju && (
+                        <Alert severity="warning" sx={{ py: 0.5, fontSize: 12.5 }}>
+                            纯流局无需走提案流程，请先撤回当前提案后直接记录流局。
+                        </Alert>
+                    )}
+                    {mode === "edit_round" && (
                         <Alert severity="info" sx={{ py: 0.5, fontSize: 12.5 }}>
                             {isMultiMode
                                 ? "修改已入账牌局会发起待确认提案；全桌确认前，原把分值与所有玩家筹码均保持不变。"

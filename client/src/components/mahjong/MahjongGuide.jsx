@@ -10,6 +10,7 @@ import ContactEmail from "../ContactEmail";
 
 const ACCENT = "#7c3aed";
 const TINT = "#f5f3ff";
+const shot = (name) => `${import.meta.env.BASE_URL}guide/mahjong/${name}.jpg`;
 
 // 严格遵循全站四分类顺序（card-game-guides-and-scroll.test.js 校验）
 const MODE_TABS = [
@@ -27,26 +28,52 @@ const CORE_RULES = [
     ["终局最少笔数平账，还能随时重开", "点击「结算」自动算出最少转账笔数（纯分数，比如「小红 → 小明：151 分」）。散场后发现漏记或想加打几圈，房主随时可以「重新打开牌局」继续记，再次结算自动重算。"],
 ];
 
+const OFFLINE_INTRO = [
+    "打麻将懒得翻筹码、怕手算算错账、或者打血战多杠多胡记不过来？",
+    "只直接填整数分，不管地方玩法和番数，全桌筹码时刻零和守恒",
+    "单机一人记账扫码看，或多人手机入座全桌核对，怎么方便怎么来",
+];
+
 const OFFLINE_STEPS = [
     {
-        title: "选模式建桌：一人记账，还是全桌手机核对？",
-        text: "点「新建麻将牌局」，选人数（3 人或 4 人）并填统一的初始带入分。想一个人记、大家扫码看账就选「单机记分」；想每人拿着手机确认每把不出错，就选「多人核对」。",
+        title: "从功能中心进入「麻将」",
+        text: "在功能中心的「牌桌游戏」分组里点「麻将」，随时新建牌局或从顶部「进行中」栏一键回到进行中的牌桌。",
+        image: "dashboard",
     },
     {
-        title: "扫码入座或扫码看账（本地二维码）",
-        text: "单机记分建桌后直接进入主台，点右上角二维码让朋友扫码看只读实时看板。多人核对会进入大厅：朋友扫邀请码就能入座，没带手机的牌友由房主点「+ 线下席位」添上名字，坐满后房主点「开始记分」锁座开打。",
+        title: "选模式建桌：单机记分，还是多人核对？",
+        text: "点「新建麻将牌局」，选人数（3 人或 4 人）并填统一的初始带入分（纯整数，不算钱、不算番）。一人管账选「单机记分」，每人手机确认选「多人核对」。",
+        image: "create",
     },
     {
-        title: "点底部「记一把」直接填整数分",
-        text: "选胡牌（自摸/点炮一炮多响）、杠牌（明杠/补杠/暗杠）、流局或自由录入；自摸/暗杠/补杠还能展开勾选付家。多人核对模式下，普通牌局提交后全桌点「确认入账」生效，纯流局（0 分）免确认直接记。",
+        title: "扫码入座、添「线下席位」，满座「开始记分」",
+        text: "多人核对大厅内置纯本地生成的邀请二维码，点「邀请 / 只读链接」可切换只读看板码；没带手机的牌友点「+ 线下席位」写名字即可，坐满后房主点「开始记分」锁座。",
+        image: "lobby",
     },
     {
-        title: "记错了能改能撤，全程留审计记录",
-        text: "在「逐把流水」里随时可以修改或撤销已入账的把（多人模式下修改、撤销和补码同样走全桌确认，确认前原账不动）。所有改动、驳回和房主代确认都记在「补码与审计」时间线里，清清楚楚。",
+        title: "点底部「记一把」，支持 7 类零和事件",
+        text: "支持自摸、点炮（含一炮多响）、明杠、补杠、暗杠、流局和自由录入（填 N−1 家自动补齐）。同一把有多次杠或多家胡时，点「+ 再加一笔事件」合并记在同一把里。",
+        image: "record",
     },
     {
-        title: "散场「结算」看最少转账，还能一键复制发群",
-        text: "房主点底部「结算」，页面立刻列出每人的带入、补码、最终筹码、净胜负和最少笔数平账方案，点「复制文字结算单」就能直接发到微信群。",
+        title: "全桌核对提案，支持原地「修改提案」与「房主代确认」",
+        text: "多人核对模式下，普通牌局提交后全桌点「确认入账」生效（纯流局免确认直接记）；发起人或房主可原地「修改提案」（版本号 +1）或「撤回提案」，线下席位自动记为「房主代确认·线下席位」。",
+        image: "pending",
+    },
+    {
+        title: "负余额标红不卡牌局，点「一键补码」",
+        text: "每张筹码卡把「当前筹码」和「净胜负」分开展示，顶部实时校验「总筹码 = 总投入 · 净胜负和 0」。余额变负时会标红显示「一键补码」，补码后总投入与筹码同步增加、净胜负不变。",
+        image: "table",
+    },
+    {
+        title: "「补码与审计」全程可追溯",
+        text: "每一笔补码、已入账修改/撤销（含改前/改后快照）、驳回原因和房主代确认都会写入「补码与审计」时间线，全桌随时可核对。",
+        image: "audit",
+    },
+    {
+        title: "散场「结算」看最少转账，还能「重新打开牌局」",
+        text: "房主点底部「结算」，立刻生成纯分数最少笔数平账方案，点「复制文字结算单」发微信群；若大家决定再加打几圈，房主点「重新打开牌局」即可恢复记分并重新平账。",
+        image: "settlement",
     },
 ];
 
@@ -75,6 +102,10 @@ const FAQ_ITEMS = [
     {
         q: "多人核对模式下，流局（荒庄）也要四个人挨个点确认吗？",
         a: "不用！大家本来就都是 0 分变动，点「流局」提交后会直接记入流水，省得全桌再多点三下。万一谁手滑点错了，提交人或者房主在流水里点「撤销流局」也能直接撤掉，同样会留下审计记录。",
+    },
+    {
+        q: "提案发出去才发现输错分了，一定要先等别人驳回吗？",
+        a: "不用！只要还没全桌确认入账，发起人或房主直接点待确认卡片上的「修改提案」就能原地改分重发，提案版本号会自动从 v1 升到 v2，系统会清空其他人的旧确认并提醒大家按新版核对；如果整笔都不该记，直接点「撤回提案」就行。",
     },
     {
         q: "已经点了「结算」，结果大家又说再打半小时，只能重开新桌吗？",
@@ -132,38 +163,58 @@ function RulesGuide({ onSwitchTab }) {
 function OfflineGuide({ onCreate }) {
     return (
         <Box>
-            <SectionTitle>五步开启实体麻将记分</SectionTitle>
-            <Stack spacing={2}>
+            <Stack spacing={0.5} alignItems="center" sx={{ mb: 2, textAlign: "center" }}>
+                {OFFLINE_INTRO.map((line) => (
+                    <Typography key={line} sx={{ fontSize: 13.5, color: "#33445a" }}>{line}</Typography>
+                ))}
+                <Typography sx={{ pt: 0.4, fontSize: 12.5, color: "#94a3b8" }}>
+                    下面的配图均为真实页面截图（点击页面按钮名称与截图一致）
+                </Typography>
+            </Stack>
+
+            <SectionTitle>八步玩转麻将记分台</SectionTitle>
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 2 }}>
                 {OFFLINE_STEPS.map((step, index) => (
-                    <Box key={step.title} sx={{ p: 1.35, borderRadius: 2, border: "1px solid #ede9fe", bgcolor: "#ffffff" }}>
-                        <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
+                    <Paper key={step.image} variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: "#ffffff", borderColor: "#e5e7eb" }}>
+                        <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.65 }}>
                             <Box
                                 sx={{
-                                    width: 24,
-                                    height: 24,
+                                    width: 22,
+                                    height: 22,
                                     flexShrink: 0,
                                     borderRadius: "50%",
                                     bgcolor: ACCENT,
                                     color: "#fff",
                                     display: "grid",
                                     placeItems: "center",
-                                    fontSize: 13,
+                                    fontSize: 12,
                                     fontWeight: 900,
                                 }}
                             >
                                 {index + 1}
                             </Box>
-                            <Typography sx={{ fontWeight: 900, color: "#102033", fontSize: 14.5 }}>
+                            <Typography sx={{ fontWeight: 900, color: "#102033", fontSize: 14 }}>
                                 {step.title}
                             </Typography>
                         </Stack>
-                        <Typography sx={{ fontSize: 13, color: "#475569", lineHeight: 1.7 }}>
+                        <Typography sx={{ fontSize: 12.5, color: "#475569", lineHeight: 1.65, mb: 1.25 }}>
                             {step.text}
                         </Typography>
-                    </Box>
+                        <Box
+                            component="img"
+                            src={shot(step.image)}
+                            alt={step.title}
+                            loading="lazy"
+                            sx={{
+                                width: "100%",
+                                borderRadius: 1.5,
+                                border: "1px solid #e2e8f0",
+                                display: "block",
+                            }}
+                        />
+                    </Paper>
                 ))}
-            </Stack>
-            {/* Phase 2 联调真实后端后将在此通过 capture-mahjong-guide.cjs 补入真实流程截图 */}
+            </Box>
             {onCreate && (
                 <Box sx={{ mt: 2.5, textAlign: "center" }}>
                     <Button

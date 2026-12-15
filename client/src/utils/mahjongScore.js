@@ -542,8 +542,9 @@ export function getMahjongPollInterval(snapshot) {
 
     if (recordMode === "multi_confirm") {
         const hasPendingProposal = Boolean(snapshot.pending_proposal);
-        const hasPendingClaims = Array.isArray(snapshot.seat_claims)
-            && snapshot.seat_claims.some((c) => c.status === "pending");
+        const claims = snapshot.pending_claims || snapshot.seat_claims || [];
+        const hasPendingClaims = Array.isArray(claims)
+            && claims.some((c) => !c.status || c.status === "pending");
         return hasPendingProposal || hasPendingClaims ? 1500 : 2000;
     }
 

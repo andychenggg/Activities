@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
     Alert,
     Box,
@@ -66,12 +66,13 @@ export default function MahjongTable({
     onRequestClaim,
     onRotateLink,
 }) {
+    const scrollContainerRef = useRef(null);
     const [activeTab, setActiveTab] = useState("ledger"); // "ledger" | "audit" | "preview"
     const [settledTab, setSettledTab] = useState("settlement"); // "settlement" | "ledger" | "audit"
 
     // 弹窗状态
-    const [recordDialog, setRecordDialog] = useState({ open: false, mode: "submit_round", round: null, rejected: null });
-    const [rebuyDialog, setRebuyDialog] = useState({ open: false, seatIndex: null });
+    const [recordDialog, setRecordDialog] = useState({ open: false, mode: "submit_round", round: null, rejected: null, pendingProposal: null });
+    const [rebuyDialog, setRebuyDialog] = useState({ open: false, seatIndex: null, mode: "create", pendingProposal: null });
     const [shareDialog, setShareDialog] = useState({ open: false, initialTab: null });
     const [claimDialogOpen, setClaimDialogOpen] = useState(false);
     const [settleOpen, setSettleOpen] = useState(false);
@@ -91,7 +92,8 @@ export default function MahjongTable({
         conservation,
         pending_proposal: pendingProposal,
         last_rejected_proposal: lastRejectedProposal,
-        seat_claims: seatClaims = [],
+        pending_claims: pendingClaims = [],
+        my_claim: myClaim = null,
         rounds = [],
         rebuys = [],
         audit_logs: auditLogs = [],
@@ -104,8 +106,8 @@ export default function MahjongTable({
     const hasPending = Boolean(pendingProposal);
     const statusMeta = STATUS_META[game.status] || STATUS_META.active;
 
-    // B 模式开局后游客丢令牌认领资格：非只读、未登录、未入座、且存在可认领的游客座位
-    const claimableGuestPlayers = players.filter((p) => p.is_guest && !p.is_owner && !p.is_offline_seat);
+    // B 模式游客丢令牌认领资格：非只读、未登录、未入座、且存在后端标记 claimable 的游客座位
+    const claimableGuestPlayers = players.filter((p) => p.claimable);
     const showGuestClaimCard = isMultiMode
         && !isReadonly
         && game.status === "active"
@@ -115,7 +117,22 @@ export default function MahjongTable({
         && Boolean(onRequestClaim);
 
     const handleRecordSubmit = async (payload) => {
-        if (recordDialog.mode === "edit_round" && recordDialog.round) {
+        if (recordDialog.mode === "update_proposal_round" && recordDialog.pendingProposal) {
+            await onCommand("update_proposal", {
+                proposalId: recordDialog.pendingProposal.id,
+                events: payload.events,
+                expectedDeltas: payload.expectedDeltas,
+                note: payload.note,
+            });
+        } else if (recordDialog.mode === "update_proposal_edit_round" && recordDialog.pendingProposal) {
+            await onCommand("update_proposal", {
+                proposalId: recordDialog.pendingProposal.id,
+                events: payload.events,
+                expectedDeltas: payload.expectedDeltas,
+                note: payload.note,
+                reason: payload.reason,
+            });
+        } else if (recordDialog.mode === "edit_round" && recordDialog.round) {
             await onCommand("edit_round", {
                 roundId: recordDialog.round.id,
                 events: payload.events,
@@ -133,7 +150,32 @@ export default function MahjongTable({
     };
 
     const handleRebuySubmit = async ({ seatIndex, amount, note }) => {
+        if (rebuyDialog.mode === "update_proposal" && rebuyDialog.pendingProposal) {
+            await onCommand("update_proposal", {
+                proposalId: rebuyDialog.pendingProposal.id,
+                seatIndex,
+                amount,
+                note,
+            });
+            return;
+        }
         await onCommand("rebuy", { seatIndex, amount, note });
+    };
+
+    const handleEditPendingProposal = (prop) => {
+        if (!prop) return;
+        if (prop.proposal_type === "new_round") {
+            setRecordDialog({ open: true, mode: "update_proposal_round", round: null, rejected: null, pendingProposal: prop });
+        } else if (prop.proposal_type === "edit_round") {
+            setRecordDialog({ open: true, mode: "update_proposal_edit_round", round: null, rejected: null, pendingProposal: prop });
+        } else if (prop.proposal_type === "rebuy") {
+            setRebuyDialog({
+                open: true,
+                seatIndex: prop.target_seat_index ?? prop.payload?.seat_index ?? null,
+                mode: "update_proposal",
+                pendingProposal: prop,
+            });
+        }
     };
 
     const handleVoidRound = async ({ roundId, reason }) => {
@@ -189,10 +231,22 @@ export default function MahjongTable({
     const openShare = (tab = null) => setShareDialog({ open: true, initialTab: tab });
     const showBottomDock = game.status === "active" && canAct;
 
+    // 切换状态（大厅 -> 进行中 -> 结算）或出现新的待确认提案时自动滚回顶部，避免停留在旧滚动位置
+    const pendingProposalId = pendingProposal?.id ?? null;
+    useEffect(() => {
+        if (scrollContainerRef.current) {
+            scrollContainerRef.current.scrollTop = 0;
+        }
+    }, [game.status, pendingProposalId]);
+
     return (
         <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", bgcolor: "#f6f8fb" }}>
             {/* 主滚动区 */}
-            <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", pb: showBottomDock ? 2 : 4 }}>
+            <Box
+                ref={scrollContainerRef}
+                data-mahjong-scroll="1"
+                sx={{ flex: 1, minHeight: 0, overflowY: "auto", pb: showBottomDock ? 2 : 4 }}
+            >
                 <Container maxWidth="md" sx={{ px: { xs: 1.5, sm: 2.5 }, pt: { xs: 1.5, sm: 2.5 } }}>
                     {/* 顶部栏 */}
                     <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 1.5 }}>
@@ -306,17 +360,17 @@ export default function MahjongTable({
                     {game.status === "active" && (
                         <Stack spacing={1.75}>
                             {/* 游客丢失令牌认领卡片 / 等待审批提示 */}
-                            {viewer.my_claim?.status === "pending" && viewer.seat_index === null && (
+                            {myClaim?.status === "pending" && viewer.seat_index === null && (
                                 <Alert severity="info" sx={{ borderRadius: 2 }}>
-                                    你已提交「认领 {viewer.my_claim.seat_index + 1} 号位」申请，等待房主批准（批准后自动入座）…
+                                    你已提交「认领 {myClaim.seat_index + 1} 号位（{myClaim.seat_name || ""}）」申请，等待房主批准（批准后自动入座）…
                                 </Alert>
                             )}
-                            {viewer.my_claim?.status === "rejected" && viewer.seat_index === null && (
+                            {myClaim?.status === "rejected" && viewer.seat_index === null && (
                                 <Alert severity="warning" sx={{ borderRadius: 2 }}>
-                                    你的认领申请已被房主拒绝{viewer.my_claim.reject_reason ? `（原因：${viewer.my_claim.reject_reason}）` : ""}，核实后可重新申请。
+                                    你的认领申请已被房主拒绝{myClaim.reject_reason ? `（原因：${myClaim.reject_reason}）` : ""}，核实后可重新申请。
                                 </Alert>
                             )}
-                            {showGuestClaimCard && (
+                            {showGuestClaimCard && myClaim?.status !== "pending" && (
                                 <Paper elevation={0} sx={{ p: 1.4, borderRadius: 2.5, border: "1.5px solid #c4b5fd", bgcolor: "#faf5ff" }}>
                                     <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "center" }} justifyContent="space-between" spacing={1}>
                                         <Box>
@@ -343,28 +397,31 @@ export default function MahjongTable({
                             {/* 房主端待审批认领横幅 */}
                             {isOwner && isMultiMode && (
                                 <MahjongClaimBanner
-                                    seatClaims={seatClaims}
+                                    seatClaims={pendingClaims}
                                     players={players}
                                     onApprove={handleApproveClaim}
                                     onReject={handleRejectClaim}
                                 />
                             )}
 
-                            {/* B 模式待确认提案卡片（含驳回横幅） */}
+                            {/* B 模式待确认提案卡片（含原地修改与驳回横幅） */}
                             {isMultiMode && (
                                 <MahjongPendingCard
                                     proposal={pendingProposal}
                                     lastRejectedProposal={lastRejectedProposal}
+                                    auditLogs={auditLogs}
                                     players={players}
                                     viewer={viewer}
                                     seatCount={game.seat_count}
                                     onCommand={onCommand}
+                                    onEditPendingProposal={handleEditPendingProposal}
                                     onResubmitRejected={(rejected) => {
                                         setRecordDialog({
                                             open: true,
                                             mode: "submit_round",
                                             round: null,
                                             rejected,
+                                            pendingProposal: null,
                                         });
                                     }}
                                 />
@@ -417,7 +474,7 @@ export default function MahjongTable({
                                             showOnlineDot={isMultiMode}
                                             canQuickRebuy={canRebuyThisSeat}
                                             hasPendingProposal={hasPending}
-                                            onQuickRebuy={(seatIdx) => setRebuyDialog({ open: true, seatIndex: seatIdx })}
+                                            onQuickRebuy={(seatIdx) => setRebuyDialog({ open: true, seatIndex: seatIdx, mode: "create", pendingProposal: null })}
                                         />
                                     );
                                 })}
@@ -449,7 +506,7 @@ export default function MahjongTable({
                                             recordMode={game.record_mode}
                                             gameStatus={game.status}
                                             hasPendingProposal={hasPending}
-                                            onEditRound={(round) => setRecordDialog({ open: true, mode: "edit_round", round, rejected: null })}
+                                            onEditRound={(round) => setRecordDialog({ open: true, mode: "edit_round", round, rejected: null, pendingProposal: null })}
                                             onVoidRound={handleVoidRound}
                                         />
                                     )}
@@ -548,7 +605,7 @@ export default function MahjongTable({
                                 variant="contained"
                                 startIcon={<AddCircleOutlineIcon />}
                                 disabled={hasPending}
-                                onClick={() => setRecordDialog({ open: true, mode: "submit_round", round: null, rejected: null })}
+                                onClick={() => setRecordDialog({ open: true, mode: "submit_round", round: null, rejected: null, pendingProposal: null })}
                                 sx={{
                                     flex: 1.5,
                                     py: 1.05,
@@ -563,7 +620,7 @@ export default function MahjongTable({
                                 variant="outlined"
                                 startIcon={<SavingsOutlinedIcon />}
                                 disabled={hasPending}
-                                onClick={() => setRebuyDialog({ open: true, seatIndex: null })}
+                                onClick={() => setRebuyDialog({ open: true, seatIndex: null, mode: "create", pendingProposal: null })}
                                 sx={{
                                     flex: 1,
                                     py: 1.05,
@@ -606,38 +663,48 @@ export default function MahjongTable({
                 </Paper>
             )}
 
-            {/* 记一把 / 修改把 / 修改重提弹窗 */}
+            {/* 记一把 / 修改把 / 修改提案 / 修改重提弹窗 */}
             <MahjongRecordDialog
                 open={recordDialog.open}
-                onClose={() => setRecordDialog({ open: false, mode: "submit_round", round: null, rejected: null })}
+                onClose={() => setRecordDialog({ open: false, mode: "submit_round", round: null, rejected: null, pendingProposal: null })}
                 players={players}
                 seatCount={game.seat_count}
                 recordMode={game.record_mode}
                 mode={recordDialog.mode}
                 initialEvents={
-                    recordDialog.mode === "edit_round"
-                        ? recordDialog.round?.events
-                        : recordDialog.rejected?.payload?.events
+                    recordDialog.pendingProposal
+                        ? recordDialog.pendingProposal.payload?.events
+                        : recordDialog.mode === "edit_round"
+                            ? recordDialog.round?.events
+                            : recordDialog.rejected?.payload?.events
                 }
                 initialNote={
-                    recordDialog.mode === "edit_round"
-                        ? recordDialog.round?.note
-                        : recordDialog.rejected?.payload?.note
+                    recordDialog.pendingProposal
+                        ? recordDialog.pendingProposal.payload?.note
+                        : recordDialog.mode === "edit_round"
+                            ? recordDialog.round?.note
+                            : recordDialog.rejected?.payload?.note
                 }
+                initialReason={recordDialog.pendingProposal?.reason || ""}
                 editRoundNumber={recordDialog.round?.round_number}
                 parentProposalId={recordDialog.rejected?.id || null}
+                proposalVersion={recordDialog.pendingProposal?.version || null}
                 onSubmit={handleRecordSubmit}
             />
 
-            {/* 补码弹窗 */}
+            {/* 补码 / 修改待确认补码弹窗 */}
             <MahjongRebuyDialog
                 open={rebuyDialog.open}
-                onClose={() => setRebuyDialog({ open: false, seatIndex: null })}
+                onClose={() => setRebuyDialog({ open: false, seatIndex: null, mode: "create", pendingProposal: null })}
                 players={players}
                 viewer={viewer}
                 initialBuyIn={game.initial_buy_in}
                 recordMode={game.record_mode}
                 defaultSeatIndex={rebuyDialog.seatIndex}
+                mode={rebuyDialog.mode}
+                initialAmount={rebuyDialog.pendingProposal?.payload?.amount ?? null}
+                initialNote={rebuyDialog.pendingProposal?.payload?.note ?? ""}
+                proposalVersion={rebuyDialog.pendingProposal?.version ?? null}
                 onSubmit={handleRebuySubmit}
             />
 

@@ -110,10 +110,10 @@ export default function MahjongLedgerTab({
                 <Stack spacing={1.15}>
                     {visibleRounds.map((round) => {
                         const isVoided = round.status === "voided";
-                        const pureLiuju = isPureLiujuRound(round);
+                        const pureLiuju = Boolean(round.is_liuju ?? isPureLiujuRound(round));
                         const canDirectVoidLiuju = isMultiMode
                             && pureLiuju
-                            && (viewer?.can_manage || viewer?.seat_index === round.created_by_seat);
+                            && Boolean(round.can_direct_void ?? (viewer?.can_manage || viewer?.seat_index === round.created_by_seat));
                         const canEditThis = canAct && !isVoided && !pureLiuju;
                         const canVoidThis = canAct && !isVoided && (!isMultiMode || !pureLiuju || canDirectVoidLiuju);
 
