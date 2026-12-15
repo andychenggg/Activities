@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 麻将记分（mahjong-score）黑盒接口验收脚本（对应 ACCEPTANCE.md 的 AC-01 ~ AC-23）
+# 麻将记分（mahjong-score）黑盒接口验收脚本（对应 ACCEPTANCE.md 的 AC-01 ~ AC-23、AC-29 ~ AC-35）
 #
 # 用法示例（针对本分支 --own-backend 启动的独立后端，切勿对着生产 3001 运行）：
 #   BASE_URL=http://127.0.0.1:3003 \
@@ -633,7 +633,7 @@ ac_end
 # ==============================================================================
 ac_begin "AC-17" "待确认撤回：非发起人非房主返 403，发起人可撤回并写日志"
 if [[ -n "$GAME_B_ID" && -n "$TOK_S2" ]]; then
-  cmd_b_seat1 "{\"command\":\"submit_round\",\"expectedRevision\":$GAME_B_REV,\"events\":[{\"type\":\"liuju\"}]}"
+  cmd_b_seat1 "{\"command\":\"submit_round\",\"expectedRevision\":$GAME_B_REV,\"events\":[{\"type\":\"zimo\",\"winner_seat\":1,\"unit_score\":1}]}"
   if assert_status 200 "Seat 1 提交临时提案用于测撤回"; then
     GAME_B_REV="$(jq_val '.revision')"
     CANCEL_PID="$(jq_val '.proposalId // .snapshot.pending_proposal.id')"
@@ -742,8 +742,8 @@ ac_end
 # ==============================================================================
 ac_begin "AC-20" "B 模式撤销已入账的把需全桌确认"
 if [[ -n "$GAME_B_ID" && -n "$TOK_S2" && -n "$TOK_S3" ]]; then
-  request POST "/mahjong/games/$GAME_B_ID/commands" "$COOKIE_A" "{\"command\":\"submit_round\",\"expectedRevision\":$GAME_B_REV,\"events\":[{\"type\":\"liuju\",\"note\":\"待撤销测试\"}]}"
-  if assert_status 200 "发起 Round 2 流局"; then
+  request POST "/mahjong/games/$GAME_B_ID/commands" "$COOKIE_A" "{\"command\":\"submit_round\",\"expectedRevision\":$GAME_B_REV,\"events\":[{\"type\":\"zimo\",\"winner_seat\":0,\"unit_score\":1,\"note\":\"待撤销测试\"}]}"
+  if assert_status 200 "发起 Round 2（自摸 1，流局已免确认故改用非零把）"; then
     GAME_B_REV="$(jq_val '.revision')"
     P_R2="$(jq_val '.proposalId // .snapshot.pending_proposal.id')"
     cmd_b_seat1 "{\"command\":\"confirm_proposal\",\"expectedRevision\":$GAME_B_REV,\"proposalId\":$P_R2}"
@@ -754,7 +754,7 @@ if [[ -n "$GAME_B_ID" && -n "$TOK_S2" && -n "$TOK_S3" ]]; then
     assert_status 200 "Seat 3 确认 Round 2 落账" && GAME_B_REV="$(jq_val '.revision')"
     B_ROUND2_ID="$(jq_val '.snapshot.rounds[-1].id')"
 
-    request POST "/mahjong/games/$GAME_B_ID/commands" "$COOKIE_A" "{\"command\":\"void_round\",\"expectedRevision\":$GAME_B_REV,\"roundId\":$B_ROUND2_ID,\"reason\":\"误录流局\"}"
+    request POST "/mahjong/games/$GAME_B_ID/commands" "$COOKIE_A" "{\"command\":\"void_round\",\"expectedRevision\":$GAME_B_REV,\"roundId\":$B_ROUND2_ID,\"reason\":\"误录\"}"
     if assert_status 200 "发起撤销 Round 2 进入 pending"; then
       GAME_B_REV="$(jq_val '.revision')"
       VOID_PID="$(jq_val '.proposalId // .snapshot.pending_proposal.id')"
@@ -889,6 +889,213 @@ if assert_status 201 "3 人局建桌成功"; then
   if assert_status 200 "3 人局终局结算成功"; then
     assert_jq '(.snapshot.settlement.transfers | length) == 2 and .snapshot.settlement.transfers[0] == {from_seat:1,from:"南",to_seat:0,to:"东",amount:105} and .snapshot.settlement.transfers[1] == {from_seat:1,from:"南",to_seat:2,to:"西",amount:20}' "3 人终局 2 笔最少转账完全精确"
   fi
+fi
+ac_end
+
+# ==============================================================================
+# AC-29 ~ AC-35：主人 2026-12-16 补充（协调者编写，黑盒）
+# ==============================================================================
+g2_rev() {
+  request GET "/mahjong/games/$G2_ID" "$COOKIE_A"
+  G2_REV="$(jq -r '(.game.revision // .snapshot.game.revision)' <<<"$HTTP_BODY")"
+}
+g2_owner() { request POST "/mahjong/games/$G2_ID/commands" "$COOKIE_A" "$1"; }
+g2_guest() {
+  local with_tok
+  with_tok="$(jq -c --arg t "$1" '. + {participantToken:$t}' <<<"$2")"
+  request POST "/public/mahjong/$G2_INV/commands" "-" "$with_tok"
+}
+g2_chips() { g2_rev; jq -c '[(.snapshot // .).players[] | .current_chips]' <<<"$HTTP_BODY"; }
+g2_snap() { g2_rev; }
+
+ac_begin "AC-29" "不做辅助算分：底分/番数/封顶字段 400；小数、0、负分 400"
+request POST "/mahjong/games" "$COOKIE_A" '{"name":"验收-禁字段","recordMode":"host_only","seatCount":4,"initialBuyIn":100,"playerNames":["东","南","西","北"],"baseScore":1}'
+assert_status 400 "建桌带 baseScore 返回 400"
+request POST "/mahjong/games" "$COOKIE_A" '{"name":"验收-禁字段2","recordMode":"host_only","seatCount":4,"initialBuyIn":100,"playerNames":["东","南","西","北"],"fanCalcMode":"linear","scoreCap":32}'
+assert_status 400 "建桌带 fanCalcMode/scoreCap 返回 400"
+request POST "/mahjong/games" "$COOKIE_A" '{"name":"验收-AC29","recordMode":"host_only","seatCount":4,"initialBuyIn":100,"playerNames":["东","南","西","北"]}'
+if assert_status 201 "合法建桌"; then
+  G29="$(jq_val '.id')"; CREATED_GAME_IDS+=("$G29"); R29="$(jq_val '.snapshot.game.revision')"
+  for ev in '{"type":"zimo","winner_seat":0,"unit_score":8,"fan":3}' '{"type":"zimo","winner_seat":0,"unit_score":8,"base_score":1}' '{"type":"zimo","winner_seat":0,"unit_score":8,"capped":false}' '{"type":"zimo","winner_seat":0,"unit_score":2.5}' '{"type":"zimo","winner_seat":0,"unit_score":0}' '{"type":"zimo","winner_seat":0,"unit_score":-3}'; do
+    request POST "/mahjong/games/$G29/commands" "$COOKIE_A" "{\"command\":\"submit_round\",\"expectedRevision\":$R29,\"events\":[$ev]}"
+    assert_status 400 "事件 $ev 被拒"
+  done
+  request GET "/mahjong/games/$G29" "$COOKIE_A"
+  assert_jq '((.snapshot // .).rounds | length) == 0' "被拒后账本无任何把"
+fi
+ac_end
+
+# ---- 共用 B 模式牌局：房主 0 号、游客 1/2 号、线下席位 3 号“老王” ----
+G2_ID=""; G2_INV=""; G2_REV=""; T1=""; T2=""
+request POST "/mahjong/games" "$COOKIE_A" '{"name":"验收-B补充","recordMode":"multi_confirm","seatCount":4,"initialBuyIn":100,"allowGuests":true}'
+if [[ "$HTTP_STATUS" == "201" ]]; then
+  G2_ID="$(jq_val '.id')"; G2_INV="$(jq_val '.inviteToken')"; CREATED_GAME_IDS+=("$G2_ID")
+  request POST "/public/mahjong/$G2_INV/join" "-" '{"seatIndex":1,"name":"游客一"}'; T1="$(jq_val '.participantToken')"
+  request POST "/public/mahjong/$G2_INV/join" "-" '{"seatIndex":2,"name":"游客二"}'; T2="$(jq_val '.participantToken')"
+  g2_rev; g2_owner "{\"command\":\"add_offline_seat\",\"expectedRevision\":$G2_REV,\"seatIndex\":3,\"name\":\"老王\"}"
+  [[ "$HTTP_STATUS" == "200" ]] || echo "  [INFO] add_offline_seat HTTP $HTTP_STATUS ${HTTP_BODY:0:200}"
+  g2_rev; g2_owner "{\"command\":\"start_game\",\"expectedRevision\":$G2_REV}"
+  [[ "$HTTP_STATUS" == "200" ]] || echo "  [INFO] start_game HTTP $HTTP_STATUS ${HTTP_BODY:0:200}"
+fi
+
+ac_begin "AC-30" "线下席位：提案创建时自动由房主代确认，原因“线下席位”，留审计"
+if [[ -n "$G2_ID" && -n "$T1" ]]; then
+  g2_rev; assert_jq '(.snapshot // .).game.status == "active" and ((.snapshot // .).players[3].is_offline_seat == true or (.snapshot // .).players[3].is_offline_seat == 1) and (.snapshot // .).players[3].name == "老王"' "开局 active，3 号为线下席位老王"
+  g2_guest "$T1" "{\"command\":\"submit_round\",\"expectedRevision\":$G2_REV,\"events\":[{\"type\":\"zimo\",\"winner_seat\":1,\"unit_score\":5}]}"
+  if assert_status 200 "游客一提交自摸 5 进入待确认"; then
+    P30="$(jq_val '.proposalId // .snapshot.pending_proposal.id')"
+    g2_rev
+    assert_jq 'any((.snapshot // .).audit_logs[]; .action == "proposal_proxy_confirmed" and .reason == "线下席位")' "审计有 proposal_proxy_confirmed，原因“线下席位”"
+    assert_jq '(.snapshot // .).pending_proposal.confirmed_count == 2' "待确认已确认 2/4（发起人 + 线下席位）"
+    g2_guest "$T2" "{\"command\":\"confirm_proposal\",\"proposalId\":$P30,\"proposalVersion\":1}"; assert_status 200 "游客二确认"
+    g2_owner "{\"command\":\"confirm_proposal\",\"proposalId\":$P30,\"proposalVersion\":1}"; assert_status 200 "房主确认后入账"
+    [[ "$(g2_chips)" == "[95,115,95,95]" ]] && ac_pass_note "入账后筹码 [95,115,95,95]" || ac_fail "入账后筹码应为 [95,115,95,95]，实际 $(g2_chips)"
+  fi
+else
+  ac_fail "前置 B 模式牌局未就绪"
+fi
+ac_end
+
+ac_begin "AC-35" "并发确认按 proposalId+proposalVersion：旧版本 409，并发确认零 409/500 且只入账一次"
+if [[ -n "$G2_ID" && -n "$T2" ]]; then
+  g2_rev
+  g2_guest "$T2" "{\"command\":\"submit_round\",\"expectedRevision\":$G2_REV,\"events\":[{\"type\":\"dianpao\",\"loser_seat\":0,\"winners\":[{\"seat_index\":2,\"amount\":4}]}]}"
+  if assert_status 200 "游客二提交点炮 4 进入待确认"; then
+    P35="$(jq_val '.proposalId // .snapshot.pending_proposal.id')"
+    g2_rev
+    g2_guest "$T2" "{\"command\":\"update_proposal\",\"expectedRevision\":$G2_REV,\"proposalId\":$P35,\"events\":[{\"type\":\"dianpao\",\"loser_seat\":0,\"winners\":[{\"seat_index\":2,\"amount\":6}]}]}"
+    assert_status 200 "发起人修改为 6 分" && assert_jq '.proposalVersion == 2' "提案版本变为 2"
+    g2_guest "$T1" "{\"command\":\"confirm_proposal\",\"proposalId\":$P35,\"proposalVersion\":1}"
+    assert_status 409 "拿旧版本 1 确认返回 409"
+    ROUNDS_BEFORE="$(g2_rev; jq '[(.snapshot // .).rounds[] | select(.status=="committed")] | length' <<<"$HTTP_BODY")"
+    B1="{\"command\":\"confirm_proposal\",\"proposalId\":$P35,\"proposalVersion\":2,\"participantToken\":\"$T1\"}"
+    B0="{\"command\":\"confirm_proposal\",\"proposalId\":$P35,\"proposalVersion\":2}"
+    curl -sS -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' --data "$B1" "$BASE_URL/public/mahjong/$G2_INV/commands" >"$TMP_DIR/c1" &
+    curl -sS -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' --data "$B1" "$BASE_URL/public/mahjong/$G2_INV/commands" >"$TMP_DIR/c2" &
+    curl -sS -o /dev/null -w '%{http_code}\n' -X POST -b "$COOKIE_A" -H 'Content-Type: application/json' --data "$B0" "$BASE_URL/mahjong/games/$G2_ID/commands" >"$TMP_DIR/c3" &
+    wait
+    CODES="$(cat "$TMP_DIR/c1" "$TMP_DIR/c2" "$TMP_DIR/c3" | tr '\n' ' ')"
+    if grep -qE '409|5[0-9][0-9]' <<<"$CODES"; then ac_fail "并发确认出现 409/5xx：$CODES"; else ac_pass_note "并发确认状态码 $CODES"; fi
+    ROUNDS_AFTER="$(g2_rev; jq '[(.snapshot // .).rounds[] | select(.status=="committed")] | length' <<<"$HTTP_BODY")"
+    [[ "$ROUNDS_AFTER" == "$((ROUNDS_BEFORE + 1))" ]] && ac_pass_note "只入账一次（$ROUNDS_BEFORE → $ROUNDS_AFTER）" || ac_fail "入账次数异常：$ROUNDS_BEFORE → $ROUNDS_AFTER"
+    [[ "$(g2_chips)" == "[89,115,101,95]" ]] && ac_pass_note "筹码 [89,115,101,95]" || ac_fail "筹码应为 [89,115,101,95]，实际 $(g2_chips)"
+  fi
+else
+  ac_fail "前置 B 模式牌局未就绪"
+fi
+ac_end
+
+ac_begin "AC-31" "房主代确认：不填原因 400；对在线玩家也可代确认，审计记原因"
+if [[ -n "$G2_ID" && -n "$T1" ]]; then
+  g2_rev
+  g2_guest "$T1" "{\"command\":\"submit_round\",\"expectedRevision\":$G2_REV,\"events\":[{\"type\":\"zimo\",\"winner_seat\":2,\"unit_score\":3}]}"
+  if assert_status 200 "游客一提交自摸 3（赢家 2 号）"; then
+    P31="$(jq_val '.proposalId // .snapshot.pending_proposal.id')"
+    g2_owner "{\"command\":\"proxy_confirm_proposal\",\"proposalId\":$P31,\"proposalVersion\":1,\"targetSeatIndex\":2}"
+    assert_status 400 "代确认不填原因返回 400"
+    g2_guest "$T1" "{\"command\":\"proxy_confirm_proposal\",\"proposalId\":$P31,\"proposalVersion\":1,\"targetSeatIndex\":2,\"reason\":\"越权\"}"
+    assert_status 403 "非房主代确认返回 403"
+    g2_owner "{\"command\":\"proxy_confirm_proposal\",\"proposalId\":$P31,\"proposalVersion\":1,\"targetSeatIndex\":2,\"reason\":\"手机没电\"}"
+    assert_status 200 "房主填原因代确认在线的 2 号"
+    g2_owner "{\"command\":\"confirm_proposal\",\"proposalId\":$P31,\"proposalVersion\":1}"; assert_status 200 "房主确认后入账"
+    g2_rev
+    assert_jq 'any((.snapshot // .).audit_logs[]; .action == "proposal_proxy_confirmed" and .reason == "手机没电")' "审计记录代确认原因“手机没电”"
+    [[ "$(g2_chips)" == "[86,112,110,92]" ]] && ac_pass_note "筹码 [86,112,110,92]" || ac_fail "筹码应为 [86,112,110,92]，实际 $(g2_chips)"
+  fi
+else
+  ac_fail "前置 B 模式牌局未就绪"
+fi
+ac_end
+
+ac_begin "AC-34" "流局免确认直接入账；有待确认时 409；提交人/房主可直接撤销，他人 403"
+if [[ -n "$G2_ID" && -n "$T1" && -n "$T2" ]]; then
+  g2_rev; N0="$(jq '[(.snapshot // .).rounds[] | select(.status=="committed")] | length' <<<"$HTTP_BODY")"
+  g2_guest "$T1" "{\"command\":\"submit_round\",\"expectedRevision\":$G2_REV,\"events\":[{\"type\":\"liuju\"}]}"
+  if assert_status 200 "游客一记流局"; then
+    g2_rev
+    assert_jq --argjson n "$((N0 + 1))" '(.snapshot // .).pending_proposal == null and ([(.snapshot // .).rounds[] | select(.status=="committed")] | length) == $n' "无待确认，已入账把数 +1"
+    LJ_ID="$(jq -r '[(.snapshot // .).rounds[] | select(.status=="committed")] | last | .id' <<<"$HTTP_BODY")"
+    [[ "$(g2_chips)" == "[86,112,110,92]" ]] && ac_pass_note "流局后筹码不变" || ac_fail "流局后筹码变了：$(g2_chips)"
+    g2_rev; g2_guest "$T2" "{\"command\":\"void_round\",\"expectedRevision\":$G2_REV,\"roundId\":$LJ_ID,\"reason\":\"他人撤销\"}"
+    assert_status 403 "非提交人非房主撤销流局返回 403"
+    g2_rev; g2_guest "$T1" "{\"command\":\"void_round\",\"expectedRevision\":$G2_REV,\"roundId\":$LJ_ID,\"reason\":\"误点\"}"
+    assert_status 200 "提交人直接撤销流局"
+    g2_rev
+    assert_jq --argjson rid "$LJ_ID" 'any((.snapshot // .).rounds[]; .id == $rid and .status == "voided") and (.snapshot // .).pending_proposal == null and any((.snapshot // .).audit_logs[]; .action == "round_voided" and .target_id == $rid)' "流局已撤销、无待确认、有 round_voided 审计"
+  fi
+  g2_rev; g2_guest "$T2" "{\"command\":\"submit_round\",\"expectedRevision\":$G2_REV,\"events\":[{\"type\":\"zimo\",\"winner_seat\":2,\"unit_score\":1}]}"
+  PX="$(jq_val '.proposalId // .snapshot.pending_proposal.id')"
+  g2_rev; g2_guest "$T1" "{\"command\":\"submit_round\",\"expectedRevision\":$G2_REV,\"events\":[{\"type\":\"liuju\"}]}"
+  assert_status 409 "有待确认时记流局返回 409"
+  g2_rev; g2_guest "$T2" "{\"command\":\"cancel_proposal\",\"expectedRevision\":$G2_REV,\"proposalId\":$PX}"
+  assert_status 200 "撤回临时提案"
+else
+  ac_fail "前置 B 模式牌局未就绪"
+fi
+ac_end
+
+ac_begin "AC-33" "游客认领座位：重复 pending 409；批准后旧令牌 403、新令牌可用；驳回不影响原令牌"
+T2NEW=""
+if [[ -n "$G2_ID" && -n "$T2" ]]; then
+  request POST "/public/mahjong/$G2_INV/claim" "-" '{"seatIndex":2,"note":"换手机了"}'
+  if assert_status 201 "认领 2 号座位申请成功"; then
+    CL1="$(jq_val '.claimId')"; T2NEW="$(jq_val '.claimToken // .participantToken')"
+    request POST "/public/mahjong/$G2_INV/claim" "-" '{"seatIndex":2}'
+    assert_status 409 "同座位第二个待审批认领返回 409"
+    request POST "/public/mahjong/$G2_INV/claim" "-" '{"seatIndex":3}'
+    assert_status 400 "线下席位不可认领 (400)"
+    g2_rev; g2_guest "$T1" "{\"command\":\"approve_seat_claim\",\"expectedRevision\":$G2_REV,\"claimId\":$CL1}"
+    assert_status 403 "非房主批准返回 403"
+    g2_rev; g2_owner "{\"command\":\"approve_seat_claim\",\"expectedRevision\":$G2_REV,\"claimId\":$CL1}"
+    assert_status 200 "房主批准认领"
+    g2_rev; g2_guest "$T2" "{\"command\":\"submit_round\",\"expectedRevision\":$G2_REV,\"events\":[{\"type\":\"liuju\"}]}"
+    assert_status 403 "旧令牌提交返回 403"
+    g2_rev; g2_guest "$T2NEW" "{\"command\":\"submit_round\",\"expectedRevision\":$G2_REV,\"events\":[{\"type\":\"liuju\"}]}"
+    if assert_status 200 "新令牌可记流局"; then
+      g2_rev; LJ2="$(jq -r '[(.snapshot // .).rounds[] | select(.status=="committed")] | last | .id' <<<"$HTTP_BODY")"
+      g2_guest "$T2NEW" "{\"command\":\"void_round\",\"expectedRevision\":$G2_REV,\"roundId\":$LJ2,\"reason\":\"测试清理\"}"
+    fi
+    g2_rev; assert_jq 'any((.snapshot // .).audit_logs[]; .action == "seat_claim_approved")' "审计有 seat_claim_approved"
+  fi
+  request POST "/public/mahjong/$G2_INV/claim" "-" '{"seatIndex":1}'
+  if assert_status 201 "认领 1 号座位申请"; then
+    CL2="$(jq_val '.claimId')"
+    g2_rev; g2_owner "{\"command\":\"reject_seat_claim\",\"expectedRevision\":$G2_REV,\"claimId\":$CL2,\"reason\":\"不是本人\"}"
+    assert_status 200 "房主驳回认领"
+    g2_rev; g2_guest "$T1" "{\"command\":\"heartbeat\"}"
+    assert_status 200 "驳回后原令牌仍可用"
+  fi
+else
+  ac_fail "前置 B 模式牌局未就绪"
+fi
+ac_end
+
+ac_begin "AC-32" "结算后房主重开：非房主拒绝；重开后可继续记分，再结算守恒"
+if [[ -n "$G2_ID" && -n "$T1" && -n "$T2NEW" ]]; then
+  g2_rev; g2_owner "{\"command\":\"settle_game\",\"expectedRevision\":$G2_REV}"
+  if assert_status 200 "结算"; then
+    g2_rev; g2_guest "$T1" "{\"command\":\"reopen_game\",\"expectedRevision\":$G2_REV}"
+    [[ "$HTTP_STATUS" == "403" || "$HTTP_STATUS" == "404" ]] && ac_pass_note "非房主重开被拒 (HTTP $HTTP_STATUS)" || ac_fail "非房主重开应 403/404，实际 $HTTP_STATUS"
+    g2_rev; g2_owner "{\"command\":\"reopen_game\",\"expectedRevision\":$G2_REV,\"reason\":\"还要再打两把\"}"
+    assert_status 200 "房主重开"
+    g2_rev
+    assert_jq '(.snapshot // .).game.status == "active" and any((.snapshot // .).audit_logs[]; .action == "game_reopened")' "状态回到 active，审计有 game_reopened"
+    g2_owner "{\"command\":\"submit_round\",\"expectedRevision\":$G2_REV,\"events\":[{\"type\":\"zimo\",\"winner_seat\":0,\"unit_score\":5}]}"
+    if assert_status 200 "重开后房主提交自摸 5"; then
+      P32="$(jq_val '.proposalId // .snapshot.pending_proposal.id')"
+      g2_guest "$T1" "{\"command\":\"confirm_proposal\",\"proposalId\":$P32,\"proposalVersion\":1}"; assert_status 200 "游客一确认"
+      g2_guest "$T2NEW" "{\"command\":\"confirm_proposal\",\"proposalId\":$P32,\"proposalVersion\":1}"; assert_status 200 "游客二（新令牌）确认入账"
+      [[ "$(g2_chips)" == "[101,107,105,87]" ]] && ac_pass_note "筹码 [101,107,105,87]" || ac_fail "筹码应为 [101,107,105,87]，实际 $(g2_chips)"
+    fi
+    g2_rev; g2_owner "{\"command\":\"settle_game\",\"expectedRevision\":$G2_REV}"
+    if assert_status 200 "再次结算"; then
+      g2_rev
+      assert_jq '((.snapshot // .).players | map(.current_chips) | add) == ((.snapshot // .).players | map(.total_buy_in) | add) and ((.snapshot // .).players | map(.current_chips - .total_buy_in) | add) == 0 and (.snapshot // .).game.status == "settled"' "再结算：余额和 = 带入和，净输赢和 = 0"
+      assert_jq '((.snapshot // .).settlement.transfers | map(.amount) | add) == 13' "转账总额 13（净输赢 [+1,+7,+5,-13]）"
+    fi
+  fi
+else
+  ac_fail "前置 B 模式牌局或认领令牌未就绪"
 fi
 ac_end
 
