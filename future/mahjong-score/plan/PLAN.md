@@ -9,7 +9,7 @@
   - 协调/验收：`future/mahjong-score/plan/PLAN.md`、`future/mahjong-score/acceptance/ACCEPTANCE.md`、`future/mahjong-score/acceptance/acceptance.sh`
   - 后端（Neon high）：新增 `server/mahjong.js`、`server/mahjong-routes.js`、`server/test/mahjong.test.js`、`server/test/mahjong-api.test.js`；小改 `server/schema.sql`、`server/migrations/index.js`、`server/app.js`、`server/dashboard-routes.js`、`server/server.Dockerfile`、`server/test/migrations.test.js`、`server/test/dashboard.test.js`
   - 前端与指南（Neon xhigh）：新增 `client/src/pages/MahjongHome.jsx`、`client/src/pages/MahjongGame.jsx`、`client/src/pages/MahjongPublic.jsx`、`client/src/components/mahjong/*`、`client/scripts/capture-mahjong-guide.cjs`、`client/public/guide/mahjong/*.jpg`；小改 `client/src/api/api.js`、`client/src/App.jsx`、`client/src/pages/Dashboard.jsx`、`server/test/card-game-guides-and-scroll.test.js`、`docs/USER.md`、`docs/DEVELOPER.md`、`README.md`
-- **状态**：计划与验收契约已完成，待主人确认「待确认问题」后进入后端（Neon high）→ 前端（Neon xhigh）→ 独立验收阶段
+- **状态**：计划与验收契约已完成，主人 2026-12-16 已确认并批准开工：后端（Neon high）与前端（Neon xhigh）并行，完成后由协调者独立验收
 
 ---
 
@@ -17,7 +17,7 @@
 
 ### 目标
 
-1. **通用零和麻将记分台（不绑定地方规则）**：支持固定 4 人（兼容 3 人）线下实体麻将筹码记分；单把可记录 1～20 笔零和事件（适配血战多胡、中途杠等复杂把），支持自摸、点炮（含一炮多响）、明杠/补杠/暗杠、流局、自由录入/自由转账（填 N−1 家自动补齐最后一家）。支持直接填分与可选「底分 × 番数 + 封顶」辅助计算器（番型由玩家口头报，不做自动算番）。
+1. **通用零和麻将记分台（不绑定地方规则）**：支持固定 4 人（兼容 3 人）线下实体麻将筹码记分；单把可记录 1～20 笔零和事件（适配血战多胡、中途杠等复杂把），支持自摸、点炮（含一炮多响）、明杠/补杠/暗杠、流局、自由录入/自由转账（填 N−1 家自动补齐最后一家）。只支持直接填分（主人 2026-12-16 确认不做番数辅助计算）。
 2. **手机完全代替实体筹码 + 服务端时刻守恒**：建桌仅填一个统一初始带入额（如 `100`），所有座位自动一致；允许筹码余额为负（标红并提示一键补码，不阻断继续记分）；记录累计投入 `total_buy_in`；服务端每笔写事务严格校验每把 $\sum \Delta = 0$ 且全桌时刻守恒 $\sum (\text{current\_chips} - \text{total\_buy\_in}) = 0$。
 3. **双录入核对模式（建桌二选一）**：
    - **A 模式（默认，`host_only`）**：房主一人在自己手机记分、补码、编辑/撤销，其余人通过公开只读链接（含二维码/复制链接）实时看账。
@@ -55,23 +55,53 @@
 
 ---
 
-## 3. 待确认问题（带合理默认值，实现前/上线前请主人确认）
+## 3. 主人已确认（2026-12-16，覆盖全文冲突处）
 
-1. **「底分 × 番数 + 封顶」辅助计算口径**：
-   - 默认值：支持 `exponential`（默认，`底分 × 2^番`，0 番=1 倍、1 番=2 倍、2 番=4 倍、3 番=8 倍，适配川麻/广麻等主流翻倍制）与 `linear`（`底分 × 番`，适配国标/线性倍数）两种可选公式；`score_cap`（封顶）作用于**单家应付分上限**（例如封顶 32，自摸 3 家则每家最多付 32，赢家收 96）。玩家始终可直接改写最终分数，服务端只强制校验最终整数零和。请确认是否认可该默认口径。
-2. **B 模式「房主代确认」是否强制等待掉线超时**：
-   - 默认值：不强制等待 30 秒离线超时，避免牌桌上手机突然没电时全桌干等；但房主代确认**必须填写原因**（如「手机没电」「断网掉线」），系统同时记录目标玩家当时是否已超 30 秒未活跃（`target_was_offline`），若目标玩家近 30 秒刚活跃则前端弹出二次确认提示；所有代确认在账本与审计历史中均醒目标注「房主代确认」与原因。请确认是否需要改为「仅允许对超过 30 秒无心跳的玩家代确认」。
-3. **二维码展示方案**：
-   - `client/package.json` 目前无二维码库，但需求提到「扫公开只读链接实时看账」。默认值：前端新增轻量本地二维码生成依赖 `qrcode`（纯浏览器生成 DataURL/SVG，**严禁调用外部二维码接口以免泄露令牌**），同时保留「复制链接」按钮。若主人希望零新增 npm 依赖，可改为内置极简纯 JS QR SVG 实现。
-4. **终局后是否支持重新开局（reopen）**：
-   - 默认值：**不支持 reopen**（终局 `settled` 后账本与平账方案永久锁定只读，与德州扑克一致；点击「结束并结算」前弹窗二次确认且若有待确认提案则禁止结算）。
+> 全文凡出现 `fan`、`base_score`/`baseScore`、`fan_calc_mode`/`fanCalcMode`、`score_cap`/`scoreCap`、`capped`、“番数辅助计算/封顶” 的地方一律删除、不实现；事件里传这些字段时服务端返回 400 `UNKNOWN_FIELD`。
+
+1. **不做辅助算分，只直接填分**：分数只用正整数；不做番数计算器、不做封顶。
+2. **房主代确认不等掉线**：随时可代确认，但必须填原因（1～60 字），全程留审计（`target_was_offline` 照常记录，仅用于展示）。
+3. **二维码**：只读看账链接和邀请链接都显示二维码，前端新增本地依赖 `qrcode` 生成，严禁调用外部接口；保留“复制链接”。
+4. **结算后房主可重新打开**：见下方 3.2。
+5. **不做金额换算、不做 PNG 结算图**（同第 1 节非目标）。
+
+### 3.1 新增：线下席位（仅 B 模式 `multi_confirm`）
+
+- 大厅（`waiting`）阶段房主可执行 `add_offline_seat { seatIndex, name }`、删除用已有的 `remove_seat`。线下席位只有昵称，没有 `user_id`，也没有 `participant_token_hash`。
+- `mahjong_players` 新增列 `is_offline_seat INTEGER NOT NULL DEFAULT 0 CHECK (is_offline_seat IN (0,1))`。
+- 提案创建时，线下席位的投票在同一事务内自动写为 `decision='confirmed', is_proxy=1, confirmed_by_seat=0, proxy_reason='线下席位'`，并写 `proposal_proxy_confirmed` 审计。线下席位不能发起或驳回提案。
+- 审计 action 增加 `offline_seat_added`。
+
+### 3.2 新增：结算后重新打开
+
+- 命令 `reopen_game`：仅房主，仅 `settled` 状态可用 → 改回 `active`，`settled_at` 置空，`revision+1`，写审计 `game_reopened`（`reason` 选填）。
+- 重开后可以继续记分、补码、改把，再次 `settle_game` 时平账方案按最新账本重新计算；只读链接随状态恢复实时更新。
+- 审计 action 的 CHECK 增加 `game_reopened`。
+
+### 3.3 新增：游客认领座位（B 模式）
+
+- 开局后游客令牌丢失，用邀请链接打开会被识别为观战者，界面提供“认领我的座位”：`POST /public/mahjong/:token/claim { seatIndex, note? }` 创建认领申请（新表 `mahjong_seat_claims`：`id, game_id, seat_index, status pending|approved|rejected|cancelled, claim_token_hash, note, created_at, resolved_at`；同一座位同时只能有一个 pending，用部分唯一索引兜底）。
+- 房主命令 `approve_seat_claim { claimId }` / `reject_seat_claim { claimId, reason }`。批准时在同一事务内用申请时签发的新令牌哈希覆盖该座位的 `participant_token_hash`，旧令牌立即失效。
+- 只适用于游客座位；登录用户座位按 `user_id` 识别，不走认领。线下席位不可认领。
+- 审计 action 增加 `seat_claim_requested`、`seat_claim_approved`、`seat_claim_rejected`。
+
+### 3.4 新增：流局免全桌确认
+
+- B 模式下只含一笔 `liuju` 事件（全 0）的 `submit_round` 不进入提案流程，直接入账（不受“已有 pending 提案”限制以外的任何确认约束；有 pending 时仍返回 409 `PENDING_PROPOSAL_EXISTS`，保持流水顺序）。审计 `round_committed`，`meta_json.auto_committed = true`。
+- 提交人或房主可直接 `void_round` 撤销这把流局，不走确认，写 `round_voided` 审计。
+- 含杠分等非零事件的把照常走全桌确认。
+
+### 3.5 并发补充（采纳 Neon high 评审）
+
+- `confirm_proposal` / `reject_proposal` / `proxy_confirm_proposal` 不校验 `expectedRevision`，改为校验 `proposalId + proposalVersion` 且 `status='pending'`，并发确认互不冲突、幂等；其余写命令仍按 5.4 校验 `expectedRevision`。
+- `mahjong_proposals` 新增列 `version INTEGER NOT NULL DEFAULT 1`；提案内容被修改（修改并重提）时 `version+1` 并清空除发起人外的确认。
 
 ---
 
 ## 4. 数据库设计（Schema v22：`mahjong_scoring`）
 
 > **强制提醒（Neon high）**：
-> 1. 必须**同时**更新 `server/schema.sql` 与 `server/migrations/index.js`（新增 version `22`、`name: 'mahjong_scoring'`，更新 `LATEST_SCHEMA_VERSION = 22`，并把全部 8 张 `mahjong_*` 表加入 `getTableCounts(db)`）。
+> 1. 必须**同时**更新 `server/schema.sql` 与 `server/migrations/index.js`（新增 version `22`、`name: 'mahjong_scoring'`，更新 `LATEST_SCHEMA_VERSION = 22`，并把全部 9 张 `mahjong_*` 表加入 `getTableCounts(db)`）。
 > 2. **严禁修改任何已发布的历史 migration（v1–v21）**。
 > 3. 新增后端模块（`server/mahjong.js`、`server/mahjong-routes.js`）**必须同步在 `server/server.Dockerfile` 逐行 `COPY`**，否则生产/开发容器启动报 `MODULE_NOT_FOUND`。
 > 4. 所有外键构成严格有向无环图（无循环外键），确保 `DELETE FROM mahjong_games` 级联删除干净、`PRAGMA foreign_key_check` 为 0。
@@ -88,9 +118,6 @@ CREATE TABLE IF NOT EXISTS mahjong_games (
     record_mode TEXT NOT NULL DEFAULT 'host_only' CHECK (record_mode IN ('host_only', 'multi_confirm')),
     seat_count INTEGER NOT NULL DEFAULT 4 CHECK (seat_count IN (3, 4)),
     initial_buy_in INTEGER NOT NULL CHECK (initial_buy_in > 0),
-    base_score INTEGER NOT NULL DEFAULT 1 CHECK (base_score >= 1),
-    fan_calc_mode TEXT NOT NULL DEFAULT 'exponential' CHECK (fan_calc_mode IN ('exponential', 'linear')),
-    score_cap INTEGER CHECK (score_cap IS NULL OR score_cap > 0),
     allow_guests INTEGER NOT NULL DEFAULT 1 CHECK (allow_guests IN (0, 1)),
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('waiting', 'active', 'settled')),
     revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
@@ -112,6 +139,7 @@ CREATE TABLE IF NOT EXISTS mahjong_players (
     total_buy_in INTEGER NOT NULL CHECK (total_buy_in >= initial_buy_in),
     -- 刻意不设 >= 0 约束：麻将筹码允许余额为负（标红提示补码，不卡牌局）
     current_chips INTEGER NOT NULL,
+    is_offline_seat INTEGER NOT NULL DEFAULT 0 CHECK (is_offline_seat IN (0, 1)),
     last_seen_ms INTEGER,
     joined_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(game_id) REFERENCES mahjong_games(id) ON DELETE CASCADE,
@@ -177,6 +205,7 @@ CREATE TABLE IF NOT EXISTS mahjong_proposals (
     before_json TEXT,
     payload_json TEXT NOT NULL,
     reason TEXT NOT NULL DEFAULT '',
+    version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
     rejected_by_seat INTEGER CHECK (rejected_by_seat IS NULL OR (rejected_by_seat >= 0 AND rejected_by_seat <= 3)),
     reject_reason TEXT,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -217,7 +246,8 @@ CREATE TABLE IF NOT EXISTS mahjong_audit_logs (
         'rebuy_committed', 'rebuy_voided',
         'proposal_created', 'proposal_confirmed', 'proposal_proxy_confirmed',
         'proposal_rejected', 'proposal_cancelled',
-        'settings_updated', 'game_settled'
+        'settings_updated', 'game_settled', 'game_reopened',
+        'offline_seat_added', 'seat_claim_requested', 'seat_claim_approved', 'seat_claim_rejected'
     )),
     actor_seat INTEGER CHECK (actor_seat IS NULL OR (actor_seat >= 0 AND actor_seat <= 3)),
     actor_name TEXT NOT NULL,
@@ -231,6 +261,19 @@ CREATE TABLE IF NOT EXISTS mahjong_audit_logs (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(game_id) REFERENCES mahjong_games(id) ON DELETE CASCADE,
     FOREIGN KEY(actor_user_id) REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS mahjong_seat_claims (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    seat_index INTEGER NOT NULL CHECK (seat_index >= 0 AND seat_index <= 3),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
+    claim_token_hash TEXT NOT NULL UNIQUE,
+    note TEXT NOT NULL DEFAULT '',
+    reject_reason TEXT,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    resolved_at DATETIME,
+    FOREIGN KEY(game_id) REFERENCES mahjong_games(id) ON DELETE CASCADE
 );
 
 -- 索引与数据库级硬不变量
@@ -248,6 +291,8 @@ CREATE INDEX IF NOT EXISTS idx_mahjong_proposals_game_id ON mahjong_proposals(ga
 CREATE UNIQUE INDEX IF NOT EXISTS idx_mahjong_proposals_one_pending
     ON mahjong_proposals(game_id) WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS idx_mahjong_proposal_votes_proposal ON mahjong_proposal_votes(proposal_id, seat_index ASC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mahjong_seat_claims_one_pending
+    ON mahjong_seat_claims(game_id, seat_index) WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS idx_mahjong_audit_logs_game_id ON mahjong_audit_logs(game_id, id DESC);
 ```
 
@@ -261,8 +306,8 @@ CREATE INDEX IF NOT EXISTS idx_mahjong_audit_logs_game_id ON mahjong_audit_logs(
 
 | `type` | 含义 | 输入字段 | `deltas` 计算规则（$N \in \{3, 4\}$） | 校验规则 |
 |---|---|---|---|---|
-| `zimo` | 自摸 | 必填 `winner_seat`；二选一：`unit_score`（可配可选 `payer_seats` 默认其余全部座位）**或** `payer_amounts`（对象 `{ "<seat>": 正整数 }`）；可选 `fan`、`base_score`、`capped`、`note` | 默认其余每家 `-unit_score`、赢家 `+(payers.length × unit_score)`；若传 `payer_amounts` 则按各付家扣除、赢家得总和。支持血战中排除已胡退场座位 | `winner_seat` 合法、付家非空且不含赢家、金额为正整数；$\sum \Delta = 0$ |
-| `dianpao` | 点炮（含一炮多响） | 必填 `loser_seat`、`winners: [{ seat_index, amount }]`（1 至 $N-1$ 项）；可选 `fan`、`base_score`、`capped`、`note` | 每个赢家 `+amount`；`loser_seat` 扣 $-\sum \text{amount}$；其余 `0` | 赢家座位互不重复且均 $\neq \text{loser\_seat}$，每项 `amount` 为正整数；$\sum \Delta = 0$ |
+| `zimo` | 自摸 | 必填 `winner_seat`；二选一：`unit_score`（可配可选 `payer_seats` 默认其余全部座位）**或** `payer_amounts`（对象 `{ "<seat>": 正整数 }`）；可选 `note` | 默认其余每家 `-unit_score`、赢家 `+(payers.length × unit_score)`；若传 `payer_amounts` 则按各付家扣除、赢家得总和。支持血战中排除已胡退场座位 | `winner_seat` 合法、付家非空且不含赢家、金额为正整数；$\sum \Delta = 0$ |
+| `dianpao` | 点炮（含一炮多响） | 必填 `loser_seat`、`winners: [{ seat_index, amount }]`（1 至 $N-1$ 项）；可选 `note` | 每个赢家 `+amount`；`loser_seat` 扣 $-\sum \text{amount}$；其余 `0` | 赢家座位互不重复且均 $\neq \text{loser\_seat}$，每项 `amount` 为正整数；$\sum \Delta = 0$ |
 | `ming_gang` | 明杠（直杠/点杠） | 必填 `winner_seat`、`payer_seat`、`amount`；可选 `note` | `winner_seat` `+amount`，`payer_seat` `-amount`，其余 `0` | `winner_seat !== payer_seat`，`amount` 正整数；$\sum \Delta = 0$ |
 | `bu_gang` | 补杠（弯杠/巴杠） | 必填 `winner_seat`、`unit_score`；可选 `payer_seats`（默认其余全部座位；若地方规则为点碰者独付则传单元素 `[payer_seat]`）；可选 `note` | 每个付家 `-unit_score`，赢家 `+(payers.length × unit_score)` | `payers` 非空且不含赢家、`unit_score` 正整数；$\sum \Delta = 0$ |
 | `an_gang` | 暗杠 | 必填 `winner_seat`、`unit_score`；可选 `payer_seats`（默认其余全部座位，适配血战排除已胡家）；可选 `note` | 每个付家 `-unit_score`，赢家 `+(payers.length × unit_score)` | `payers` 非空且不含赢家、`unit_score` 正整数；$\sum \Delta = 0$ |
@@ -404,7 +449,6 @@ $$\sum_{s=0}^{N-1} (\text{current\_chips}_s - \text{total\_buy\_in}_s) === 0 \qu
   "initialBuyIn": 100,
   "playerNames": ["小明", "小红", "小刚", "小强"],
   "baseScore": 1,
-  "fanCalcMode": "exponential",
   "scoreCap": 32
 }
 ```
@@ -418,7 +462,6 @@ $$\sum_{s=0}^{N-1} (\text{current\_chips}_s - \text{total\_buy\_in}_s) === 0 \qu
   "initialBuyIn": 100,
   "allowGuests": true,
   "baseScore": 2,
-  "fanCalcMode": "exponential",
   "scoreCap": 64
 }
 ```
@@ -429,7 +472,6 @@ $$\sum_{s=0}^{N-1} (\text{current\_chips}_s - \text{total\_buy\_in}_s) === 0 \qu
   - `initialBuyIn`：必填正整数 `1..1000000`。
   - `playerNames`：A 模式必填长度等于 `seatCount` 的字符串数组，每项 `trim` 后 `1..20` 字且**互不重复**；B 模式忽略（房主自动以账号昵称占 0 号位）。
   - `baseScore`：可选正整数 `1..100000`，默认 `1`。
-  - `fanCalcMode`：可选 `'exponential' | 'linear'`，默认 `'exponential'`。
   - `scoreCap`：可选 `null` 或正整数 `1..1000000`，默认 `null`。
   - `allowGuests`：可选布尔，默认 `true`（仅 B 模式有效）。
 
@@ -477,9 +519,6 @@ $$\sum_{s=0}^{N-1} (\text{current\_chips}_s - \text{total\_buy\_in}_s) === 0 \qu
     "record_mode": "multi_confirm",
     "seat_count": 4,
     "initial_buy_in": 100,
-    "base_score": 2,
-    "fan_calc_mode": "exponential",
-    "score_cap": 64,
     "allow_guests": true,
     "status": "active",
     "revision": 7,
@@ -536,8 +575,6 @@ $$\sum_{s=0}^{N-1} (\text{current\_chips}_s - \text{total\_buy\_in}_s) === 0 \qu
           "winner_seat": 0,
           "payer_seats": [1, 2, 3],
           "unit_score": 8,
-          "fan": 2,
-          "base_score": 2,
           "capped": false,
           "note": "清一色",
           "deltas": [24, -8, -8, -8]
@@ -636,7 +673,7 @@ $$\sum_{s=0}^{N-1} (\text{current\_chips}_s - \text{total\_buy\_in}_s) === 0 \qu
 | `proxy_confirm_proposal` | B | `active` | **仅房主** | `{ proposalId, targetSeatIndex, reason: "必填1-60字" }` | 替目标未确认座位代确认并留痕；若全员确认则原子落账并返 `{ applied: true }` |
 | `reject_proposal` | B | `active` | 非发起人已入座玩家 | `{ proposalId, reason: "必填1-100字" }` | 提案置 `rejected`，账本不变，写 `proposal_rejected` 审计日志 |
 | `cancel_proposal` | B | `active` | 发起人或房主 | `{ proposalId }` | 提案置 `cancelled`，账本不变，写 `proposal_cancelled` 审计日志 |
-| `update_settings` | A / B | `waiting` / `active` | 房主 | `{ name?, baseScore?, fanCalcMode?, scoreCap?, allowGuests? }` | 更新基础设置并写 `settings_updated` 审计日志（`allowGuests` 仅 B 模式 `waiting` 可改） |
+| `update_settings` | A / B | `waiting` / `active` | 房主 | `{ name?, allowGuests? }` | 更新基础设置并写 `settings_updated` 审计日志（`allowGuests` 仅 B 模式 `waiting` 可改） |
 | `rotate_link` | A / B | 任意非删除 | 房主 | `{ linkType: "readonly" \| "invite" }` | 撤销旧令牌并签发新令牌，返 `{ linkType, token }`（A 模式传 `invite` 返 409） |
 | `settle_game` | A / B | `active` | 房主 | 无 | 校验无 `pending` 提案（有则 409），切至 `settled` 并写 `game_settled` 日志 |
 | `heartbeat` | B | `waiting` / `active` | 已入座玩家 | 无（**免校验 `expectedRevision`**） | 仅更新 `last_seen_ms`，不递增 `revision` |
@@ -699,10 +736,10 @@ $$\sum_{s=0}^{N-1} (\text{current\_chips}_s - \text{total\_buy\_in}_s) === 0 \qu
 
 | 页面 / 组件 | 路径 / 职责 | 核心交互要点 |
 |---|---|---|
-| **麻将首页 & 建桌弹窗** | `client/src/pages/MahjongHome.jsx` | 顶部标题 + 「新建麻将牌局」按钮；可折叠 `MahjongGuide`；历史/进行中牌局列表（显示模式标签、状态、人数、已打把数、删除确认）。新建弹窗：模式二选一（默认 A「单机记分」/ B「多人核对」）、人数 4 人(默认)/3 人、统一初始带入额（默认 100）、A 模式填 N 位玩家名（默认东/南/西/北或自定义）、折叠高级项（底分、番数公式、单家封顶、B 模式游客入座开关）。 |
+| **麻将首页 & 建桌弹窗** | `client/src/pages/MahjongHome.jsx` | 顶部标题 + 「新建麻将牌局」按钮；可折叠 `MahjongGuide`；历史/进行中牌局列表（显示模式标签、状态、人数、已打把数、删除确认）。新建弹窗：模式二选一（默认 A「单机记分」/ B「多人核对」）、人数 4 人(默认)/3 人、统一初始带入额（默认 100）、A 模式填 N 位玩家名（默认东/南/西/北或自定义）、B 模式游客入座开关。 |
 | **登录端牌局主台** | `client/src/pages/MahjongGame.jsx` + `components/mahjong/MahjongTable.jsx` | 统一承载：1) B 模式 `waiting` **入座大厅**（展示 3/4 个座位卡片、空位提示、二维码/复制邀请链接、移除座位、满座后房主点「开始记分」）；2) `active` **记分主台**（顶部 2×2 或 3 格筹码卡：当前筹码、净胜负、累计投入、负余额标红 + 「去补码」提示、在线小绿点 + 守恒校验徽标；顶部唯一「待确认卡片」；底部 Tab 切换「逐把流水 / 补码与审计历史 / 实时结算预演」；底部主操作按钮「记一把」「一键补码」「分享/二维码」「结束结算」）；3) `settled` **终局结算页**。 |
 | **公开页（入座 / 参与 / 只读看板）** | `client/src/pages/MahjongPublic.jsx` | 承载 `/?mahjong=<token>`。`readonly` 令牌直接显示纯只读实时看板；`invite` 令牌支持登录自动识别或游客输昵称占座（`participantToken` 存 `localStorage`：`scorehub:mahjong-guest:${gameId}`，并在轮换链接后按 `gameId` 自动续绑），入座后复用同一套 `MahjongTable` 完整参与录把/确认/驳回/补码。 |
-| **记一把弹窗（快捷 + 自由录入）** | `components/mahjong/MahjongRecordDialog.jsx` | 支持同一把添加多笔事件（底部「+ 再加一笔事件（血战/中途杠）」列表，每笔可删可改）：<br>• **快捷标签**：自摸 / 点炮(支持多选赢家一炮多响) / 明杠 / 补杠 / 暗杠 / 流局；可展开「番数辅助计算」（选底分、点番数 +/-、自动应用封顶并回填单注分）；自摸/暗杠/补杠支持折叠勾选付家（默认全选，血战可取消已胡家）。<br>• **自由录入标签**：填 N−1 家正负分，最后一家**自动实时补齐**为负和，总和不为 0 时禁用提交并高亮差额。<br>• 底部实时展示「本把合计各家变动」与 `ΣΔ = 0` 绿标校验；同时复用于「修改已入账的把」（预填原把事件 + 必填修改原因）。 |
+| **记一把弹窗（快捷 + 自由录入）** | `components/mahjong/MahjongRecordDialog.jsx` | 支持同一把添加多笔事件（底部「+ 再加一笔事件（血战/中途杠）」列表，每笔可删可改）：<br>• **快捷标签**：自摸 / 点炮(支持多选赢家一炮多响) / 明杠 / 补杠 / 暗杠 / 流局；自摸/暗杠/补杠支持折叠勾选付家（默认全选，血战可取消已胡家）。<br>• **自由录入标签**：填 N−1 家正负分，最后一家**自动实时补齐**为负和，总和不为 0 时禁用提交并高亮差额。<br>• 底部实时展示「本把合计各家变动」与 `ΣΔ = 0` 绿标校验；同时复用于「修改已入账的把」（预填原把事件 + 必填修改原因）。 |
 | **待确认卡片（B 模式）** | `components/mahjong/MahjongPendingCard.jsx` | 醒目展示提案类型（新一把 / 修改第 X 把 / 撤销第 X 把 / 补码）、发起人、事件明细与各家变动（改把时并排对比「改前 → 改后」）、已确认进度（如 2/4）与每人确认状态；操作区：本人「确认入账」、任意非发起人「驳回（弹窗填原因）」、发起人/房主「撤回」、房主专属「代确认（针对未确认座位，弹窗填原因，若目标近 30 秒在线则二次警示）」。若最近一笔被驳回则展示驳回横幅 + 发起人一键「修改并重提」。 |
 | **流水与审计历史** | `components/mahjong/MahjongLedgerTab.jsx` & `MahjongAuditTab.jsx` | 逐把流水倒序展示每把编号、每笔事件中文摘要、各家变动、`已修改(v2)` / `已撤销` / `含房主代确认` 标签、修改与撤销入口；审计历史时间线展示谁、何时、做了什么、改前/改后对比与原因。 |
 | **补码弹窗** | `components/mahjong/MahjongRebuyDialog.jsx` | 默认选中目标座位（负余额玩家置顶推荐）与金额 = `initial_buy_in`（「一键补码」），可手动调整金额与备注；B 模式清晰提示「提交后需全桌确认入账」。 |
@@ -712,7 +749,7 @@ $$\sum_{s=0}^{N-1} (\text{current\_chips}_s - \text{total\_buy\_in}_s) === 0 \qu
 ### 8.3 使用指南与真实截图更新（CLAUDE.md 强约束）
 
 - **指南组件**：`client/src/components/mahjong/MahjongGuide.jsx`，严格遵循 `card-game-guides-and-scroll.test.js` 四分类顺序：
-  1. `rules`（「游戏规则」）：大白话解释零和筹码、负余额不卡牌局、番数封顶辅助与最少转账平账。
+  1. `rules`（「游戏规则」）：大白话解释零和筹码、负余额不卡牌局与最少转账平账。
   2. `offline`（「线下记分」）：一句话 + 真实截图，覆盖 A 模式单机记分 + 扫码看账、B 模式多人入座 + 确认/驳回/房主代确认、一把多事件、补码与终局平账。
   3. `online`（「线上对局」）：明确空状态说明「暂无线上发牌对局，本期专注实体麻将筹码记分台（支持单机记分与多人手机协同核对）」。
   4. `faq`（「常见问题」）：大白话朋友问答风格（先给直接结论，再举具体例子；禁止抽象条列），解答负余额怎么处理、算错怎么改、有人手机没电怎么办、为什么只算筹码不算钱等。
@@ -733,7 +770,7 @@ $$\sum_{s=0}^{N-1} (\text{current\_chips}_s - \text{total\_buy\_in}_s) === 0 \qu
    - 从 `feat/mahjong-score` 新开独立 worktree（如 `feat/mahjong-backend`），**不修改 master 工作区**。
    - 按第 4、5、6 节实现：
      - `server/schema.sql` + `server/migrations/index.js`（v22 `mahjong_scoring` + `getTableCounts`）
-     - `server/mahjong.js`（事件校验与零和计算、番数封顶辅助、账本重算与全局守恒断言、最少转账计算并与 `accountingSettlement.js` 保持一致）
+     - `server/mahjong.js`（事件校验与零和计算、账本重算与全局守恒断言、最少转账计算并与 `accountingSettlement.js` 保持一致）
      - `server/mahjong-routes.js`（完整路由、事务状态机、乐观锁、权限隔离、审计日志）
      - `server/app.js` 注册路由、`server/dashboard-routes.js` 加入 `'mahjong'`、`server/server.Dockerfile` 追加 COPY 行
      - 完整单测：`server/test/mahjong.test.js`（纯计算、7 类事件、多事件组合、负余额、守恒、最少转账与 `buildTransferPlan` 一致性）、`server/test/mahjong-api.test.js`（A/B 模式全流程、确认/驳回/重提/撤回/房主代确认/改把/撤把/补码/权限拒绝/409 并发/3 人与 4 人局）、更新 `server/test/migrations.test.js`（含 v21→v22 升级与约束测试）和 `server/test/dashboard.test.js`。

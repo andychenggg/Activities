@@ -26,7 +26,7 @@ bash future/mahjong-score/acceptance/acceptance.sh
 
 ---
 
-## 验收条目总览（`AC-01`～`AC-28`）
+## 验收条目总览（`AC-01`～`AC-36`）
 
 ### A. 认证、隔离、建桌校验与只读边界
 
@@ -83,5 +83,18 @@ bash future/mahjong-score/acceptance/acceptance.sh
 | **AC-24** | `npm test` (`migrations.test.js`) | **Schema v22 迁移与约束**：从 v21 数据库执行 `runPendingMigrations` 平滑升至 v22 且旧表行数不变；重复迁移幂等（0 条待执行）；CHECK / UNIQUE / 单 pending 局部唯一索引 / 级联删除生效；`PRAGMA integrity_check === 'ok'`、`foreign_key_check.length === 0`。 |
 | **AC-25** | `npm test` + Dockerfile 检查 | **后端全量单测与容器打包**：`server/server.Dockerfile` 包含 `mahjong.js`、`mahjong-routes.js` 等全部新增后端文件 COPY；Node 20 环境下 `cd server && npm test` 全量通过（零失败、零跳过新增测试）。 |
 | **AC-26** | `npm run lint && npm run build` + 页面核查 | **前端构建与首页入口**：`cd client && npm run lint && npm run build` 通过；Dashboard「麻将」卡片无「即将上线」状态，点击进入 `/games/mahjong`；进行中栏展示并可一键回到未结束麻将局。 |
-| **AC-27** | Playwright iPhone 390×664 | **移动端竖屏 UI 走查**：覆盖建桌、A 模式记分（快捷 + 番数封顶辅助 + 自由录入自动补齐）、负余额红字与一键补码、流水修改/撤销与审计历史、B 模式入座/待确认/驳回/房主代确认、终局纯筹码平账页、公开只读看板；全部页面无横向溢出、无按钮截断、无控制台报错、无裸 `100vh`、`AuthenticatedLayout` 页面可正常滚动。 |
+| **AC-27** | Playwright iPhone 390×664 | **移动端竖屏 UI 走查**：覆盖建桌、A 模式记分（快捷 + 自由录入自动补齐）、负余额红字与一键补码、流水修改/撤销与审计历史、B 模式入座/待确认/驳回/房主代确认、终局纯筹码平账页、公开只读看板；全部页面无横向溢出、无按钮截断、无控制台报错、无裸 `100vh`、`AuthenticatedLayout` 页面可正常滚动。 |
 | **AC-28** | `card-game-guides-and-scroll.test.js` + 人工核对 | **新手指南、真实截图与文档同步**：`MahjongGuide.jsx` 严格按四分类顺序编写（FAQ 用大白话朋友风格），`capture-mahjong-guide.cjs` 跑通并生成全部真实截图至 `client/public/guide/mahjong/`，`docs/USER.md`、`docs/DEVELOPER.md`、`README.md` 已同步更新。 |
+
+### G. 主人 2026-12-16 补充（脚本待协调者在接口落地后补写）
+
+| 编号 | 方式 | 条目 |
+|---|---|---|
+| **AC-29** | API | 事件里带 `fan` / `base_score` / `capped`，或建桌带 `baseScore` / `fanCalcMode` / `scoreCap`，返回 400；分数为小数、0 或负数时返回 400。 |
+| **AC-30** | API | B 模式大厅加线下席位“老王”：开局后任何提案创建时，老王的投票自动为房主代确认，原因是“线下席位”，审计里有 `proposal_proxy_confirmed`。老王的座位不能发起提案。 |
+| **AC-31** | API | 房主代确认不填原因返回 400；填原因后对在线玩家也能代确认，审计记录原因和 `target_was_offline`。 |
+| **AC-32** | API | 结算后房主 `reopen_game` → 状态 `active`，审计 `game_reopened`；再记一把自摸 S=5（4 人）后再结算：平账按新账本，净输赢和 = 0，全桌余额和 = 全桌带入和。非房主 reopen 返回 403/404。 |
+| **AC-33** | API | 游客清空令牌后申请认领座位 → 房主批准 → 新令牌可提交命令，旧令牌返回 403；同一座位第二个 pending 认领返回 409；房主驳回后令牌不变。 |
+| **AC-34** | API | B 模式流局直接入账，不产生提案，余额不变，把数 +1；有 pending 提案时流局返回 409；提交人撤销流局不需确认，审计 `round_voided`。 |
+| **AC-35** | API 并发 | 3 个座位同一时刻 `confirm_proposal`：零 409、零 500，只入账一次；拿旧 `proposalVersion` 确认返回 409。 |
+| **AC-36** | Playwright iPhone | 只读链接和邀请链接显示本地生成的二维码（网络面板无外部二维码请求），扫码内容等于链接。 |

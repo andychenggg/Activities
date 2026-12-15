@@ -227,7 +227,7 @@ assert_status 400 "负初始带入返回 400"
 request POST "/mahjong/games" "$COOKIE_A" '{"name":"重名非法","recordMode":"host_only","seatCount":4,"initialBuyIn":100,"playerNames":["小明","小明","小刚","小强"]}'
 assert_status 400 "A 模式重名玩家返回 400"
 
-request POST "/mahjong/games" "$COOKIE_A" '{"name":"验收-A模式4人","recordMode":"host_only","seatCount":4,"initialBuyIn":100,"playerNames":["东家","南家","西家","北家"],"baseScore":1,"fanCalcMode":"exponential","scoreCap":32}'
+request POST "/mahjong/games" "$COOKIE_A" '{"name":"验收-A模式4人","recordMode":"host_only","seatCount":4,"initialBuyIn":100,"playerNames":["东家","南家","西家","北家"]}'
 GAME_A_ID=""
 GAME_A_READONLY_TOKEN=""
 GAME_A_REV=""
@@ -294,7 +294,7 @@ ac_end
 ac_begin "AC-05" "自摸与一炮多响（双响）精确算分与守恒"
 if [[ -n "$GAME_A_ID" ]]; then
   # Round 1: Seat 0 自摸 unit_score=8 => [+24, -8, -8, -8] => chips [124, 92, 92, 92]
-  request POST "/mahjong/games/$GAME_A_ID/commands" "$COOKIE_A" "{\"command\":\"submit_round\",\"expectedRevision\":$GAME_A_REV,\"events\":[{\"type\":\"zimo\",\"winner_seat\":0,\"unit_score\":8,\"fan\":3,\"base_score\":1,\"note\":\"清一色\"}]}"
+  request POST "/mahjong/games/$GAME_A_ID/commands" "$COOKIE_A" "{\"command\":\"submit_round\",\"expectedRevision\":$GAME_A_REV,\"events\":[{\"type\":\"zimo\",\"winner_seat\":0,\"unit_score\":8,\"note\":\"清一色\"}]}"
   if assert_status 200 "Round 1 自摸入账成功"; then
     GAME_A_REV="$(jq_val '.revision')"
     assert_jq '[.snapshot.players[] | .current_chips] == [124,92,92,92] and .snapshot.conservation.balanced == true' "Round 1 后筹码为 [124,92,92,92]"
