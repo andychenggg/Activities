@@ -116,19 +116,12 @@ function returnCandidates(hand, level = null) {
 }
 
 // 进贡计划：
-// - 双下（升 3 级）：输方两人给头游/二游；
-// - 单下（升 2 级）：输方末游给头游；
-// - 头游与末游同队（升 1 级）：不进贡（payers/receivers 为空），由头游先出；
-// - payers 合计两张大王抗贡。
+// - 双下（升 3 级）：输方两人（三游、末游）向头游、二游进贡；
+// - 队友三游（升 2 级）：输方末游向头游进贡；
+// - 头游与末游同队（升 1 级）：由对方三游（输方最后出完者）向头游进贡；
+// - 抗贡：仅检查本次进贡方（payers）手牌合计是否持有两张大王（单贡只看唯一进贡人，双下看两人合计）。
 function planTribute(prevOrder4, hands, level) { // eslint-disable-line no-unused-vars
-    const { winnerTeam, upgrade, doubleDown } = handOutcome(prevOrder4);
-    if (upgrade === 1) {
-        return {
-            anti: false,
-            payers: [],
-            receivers: [],
-        };
-    }
+    const { winnerTeam, doubleDown } = handOutcome(prevOrder4);
     const losers = prevOrder4.filter(seat => teamOf(seat) !== winnerTeam);
     const payers = doubleDown ? losers.slice() : [losers[losers.length - 1]];
     const receivers = doubleDown ? [prevOrder4[0], prevOrder4[1]] : [prevOrder4[0]];
