@@ -34,9 +34,7 @@ import { api } from "../api/api";
 import { chaseScorePayload, createDefaultChaseScoreForm } from "../utils/chaseScoreForm";
 import SiteFooter from "../components/SiteFooter";
 import ChaseScoreGuide from "../components/billiards/ChaseScoreGuide";
-import { readGuidePref, writeGuidePref } from "../utils/guidePref";
-
-const GUIDE_COLLAPSED_KEY = "scorehub.chaseScore.guideCollapsed";
+import { GUIDE_PREF_KEYS, readGuidePref, writeGuidePref } from "../utils/guidePref";
 
 const numberFormat = new Intl.NumberFormat("zh-CN");
 const dateText = (value) => value ? new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "short", day: "numeric" }).format(new Date(value)) : "刚刚";
@@ -58,7 +56,7 @@ export default function ChaseScoreHome() {
     const [creating, setCreating] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [deleting, setDeleting] = useState(false);
-    const [guidePref, setGuidePref] = useState(() => readGuidePref(GUIDE_COLLAPSED_KEY));
+    const [guidePref, setGuidePref] = useState(() => readGuidePref(GUIDE_PREF_KEYS.chaseScore));
 
     const loadGames = useCallback(async (search = "") => {
         try {
@@ -117,7 +115,7 @@ export default function ChaseScoreHome() {
     const toggleGuide = () => {
         const next = !guideOpen;
         setGuidePref(next);
-        writeGuidePref(GUIDE_COLLAPSED_KEY, next);
+        writeGuidePref(GUIDE_PREF_KEYS.chaseScore, next);
     };
     const openCreate = () => { setForm(createDefaultChaseScoreForm()); setCreateOpen(true); };
 

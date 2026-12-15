@@ -26,7 +26,6 @@ export const api = {
         nickname,
     }, { withCredentials: true }),
     logout: () => axios.post(`${API_BASE}/logout`, {}, { withCredentials: true }),
-    checkAuth: () => axios.get(`${API_BASE}/checkAuth`),
     getActivities: () => axios.get(`${API_BASE}/activities`),
     createActivity: (name, num_people) => axios.post(`${API_BASE}/activities`, { name, num_people }),
     deleteActivity: (id) => axios.delete(`${API_BASE}/activities/${id}`),
@@ -110,12 +109,16 @@ export const api = {
     adminGetStats: () => axios.get(`${API_BASE}/admin/stats`),
     adminGetUsers: (params = {}) => axios.get(`${API_BASE}/admin/users`, { params }),
     adminGetUser: (id) => axios.get(`${API_BASE}/admin/users/${id}`),
+    adminRevokeUserSessions: (id) => axios.delete(`${API_BASE}/admin/users/${id}/sessions`),
     adminUpdateMembership: (id, data) => axios.patch(`${API_BASE}/admin/users/${id}/membership`, data),
     adminUpdateUserInviteQuota: (id, quotaOverride) => axios.patch(`${API_BASE}/admin/users/${id}/invite-quota`, { quotaOverride }),
     adminGetInvites: (params = {}) => axios.get(`${API_BASE}/admin/invites`, { params }),
     adminCreateInvite: (data) => axios.post(`${API_BASE}/admin/invites`, data),
     adminRevokeInvite: (id) => axios.post(`${API_BASE}/admin/invites/${id}/revoke`),
-    adminGetAuditLogs: (limit = 30) => axios.get(`${API_BASE}/admin/audit-logs`, { params: { limit } }),
+    adminGetAuditLogs: (params = {}) => axios.get(
+        `${API_BASE}/admin/audit-logs`,
+        { params: typeof params === "number" ? { limit: params } : params }
+    ),
 
     // --- 股票仓位成本分析 ---
     getStockCostBooks: (q = "") => axios.get(`${API_BASE}/stock-cost/books`, { params: q ? { q } : {} }),

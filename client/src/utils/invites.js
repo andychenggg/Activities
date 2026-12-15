@@ -1,3 +1,5 @@
+import { formatLocalDateTime, parseDbDate } from "./dateTime";
+
 export const INVITE_STATUS_META = {
     active: { label: "有效", color: "#0f766e", bgcolor: "#e6f7f5", border: "#99dfd7" },
     exhausted: { label: "已用完", color: "#475569", bgcolor: "#f1f5f9", border: "#cbd5e1" },
@@ -48,8 +50,8 @@ export function localDateInputMin(date = new Date()) {
 
 export function formatInviteDateTime(value) {
     if (!value) return "永不过期";
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN");
+    const date = parseDbDate(value);
+    return date ? formatLocalDateTime(date) : "—";
 }
 
 export async function copyToClipboard(text) {

@@ -26,6 +26,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api/api";
 import GuandanGuide from "../components/guandan/GuandanGuide";
 import { rankLabel } from "../utils/guandanCards";
+import { GUIDE_PREF_KEYS, readGuidePref, writeGuidePref } from "../utils/guidePref";
 
 const STATUS_META = {
     lobby: { label: "等待开局", color: "warning" },
@@ -44,17 +45,14 @@ export default function GuandanHome() {
     const [loginOnly, setLoginOnly] = useState(false);
     const [creating, setCreating] = useState(false);
     const [createError, setCreateError] = useState("");
-    const [guideOpen, setGuideOpen] = useState(() => {
-        try { return window.localStorage.getItem("scorehub.guandan.guideCollapsed") !== "1"; } catch { return true; }
-    });
+    const [guidePref, setGuidePref] = useState(() => readGuidePref(GUIDE_PREF_KEYS.guandan));
     const [guideTab, setGuideTab] = useState("rules");
+    const guideOpen = guidePref ?? (!loading && !error && games.length === 0);
 
     const toggleGuide = () => {
-        setGuideOpen(prev => {
-            const next = !prev;
-            try { window.localStorage.setItem("scorehub.guandan.guideCollapsed", next ? "0" : "1"); } catch { /* 忽略 */ }
-            return next;
-        });
+        const next = !guideOpen;
+        setGuidePref(next);
+        writeGuidePref(GUIDE_PREF_KEYS.guandan, next);
     };
 
     const loadGames = useCallback(async () => {

@@ -16,6 +16,8 @@
   - `src/pages/*`: Dashboard、AccountingHome、AccountingActivityPage 及各业务页面
   - `src/api/api.js`: Axios API 封装
   - `src/config/siteInfo.js`: 作者名、GitHub、联系邮箱、商务合作文案的唯一配置处
+  - `src/utils/dateTime.js`、`userAgent.js`、`guidePref.js`、`tablePref.js`：统一 UTC 时间解析与本地格式化（消除 iOS Safari `Invalid Date`）、User-Agent 友好解析、7 个列表页指南折叠偏好（带 `try/catch` 与德扑旧 key 兼容）以及牌桌记牌器/锄大D排序本机持久化
+  - `src/components/AccountSecurityPanel.jsx`：用户设置“账号安全”与管理员后台“我的安全”共用的改密与登录设备管理组件
   - `src/components/SiteFooter.jsx`: 浏览类页面底部署名（不要放在记分、牌局、全屏页面）
   - `src/components/accounting/`: 活动算账图文指南（`AccountingGuide`，插图为 `public/guide/accounting/` 真实截图；`GuideVisuals` 仅剩锄大D引用的 `MiniAvatar`）、详情页三步进度（`ActivitySteps`）、公开分享页署名（`PublicShareCredit`）
   - `scripts/capture-dou-dizhu-guide.cjs`: 生成斗地主指南截图到 `public/guide/dou-dizhu/`（用法同下；示例牌局积分直接调用 `server/dou-dizhu.js` 的 `buildSummary`）。改动斗地主页面 UI 后重新运行
@@ -184,7 +186,7 @@
 - 前端线上牌桌在 `client/src/components/texasHoldem/online/`：`TexasOnlineTable` 只消费快照，不新增数据源；座位按 `seatLayout.js` 的等弧长椭圆坐标排布（观看者固定在正下方，ResizeObserver 量牌桌宽高比），下注入池与赢家收筹码用 CSS keyframes（坐标通过 CSS 变量传入），底牌与公共牌用 `texasHoldem/PlayingCard.jsx` 的牌面图（`(点数-3)*4 + 花色` 换算 `client/public/cards/poker/<编号>.webp`）。`utils/texasHoldemHand.js` 只用于底部“当前牌型”提示，比牌以服务端为准。登录端与邀请链接端共用 `useTexasSnapshot`（轮询、页面后台暂停、409 按 `canRetryAfterConflict` 重试一次）。
 - 短牌（schema v20）：创建时传 `gameVariant: 'short_deck'`（默认 `holdem`，仅线上，2-6 座）、`ante`、`buttonBlind`（默认 `ante*2`，必须大于前注）；落库复用 `small_blind` 存前注、`big_blind` 存按钮盲，`texas_holdem_games.game_variant` 区分玩法，快照的 `game.game_variant` 与座位视图的 `variant / ante / button_blind_seat_id` 供前端展示。引擎 `startHand({ variant })`：36 张牌，人人 `commitAnte`（只进底池、不算本轮下注），庄位交按钮盲（`current_bet` 与 `min_raise` 都是按钮盲），翻牌前庄位下家先行动；`evaluateFive/evaluateHand/compareEvaluations` 按 `CATEGORY_POWER` 比较（短牌同花 > 葫芦、三条 > 顺子，最小顺子 A-6-7-8-9）。`texas_holdem_actions.action` 的 CHECK 不含新动作：持久化时跳过 `ante`（已作为强制投入记入 `street_entries`），`button_blind` 记为 `big_blind`；完整动作序列仍在 `state_json`。电脑按 `view.variant` 改用短牌起手表、牌堆与比牌。测试见 `texas-holdem-short-deck.test.js` 与 `texas-holdem-short-deck-api.test.js`。
 - 测试可用 `texas-holdem-online.js` 的 `setTestHooks({ now, random, deck })` 固定时钟、电脑随机数和牌堆（`server/test/helpers/texas-online-harness.js`）。
-- `GET/POST /public/texas-holdem/:inviteToken`、`/join` — 游客读取牌桌、创建观战身份；坐下和站起通过 command 执行。
+- `GET/POST /public/texas-holdem/:inviteToken`、`/join` — 公开读取牌桌（附加 `logged_in`、`logged_in_nickname`、`game_path` 三个只读登录态字段，严守 `participantToken` 隐私隔离）、创建观战身份（已登录用户打开链接不弹窗，前端自动调用 `/join` 且省略 `name`，服务端回退为账号昵称；房主 `game_path` 非空时前端展示“回到房主牌桌”入口）；坐下和站起通过 command 执行。
 - `POST /public/texas-holdem/:inviteToken/commands` — 游客使用观战令牌执行 `sit_down`、`stand_up` 和牌桌记录命令；创建者可通过登录命令 `kick_player` 释放座位。
 - 所有命令都需要 `expectedRevision`；版本过期返回 409。游客加入返回一次性原始座位令牌，服务端只保存令牌哈希。
 - 牌局快照的 `current_hand.positions` 返回当前实际在桌玩家的 `button_seat`、`small_blind_seat`、`big_blind_seat` 和 `under_the_gun_seat`；等待开局时前端按 `game.button_seat` 预览第一手位置。
@@ -201,22 +203,23 @@
 - 测试文件：`server/test/guandan-cards.test.js`、`guandan-rules.test.js`、`guandan-online.test.js`、`guandan-bot.test.js`、`guandan-online-api.test.js`、`guandan-client-parity.test.js`。
 
 ### 管理员
-- `POST /admin/users` — 创建用户（role 固定 user）
-- `POST /admin/users/reset-password` — 重置用户密码
-- `GET /admin/stats`、`GET /admin/users`、`GET /admin/users/:id` — 元数据与聚合统计
+- `POST /admin/users` — 创建用户（role 固定 user，用户名校验 3-24 位且大小写不敏感查重，昵称 1-20 字）
+- `POST /admin/users/reset-password` — 重置用户密码（用户名自动 `.trim()`、清空全部会话并写 `admin_password_reset` 通知）
+- `GET /admin/stats`、`GET /admin/users`、`GET /admin/users/:id` — 全站元数据与单用户聚合统计（覆盖活动、支出、6 个游戏模块、股票账本与有效会话数）
+- `DELETE /admin/users/:id/sessions` — 强制下线目标用户全部会话（禁止踢自己，写 `admin.sessions_revoked` 审计与 `admin_sessions_revoked` 通知）
 - `PATCH /admin/users/:id/membership` — 限时续期、指定到期、永久会员和取消会员；仅允许目标角色为 user
 - `GET/POST /admin/invites`、`POST /admin/invites/:id/revoke` — 全站邀请码查询、创建（支持单次/多次/不限次数、有效期与备注）与撤销
 - `PATCH /admin/users/:id/invite-quota` — 调整单个普通用户的自定义邀请总额度（`0-1000`）或设为 `null` 恢复默认规则
-- `GET /admin/audit-logs` — 最近安全操作
-- 管理员登录后只显示管理界面，不能使用普通记账功能
+- `GET /admin/audit-logs` — 分页查询安全审计日志（支持 `page`、`limit`、`action`、`query`，返回 `{ items, page, limit, total, totalPages }`，时间均为 ISO-8601 UTC）
+- 管理员登录后只显示管理界面，不能使用普通记账功能；在“我的安全”Tab 可管理自己的昵称、密码和登录设备
 
 ### 用户与好友
-- 资料：`GET /me`、`PATCH /me/profile`、`PATCH /me/privacy`。
+- 资料：`GET /me`、`PATCH /me/profile`（昵称 1-20 Unicode 码点，兼容历史超长昵称展示）、`PATCH /me/privacy`。所有用户系统时间字段统一返回标准 ISO-8601 UTC。
 - 邀请码注册与个人发码（`server/invite-codes.js`）：公开 `POST /register`（凭有效邀请码自助注册 `role = 'user'` 并自动建 session，若携带旧会话 cookie 则一并注销；事务内原子递增 `used_count`，使用普通用户邀请码注册时自动写入 `friendships` 成为双向好友并通知双方）；登录态 `GET/POST /me/invites`、`POST /me/invites/:id/revoke`（按累计可邀请人数限额：普通默认 3、有效会员默认 10、管理员覆盖优先；不可设不限次数，撤销或过期自动释放未用名额）。
-- 安全：`POST /me/password`、`GET /me/sessions`、会话注销接口。
-- 好友：精确用户名查找、好友列表、申请接受/拒绝/撤回、删除好友。
-- 拉黑：`GET/POST /blocks`、`DELETE /blocks/:userId`。
-- 通知：列表、未读数、单条已读和全部已读。
+- 安全：`POST /me/password`（改密成功后前端不重发 `/logout`，带提示直跳 `/login`）、`GET /me/sessions`、会话注销接口（`user_agent` 截断至 512 字符）。
+- 好友：精确用户名查找、好友列表、申请接受/拒绝/撤回、删除好友；普通用户查/加/拉黑管理员账号以及向拉黑用户发起申请统一返回 404 不泄露状态。
+- 拉黑：`GET/POST /blocks`（支持直接拉黑非好友/陌生人）、`DELETE /blocks/:userId`。
+- 通知：列表（支持 `unreadOnly` 与 `cursor` 分页、前端按类型点击标已读并直达目标设置页）、未读数、单条已读和全部已读。
 
 ### 股票仓位成本分析
 

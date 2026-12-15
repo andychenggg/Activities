@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
     Alert,
     Avatar,
@@ -12,15 +12,12 @@ import {
     DialogContent,
     DialogContentText,
     DialogTitle,
-    Divider,
     FormControl,
     IconButton,
     InputAdornment,
     InputLabel,
     List,
     ListItem,
-    ListItemAvatar,
-    ListItemText,
     MenuItem,
     Paper,
     Select,
@@ -38,17 +35,17 @@ import CloseIcon from "@mui/icons-material/Close";
 import ConfirmationNumberOutlinedIcon from "@mui/icons-material/ConfirmationNumberOutlined";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import DevicesOutlinedIcon from "@mui/icons-material/DevicesOutlined";
 import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
 import LinkIcon from "@mui/icons-material/Link";
-import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
 import PersonSearchOutlinedIcon from "@mui/icons-material/PersonSearchOutlined";
 import SearchIcon from "@mui/icons-material/Search";
 import ShieldOutlinedIcon from "@mui/icons-material/ShieldOutlined";
 import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOutlined";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/api";
+import AccountSecurityPanel from "../components/AccountSecurityPanel";
+import SiteFooter from "../components/SiteFooter";
 import {
     INVITE_STATUS_META,
     buildExpiryIso,
@@ -59,7 +56,9 @@ import {
     quotaSourceLabel,
 } from "../utils/invites";
 import { isActiveMember, membershipDescription, membershipTitle } from "../utils/membership";
-import SiteFooter from "../components/SiteFooter";
+
+const MAX_NICKNAME_LENGTH = 20;
+const FRIEND_VIEWS = ["friends", "incoming", "outgoing", "blocked"];
 
 const SETTINGS_TABS = [
     { value: "profile", label: "个人资料", icon: <PersonOutlineIcon /> },
@@ -69,7 +68,11 @@ const SETTINGS_TABS = [
 ];
 
 const avatarText = (user) => Array.from(user?.nickname || user?.username || "用")[0];
-const displayName = (user) => `${user.nickname || user.username} (@${user.username})`;
+const displayName = (user) => (
+    user.nickname && user.nickname !== user.username
+        ? `${user.nickname} (@${user.username})`
+        : `@${user.username}`
+);
 const errorText = (error, fallback) => error?.response?.data?.error || fallback;
 
 function SectionPaper({ title, description, children }) {
@@ -105,12 +108,19 @@ function ProfileSettings({ onProfileUpdated, onMembershipLoaded = () => {} }) {
 
     if (!profile) return <Box sx={{ py: 8, textAlign: "center" }}><CircularProgress /></Box>;
 
-    const saveNickname = async () => {
+    const trimmedNickname = nickname.trim();
+    const nicknameLength = Array.from(trimmedNickname).length;
+    const nicknameTooLong = nicknameLength > MAX_NICKNAME_LENGTH;
+
+    const saveNickname = async (event) => {
+        event?.preventDefault();
+        if (saving || !trimmedNickname || nicknameTooLong || trimmedNickname === profile.nickname) return;
         setSaving(true);
         setMessage(null);
         try {
-            const { data } = await api.updateProfile(nickname);
+            const { data } = await api.updateProfile(trimmedNickname);
             setProfile(current => ({ ...current, nickname: data.nickname }));
+            setNickname(data.nickname);
             onProfileUpdated(data.nickname);
             setMessage({ type: "success", text: "昵称已更新" });
         } catch (error) {
@@ -120,44 +130,37 @@ function ProfileSettings({ onProfileUpdated, onMembershipLoaded = () => {} }) {
         }
     };
 
-    const updatePrivacy = async (checked) => {
-        setMessage(null);
-        try {
-            await api.updatePrivacy(checked);
-            setProfile(current => ({ ...current, allow_friend_requests: checked }));
-            setMessage({ type: "success", text: checked ? "已允许好友申请" : "已暂停接收好友申请" });
-        } catch (error) {
-            setMessage({ type: "error", text: errorText(error, "隐私设置更新失败") });
-        }
-    };
-
     return (
         <Stack spacing={2.5}>
-            {message && <Alert severity={message.type}>{message.text}</Alert>}
-            <SectionPaper title="个人资料" description="用户名是账号的永久标识，昵称用于站内展示。">
+            {message && <Alert severity={message.type} onClose={() => setMessage(null)}>{message.text}</Alert>}
+            <SectionPaper title="个人资料" description="用户名是账号的永久标识，昵称用于站内与牌桌展示（1-20 个字符）。">
                 <Stack direction={{ xs: "column", sm: "row" }} spacing={3} alignItems={{ xs: "flex-start", sm: "center" }}>
                     <Avatar sx={{ width: 72, height: 72, bgcolor: "#177dff", fontSize: 28, fontWeight: 900 }}>
                         {avatarText(profile)}
                     </Avatar>
-                    <Stack spacing={2} sx={{ flex: 1, width: "100%" }}>
-                        <TextField label="用户名" value={profile.username} disabled fullWidth helperText="用户名不可更改" />
-                        <TextField
-                            label="昵称"
-                            value={nickname}
-                            onChange={(event) => setNickname(event.target.value)}
-                            fullWidth
-                            inputProps={{ maxLength: 30 }}
-                            helperText={`${Array.from(nickname).length}/30`}
-                        />
-                        <Button
-                            variant="contained"
-                            onClick={saveNickname}
-                            disabled={saving || !nickname.trim() || nickname.trim() === profile.nickname}
-                            sx={{ alignSelf: { sm: "flex-start" } }}
-                        >
-                            {saving ? "保存中" : "保存昵称"}
-                        </Button>
-                    </Stack>
+                    <Box component="form" noValidate onSubmit={saveNickname} sx={{ flex: 1, width: "100%" }}>
+                        <Stack spacing={2}>
+                            <TextField label="用户名" value={profile.username} disabled fullWidth helperText="用户名不可更改" />
+                            <TextField
+                                label="昵称"
+                                value={nickname}
+                                onChange={(event) => setNickname(event.target.value)}
+                                fullWidth
+                                error={nicknameTooLong}
+                                helperText={nicknameTooLong
+                                    ? `已超出上限（${nicknameLength}/${MAX_NICKNAME_LENGTH}，全站与牌桌统一最多 ${MAX_NICKNAME_LENGTH} 字）`
+                                    : `${nicknameLength}/${MAX_NICKNAME_LENGTH}（全站与牌桌统一最多 ${MAX_NICKNAME_LENGTH} 字）`}
+                            />
+                            <Button
+                                type="submit"
+                                variant="contained"
+                                disabled={saving || !trimmedNickname || nicknameTooLong || trimmedNickname === profile.nickname}
+                                sx={{ alignSelf: { sm: "flex-start" } }}
+                            >
+                                {saving ? "保存中..." : "保存昵称"}
+                            </Button>
+                        </Stack>
+                    </Box>
                 </Stack>
             </SectionPaper>
 
@@ -199,21 +202,6 @@ function ProfileSettings({ onProfileUpdated, onMembershipLoaded = () => {} }) {
                     />
                 </Stack>
             </Paper>
-
-            <SectionPaper title="好友隐私" description="关闭后，其他用户无法向你发起新的好友申请。">
-                <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2}>
-                    <Box>
-                        <Typography sx={{ fontWeight: 800, color: "#33445a" }}>允许好友申请</Typography>
-                        <Typography sx={{ mt: 0.4, color: "#8491a3", fontSize: 13 }}>
-                            已有好友关系不受影响。
-                        </Typography>
-                    </Box>
-                    <Switch
-                        checked={Boolean(profile.allow_friend_requests)}
-                        onChange={(event) => updatePrivacy(event.target.checked)}
-                    />
-                </Stack>
-            </SectionPaper>
         </Stack>
     );
 }
@@ -222,54 +210,99 @@ function UserRow({ user, secondary, actions }) {
     return (
         <ListItem
             divider
-            secondaryAction={actions}
-            sx={{ px: 0, pr: actions ? 12 : 0, minHeight: 72 }}
+            sx={{
+                px: 0,
+                py: 1.25,
+                minHeight: 72,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 1.5,
+            }}
         >
-            <ListItemAvatar>
-                <Avatar sx={{ bgcolor: "#eaf3ff", color: "#177dff", fontWeight: 900 }}>{avatarText(user)}</Avatar>
-            </ListItemAvatar>
-            <ListItemText
-                primary={user.nickname || user.username}
-                secondary={secondary || `@${user.username}`}
-                primaryTypographyProps={{ fontWeight: 800, color: "#102033" }}
-                secondaryTypographyProps={{ color: "#8491a3" }}
-            />
+            <Stack direction="row" alignItems="center" spacing={1.5} sx={{ flex: 1, minWidth: 0 }}>
+                <Avatar sx={{ bgcolor: "#eaf3ff", color: "#177dff", fontWeight: 900, flexShrink: 0 }}>
+                    {avatarText(user)}
+                </Avatar>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography noWrap sx={{ fontWeight: 800, color: "#102033", fontSize: 15 }}>
+                        {user.nickname || user.username}
+                    </Typography>
+                    <Typography noWrap sx={{ color: "#8491a3", fontSize: 13 }}>
+                        {secondary || `@${user.username}`}
+                    </Typography>
+                </Box>
+            </Stack>
+            {actions && <Box sx={{ flexShrink: 0 }}>{actions}</Box>}
         </ListItem>
     );
 }
 
 function FriendsSettings({ onNotificationsChanged }) {
+    const [searchParams, setSearchParams] = useSearchParams();
+    const tabParam = searchParams.get("tab");
+    const view = FRIEND_VIEWS.includes(tabParam) ? tabParam : "friends";
+
+    const [allowFriendRequests, setAllowFriendRequests] = useState(true);
+    const [privacySaving, setPrivacySaving] = useState(false);
     const [friends, setFriends] = useState([]);
     const [requests, setRequests] = useState({ incoming: [], outgoing: [] });
     const [blocks, setBlocks] = useState([]);
-    const [view, setView] = useState("friends");
     const [username, setUsername] = useState("");
+    const [blockUsername, setBlockUsername] = useState("");
     const [candidate, setCandidate] = useState(null);
     const [message, setMessage] = useState(null);
     const [loading, setLoading] = useState(true);
     const [confirmAction, setConfirmAction] = useState(null);
 
-    const load = async () => {
+    const setView = (nextView) => {
+        const nextParams = new URLSearchParams(searchParams);
+        if (nextView === "friends") nextParams.delete("tab");
+        else nextParams.set("tab", nextView);
+        setSearchParams(nextParams, { replace: true });
+    };
+
+    const load = useCallback(async () => {
         setLoading(true);
         try {
-            const [friendsRes, requestsRes, blocksRes] = await Promise.all([
+            const [profileRes, friendsRes, requestsRes, blocksRes] = await Promise.all([
+                api.getProfile(),
                 api.getFriends(),
                 api.getFriendRequests(),
                 api.getBlocks(),
             ]);
+            setAllowFriendRequests(Boolean(profileRes.data?.allow_friend_requests));
             setFriends(friendsRes.data);
             setRequests(requestsRes.data);
             setBlocks(blocksRes.data);
         } catch (error) {
-            setMessage({ type: "error", text: errorText(error, "好友数据加载失败") });
+            setMessage({ type: "error", text: errorText(error, "好友与隐私数据加载失败") });
         } finally {
             setLoading(false);
         }
+    }, []);
+
+    useEffect(() => {
+        load();
+    }, [load]);
+
+    const updatePrivacy = async (checked) => {
+        if (privacySaving) return;
+        setPrivacySaving(true);
+        setMessage(null);
+        try {
+            await api.updatePrivacy(checked);
+            setAllowFriendRequests(checked);
+            setMessage({ type: "success", text: checked ? "已允许好友申请" : "已暂停接收好友申请" });
+        } catch (error) {
+            setMessage({ type: "error", text: errorText(error, "隐私设置更新失败") });
+        } finally {
+            setPrivacySaving(false);
+        }
     };
 
-    useEffect(() => { load(); }, []);
-
     const lookup = async () => {
+        if (!username.trim()) return;
         setCandidate(null);
         setMessage(null);
         try {
@@ -280,26 +313,52 @@ function FriendsSettings({ onNotificationsChanged }) {
         }
     };
 
-    const runAction = async (action, successText) => {
+    const runAction = async (action, successText, { clearBlockInput = false } = {}) => {
         setMessage(null);
         try {
             await action();
             setCandidate(null);
             setUsername("");
+            if (clearBlockInput) setBlockUsername("");
             setConfirmAction(null);
             setMessage({ type: "success", text: successText });
             await load();
-            onNotificationsChanged();
+            onNotificationsChanged?.();
         } catch (error) {
+            setConfirmAction(null);
             setMessage({ type: "error", text: errorText(error, "操作失败") });
         }
     };
 
     const sendRequest = () => runAction(() => api.sendFriendRequest(candidate.username), "好友申请已发送");
 
+    const requestDirectBlock = () => {
+        const target = blockUsername.trim();
+        if (!target) return;
+        setConfirmAction({ type: "block", user: { username: target, nickname: "" }, fromDirectInput: true });
+    };
+
     return (
         <Stack spacing={2.5}>
-            {message && <Alert severity={message.type}>{message.text}</Alert>}
+            {message && <Alert severity={message.type} onClose={() => setMessage(null)}>{message.text}</Alert>}
+
+            <SectionPaper title="好友隐私" description="关闭后，其他用户无法向你发起新的好友申请。">
+                <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2}>
+                    <Box>
+                        <Typography sx={{ fontWeight: 800, color: "#33445a" }}>允许好友申请</Typography>
+                        <Typography sx={{ mt: 0.4, color: "#8491a3", fontSize: 13 }}>
+                            已有好友关系不受影响。
+                        </Typography>
+                    </Box>
+                    <Switch
+                        checked={allowFriendRequests}
+                        disabled={loading || privacySaving}
+                        onChange={(event) => updatePrivacy(event.target.checked)}
+                        slotProps={{ input: { "aria-label": "允许好友申请", role: "switch" } }}
+                    />
+                </Stack>
+            </SectionPaper>
+
             <SectionPaper title="添加好友" description="通过不可变用户名精确查找用户。">
                 <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
                     <TextField
@@ -312,27 +371,39 @@ function FriendsSettings({ onNotificationsChanged }) {
                         }}
                         onKeyDown={(event) => { if (event.key === "Enter") lookup(); }}
                     />
-                    <Button variant="outlined" startIcon={<PersonSearchOutlinedIcon />} onClick={lookup} disabled={!username.trim()}>
+                    <Button variant="outlined" startIcon={<PersonSearchOutlinedIcon />} onClick={lookup} disabled={!username.trim()} sx={{ whiteSpace: "nowrap", flexShrink: 0 }}>
                         查找
                     </Button>
                 </Stack>
                 {candidate && (
                     <Paper elevation={0} sx={{ mt: 2, p: 2, border: "1px solid #dfe7f0", borderRadius: "8px" }}>
                         <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "center" }} justifyContent="space-between" spacing={2}>
-                            <Stack direction="row" alignItems="center" spacing={1.5}>
-                                <Avatar sx={{ bgcolor: "#eaf3ff", color: "#177dff", fontWeight: 900 }}>{avatarText(candidate)}</Avatar>
-                                <Box>
-                                    <Typography sx={{ fontWeight: 900, color: "#102033" }}>{candidate.nickname}</Typography>
-                                    <Typography sx={{ color: "#8491a3", fontSize: 13 }}>@{candidate.username}</Typography>
+                            <Stack direction="row" alignItems="center" spacing={1.5} sx={{ minWidth: 0 }}>
+                                <Avatar sx={{ bgcolor: "#eaf3ff", color: "#177dff", fontWeight: 900, flexShrink: 0 }}>{avatarText(candidate)}</Avatar>
+                                <Box sx={{ minWidth: 0 }}>
+                                    <Typography noWrap sx={{ fontWeight: 900, color: "#102033" }}>{candidate.nickname}</Typography>
+                                    <Typography noWrap sx={{ color: "#8491a3", fontSize: 13 }}>@{candidate.username}</Typography>
                                 </Box>
                             </Stack>
-                            {candidate.relationship === "none" ? (
-                                <Button variant="contained" onClick={sendRequest} disabled={!candidate.allow_friend_requests}>发送申请</Button>
-                            ) : (
-                                <Typography sx={{ color: "#66758a", fontWeight: 800 }}>
-                                    {{ friends: "已是好友", outgoing_pending: "申请已发送", incoming_pending: "有待处理申请" }[candidate.relationship]}
-                                </Typography>
-                            )}
+                            <Stack direction="row" spacing={1} alignItems="center" justifyContent={{ xs: "flex-end", sm: "flex-start" }} flexWrap="wrap" useFlexGap>
+                                {candidate.relationship === "none" ? (
+                                    <Button variant="contained" onClick={sendRequest} disabled={!candidate.allow_friend_requests}>
+                                        {candidate.allow_friend_requests ? "发送申请" : "暂不接受申请"}
+                                    </Button>
+                                ) : (
+                                    <Typography sx={{ color: "#66758a", fontWeight: 800, mr: 0.5 }}>
+                                        {{ friends: "已是好友", outgoing_pending: "申请已发送", incoming_pending: "有待处理申请" }[candidate.relationship]}
+                                    </Typography>
+                                )}
+                                <Button
+                                    variant="outlined"
+                                    color="error"
+                                    startIcon={<BlockOutlinedIcon />}
+                                    onClick={() => setConfirmAction({ type: "block", user: candidate })}
+                                >
+                                    拉黑
+                                </Button>
+                            </Stack>
                         </Stack>
                     </Paper>
                 )}
@@ -345,6 +416,28 @@ function FriendsSettings({ onNotificationsChanged }) {
                     <Tab value="outgoing" label={`发出 ${requests.outgoing.length}`} />
                     <Tab value="blocked" label={`已拉黑 ${blocks.length}`} />
                 </Tabs>
+                {view === "blocked" && (
+                    <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} sx={{ mt: 1.5, mb: 1.5 }}>
+                        <TextField
+                            size="small"
+                            value={blockUsername}
+                            onChange={(event) => setBlockUsername(event.target.value)}
+                            placeholder="输入用户名直接拉黑（非好友也可拉黑）"
+                            fullWidth
+                            onKeyDown={(event) => { if (event.key === "Enter") requestDirectBlock(); }}
+                        />
+                        <Button
+                            variant="outlined"
+                            color="error"
+                            startIcon={<BlockOutlinedIcon />}
+                            disabled={!blockUsername.trim()}
+                            onClick={requestDirectBlock}
+                            sx={{ whiteSpace: "nowrap", flexShrink: 0 }}
+                        >
+                            拉黑
+                        </Button>
+                    </Stack>
+                )}
                 {loading ? (
                     <Box sx={{ py: 6, textAlign: "center" }}><CircularProgress size={30} /></Box>
                 ) : (
@@ -355,9 +448,17 @@ function FriendsSettings({ onNotificationsChanged }) {
                                 user={friend}
                                 secondary={`@${friend.username}`}
                                 actions={(
-                                    <Stack direction="row">
-                                        <Tooltip title="删除好友"><IconButton color="error" onClick={() => setConfirmAction({ type: "remove", user: friend })}><DeleteOutlineIcon /></IconButton></Tooltip>
-                                        <Tooltip title="拉黑"><IconButton onClick={() => setConfirmAction({ type: "block", user: friend })}><BlockOutlinedIcon /></IconButton></Tooltip>
+                                    <Stack direction="row" spacing={0.25}>
+                                        <Tooltip title="删除好友">
+                                            <IconButton size="small" color="error" aria-label="删除好友" onClick={() => setConfirmAction({ type: "remove", user: friend })}>
+                                                <DeleteOutlineIcon />
+                                            </IconButton>
+                                        </Tooltip>
+                                        <Tooltip title="拉黑">
+                                            <IconButton size="small" aria-label="拉黑" onClick={() => setConfirmAction({ type: "block", user: friend })}>
+                                                <BlockOutlinedIcon />
+                                            </IconButton>
+                                        </Tooltip>
                                     </Stack>
                                 )}
                             />
@@ -368,9 +469,26 @@ function FriendsSettings({ onNotificationsChanged }) {
                                 user={{ username: request.username, nickname: request.nickname }}
                                 secondary={`@${request.username} 请求添加你为好友`}
                                 actions={(
-                                    <Stack direction="row">
-                                        <Tooltip title="接受"><IconButton color="success" onClick={() => runAction(() => api.acceptFriendRequest(request.id), "已接受好友申请")}><CheckIcon /></IconButton></Tooltip>
-                                        <Tooltip title="拒绝"><IconButton color="error" onClick={() => runAction(() => api.rejectFriendRequest(request.id), "已拒绝好友申请")}><CloseIcon /></IconButton></Tooltip>
+                                    <Stack direction="row" spacing={0.25}>
+                                        <Tooltip title="接受">
+                                            <IconButton size="small" color="success" aria-label="接受" onClick={() => runAction(() => api.acceptFriendRequest(request.id), "已接受好友申请")}>
+                                                <CheckIcon />
+                                            </IconButton>
+                                        </Tooltip>
+                                        <Tooltip title="拒绝">
+                                            <IconButton size="small" color="error" aria-label="拒绝" onClick={() => runAction(() => api.rejectFriendRequest(request.id), "已拒绝好友申请")}>
+                                                <CloseIcon />
+                                            </IconButton>
+                                        </Tooltip>
+                                        <Tooltip title="拉黑">
+                                            <IconButton
+                                                size="small"
+                                                aria-label="拉黑"
+                                                onClick={() => setConfirmAction({ type: "block", user: { username: request.username, nickname: request.nickname } })}
+                                            >
+                                                <BlockOutlinedIcon />
+                                            </IconButton>
+                                        </Tooltip>
                                     </Stack>
                                 )}
                             />
@@ -380,7 +498,7 @@ function FriendsSettings({ onNotificationsChanged }) {
                                 key={request.id}
                                 user={{ username: request.username, nickname: request.nickname }}
                                 secondary={`等待 @${request.username} 处理`}
-                                actions={<Button color="inherit" onClick={() => runAction(() => api.cancelFriendRequest(request.id), "好友申请已撤回")}>撤回</Button>}
+                                actions={<Button size="small" color="inherit" onClick={() => runAction(() => api.cancelFriendRequest(request.id), "好友申请已撤回")}>撤回</Button>}
                             />
                         ))}
                         {view === "blocked" && blocks.map(user => (
@@ -388,7 +506,7 @@ function FriendsSettings({ onNotificationsChanged }) {
                                 key={user.id}
                                 user={user}
                                 secondary={`@${user.username}`}
-                                actions={<Button color="inherit" onClick={() => runAction(() => api.unblockUser(user.id), "已解除拉黑")}>解除</Button>}
+                                actions={<Button size="small" color="inherit" onClick={() => runAction(() => api.unblockUser(user.id), "已解除拉黑")}>解除</Button>}
                             />
                         ))}
                         {((view === "friends" && friends.length === 0) ||
@@ -406,7 +524,7 @@ function FriendsSettings({ onNotificationsChanged }) {
                 <DialogContent>
                     <DialogContentText>
                         {confirmAction?.type === "block"
-                            ? `拉黑 ${confirmAction ? displayName(confirmAction.user) : ""} 后，将解除好友关系并取消双方待处理申请。`
+                            ? `拉黑 ${confirmAction ? displayName(confirmAction.user) : ""} 后，将解除好友关系并取消双方待处理申请，且对方无法再查找或申请添加你。`
                             : `删除 ${confirmAction ? displayName(confirmAction.user) : ""} 后，对方会收到站内通知。`}
                     </DialogContentText>
                 </DialogContent>
@@ -416,7 +534,11 @@ function FriendsSettings({ onNotificationsChanged }) {
                         color="error"
                         variant="contained"
                         onClick={() => confirmAction?.type === "block"
-                            ? runAction(() => api.blockUser(confirmAction.user.username), "用户已拉黑")
+                            ? runAction(
+                                () => api.blockUser(confirmAction.user.username),
+                                "用户已拉黑",
+                                { clearBlockInput: Boolean(confirmAction.fromDirectInput) }
+                            )
                             : runAction(() => api.removeFriend(confirmAction.user.id), "好友已删除")}
                     >
                         确认
@@ -427,93 +549,12 @@ function FriendsSettings({ onNotificationsChanged }) {
     );
 }
 
-function SecuritySettings({ onPasswordChanged }) {
-    const [currentPassword, setCurrentPassword] = useState("");
-    const [newPassword, setNewPassword] = useState("");
-    const [confirmPassword, setConfirmPassword] = useState("");
-    const [sessions, setSessions] = useState([]);
-    const [message, setMessage] = useState(null);
-    const [saving, setSaving] = useState(false);
-
-    const loadSessions = async () => {
-        try {
-            const { data } = await api.getSessions();
-            setSessions(data);
-        } catch (error) {
-            setMessage({ type: "error", text: errorText(error, "登录设备加载失败") });
-        }
-    };
-
-    useEffect(() => { loadSessions(); }, []);
-
-    const changePassword = async () => {
-        setSaving(true);
-        setMessage(null);
-        try {
-            await api.changePassword(currentPassword, newPassword, confirmPassword);
-            onPasswordChanged();
-        } catch (error) {
-            setMessage({ type: "error", text: errorText(error, "密码修改失败") });
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const revoke = async (session) => {
-        try {
-            const { data } = await api.revokeSession(session.id);
-            if (data.revokedCurrent) onPasswordChanged();
-            else loadSessions();
-        } catch (error) {
-            setMessage({ type: "error", text: errorText(error, "会话注销失败") });
-        }
-    };
-
+function SecuritySettings({ onPasswordChanged, onCurrentSessionRevoked }) {
     return (
-        <Stack spacing={2.5}>
-            {message && <Alert severity={message.type}>{message.text}</Alert>}
-            <SectionPaper title="修改密码" description="修改成功后，所有设备都需要使用新密码重新登录。">
-                <Stack spacing={2} sx={{ maxWidth: 560 }}>
-                    <TextField label="当前密码" type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
-                    <TextField label="新密码" type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} helperText="至少 8 个字符" />
-                    <TextField label="确认新密码" type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
-                    <Button
-                        variant="contained"
-                        startIcon={<LockOutlinedIcon />}
-                        onClick={changePassword}
-                        disabled={saving || !currentPassword || newPassword.length < 8 || !confirmPassword}
-                        sx={{ alignSelf: "flex-start" }}
-                    >
-                        {saving ? "修改中" : "修改密码"}
-                    </Button>
-                </Stack>
-            </SectionPaper>
-
-            <SectionPaper title="登录设备" description="可以注销不再使用的浏览器会话。">
-                <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
-                    <Button variant="outlined" onClick={async () => { await api.revokeOtherSessions(); loadSessions(); }}>
-                        退出其他设备
-                    </Button>
-                </Stack>
-                <List disablePadding>
-                    {sessions.map(session => (
-                        <ListItem
-                            key={session.id}
-                            divider
-                            secondaryAction={<Button color={session.is_current ? "error" : "inherit"} onClick={() => revoke(session)}>注销</Button>}
-                            sx={{ px: 0, pr: 9 }}
-                        >
-                            <ListItemAvatar><Avatar sx={{ bgcolor: "#eef6ff", color: "#177dff" }}><DevicesOutlinedIcon /></Avatar></ListItemAvatar>
-                            <ListItemText
-                                primary={session.is_current ? "当前设备" : "其他登录设备"}
-                                secondary={`${session.user_agent || "未知浏览器"} · 最近活动 ${new Date(session.last_seen_at).toLocaleString("zh-CN")}`}
-                                primaryTypographyProps={{ fontWeight: 800 }}
-                            />
-                        </ListItem>
-                    ))}
-                </List>
-            </SectionPaper>
-        </Stack>
+        <AccountSecurityPanel
+            onPasswordChanged={onPasswordChanged}
+            onCurrentSessionRevoked={onCurrentSessionRevoked}
+        />
     );
 }
 
@@ -628,7 +669,7 @@ function InviteSettings() {
 
     return (
         <Stack spacing={2.5}>
-            {message && <Alert severity={message.type}>{message.text}</Alert>}
+            {message && <Alert severity={message.type} onClose={() => setMessage(null)}>{message.text}</Alert>}
 
             {quota && (
                 <SectionPaper
@@ -835,7 +876,14 @@ function InviteSettings() {
     );
 }
 
-export default function Settings({ section, onProfileUpdated, onMembershipLoaded, onPasswordChanged, onNotificationsChanged }) {
+export default function Settings({
+    section,
+    onProfileUpdated,
+    onMembershipLoaded,
+    onPasswordChanged,
+    onCurrentSessionRevoked,
+    onNotificationsChanged,
+}) {
     const navigate = useNavigate();
 
     return (
@@ -843,7 +891,7 @@ export default function Settings({ section, onProfileUpdated, onMembershipLoaded
             <Container maxWidth="lg">
                 <Typography sx={{ color: "#177dff", fontSize: 13, fontWeight: 800 }}>ACCOUNT SETTINGS</Typography>
                 <Typography component="h1" variant="h4" sx={{ mt: 0.75, color: "#102033", fontWeight: 900 }}>用户设置</Typography>
-                <Typography sx={{ mt: 1, mb: 3, color: "#66758a" }}>管理个人资料、好友关系、邀请码和账号安全。</Typography>
+                <Typography sx={{ mt: 1, mb: 3, color: "#66758a" }}>管理个人资料、好友与隐私、邀请码和账号安全。</Typography>
 
                 <Paper elevation={0} sx={{ mb: 3, border: "1px solid #dfe7f0", borderRadius: "8px" }}>
                     <Tabs value={section} onChange={(_, value) => navigate(`/settings/${value}`)} variant="scrollable" allowScrollButtonsMobile>
@@ -854,7 +902,12 @@ export default function Settings({ section, onProfileUpdated, onMembershipLoaded
                 {section === "profile" && <ProfileSettings onProfileUpdated={onProfileUpdated} onMembershipLoaded={onMembershipLoaded} />}
                 {section === "friends" && <FriendsSettings onNotificationsChanged={onNotificationsChanged} />}
                 {section === "invites" && <InviteSettings />}
-                {section === "security" && <SecuritySettings onPasswordChanged={onPasswordChanged} />}
+                {section === "security" && (
+                    <SecuritySettings
+                        onPasswordChanged={onPasswordChanged}
+                        onCurrentSessionRevoked={onCurrentSessionRevoked}
+                    />
+                )}
                 <SiteFooter sx={{ mt: 4 }} />
             </Container>
         </Box>
