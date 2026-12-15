@@ -191,6 +191,32 @@ test('invite code registration, quotas, revocations, admin controls, notificatio
         });
         assert.equal(duplicateCase.response.status, 409);
 
+        // 注册昵称上限为 1-20 个 Unicode 码点（拒绝 21 个 Emoji 与非字符串）
+        const longNicknameReg = await request('/register', {
+            method: 'POST',
+            body: {
+                inviteCode: aliceInvite.formatted_code,
+                username: 'nick_too_long',
+                nickname: '😀'.repeat(21),
+                password: 'password123',
+                passwordConfirm: 'password123',
+            },
+        });
+        assert.equal(longNicknameReg.response.status, 400);
+        assert.equal(longNicknameReg.data.error, '昵称长度需为 1-20 个字符');
+
+        const nonStringNicknameReg = await request('/register', {
+            method: 'POST',
+            body: {
+                inviteCode: aliceInvite.formatted_code,
+                username: 'nick_bad_type',
+                nickname: { bad: 1 },
+                password: 'password123',
+                passwordConfirm: 'password123',
+            },
+        });
+        assert.equal(nonStringNicknameReg.response.status, 400);
+
         // 使用带连字符与小写的邀请码成功注册 Charlie，并自动签发登录会话
         const charlieReg = await request('/register', {
             method: 'POST',
@@ -424,9 +450,14 @@ test('invite code registration, quotas, revocations, admin controls, notificatio
         assert.equal(charlieDetail.data.invited_by.inviter.username, 'alice');
         assert.equal(charlieDetail.data.invite_quota.effective_quota, 3);
 
-        // 审计日志包含关键事件
+        // 审计日志包含关键事件（返回分页对象）
         const audits = await request('/admin/audit-logs?limit=50', { cookie: adminCookie });
-        const actions = new Set(audits.data.map(item => item.action));
+        assert.equal(audits.response.status, 200);
+        assert.ok(Array.isArray(audits.data.items));
+        assert.equal(audits.data.page, 1);
+        assert.equal(audits.data.limit, 50);
+        assert.ok(audits.data.total >= 6);
+        const actions = new Set(audits.data.items.map(item => item.action));
         for (const expected of [
             'invite.created',
             'invite.revoked',

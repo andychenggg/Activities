@@ -3,9 +3,12 @@ const { clearSessionCookies } = require('./auth');
 const {
     ACTIVE_MEMBERSHIP_SQL,
     getMembership,
+    isoTimestamp,
     membershipSnapshot,
     timestampMs,
 } = require('./membership');
+
+const MAX_NICKNAME_LENGTH = 20;
 
 const MEMBERSHIP_JOIN_COLUMNS = `
     m.kind AS membership_kind,
@@ -25,6 +28,9 @@ function withMembership(row, { includeRevokedAt = false } = {}) {
     } = row;
     return {
         ...user,
+        ...(Object.hasOwn(user, 'created_at') ? { created_at: isoTimestamp(user.created_at) } : {}),
+        ...(Object.hasOwn(user, 'updated_at') ? { updated_at: isoTimestamp(user.updated_at) } : {}),
+        ...(Object.hasOwn(user, 'last_login_at') ? { last_login_at: isoTimestamp(user.last_login_at) } : {}),
         membership: membershipSnapshot({
             kind: membership_kind,
             started_at: membership_started_at,
@@ -44,11 +50,16 @@ function validatePassword(password) {
     return null;
 }
 
+function truncateNickname(value, maxLength = MAX_NICKNAME_LENGTH) {
+    if (typeof value !== 'string') return '';
+    return Array.from(value.trim()).slice(0, maxLength).join('');
+}
+
 function normalizeNickname(value) {
     if (typeof value !== 'string') return null;
     const nickname = value.trim();
     const length = Array.from(nickname).length;
-    if (length < 1 || length > 30) return null;
+    if (length < 1 || length > MAX_NICKNAME_LENGTH) return null;
     return nickname;
 }
 
@@ -91,14 +102,17 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin, getUser
         if (!user) return res.status(404).json({ error: '用户不存在' });
         res.json({
             ...user,
+            created_at: isoTimestamp(user.created_at),
+            updated_at: isoTimestamp(user.updated_at),
+            last_login_at: isoTimestamp(user.last_login_at),
             allow_friend_requests: Boolean(user.allow_friend_requests),
             membership: req.currentUser.membership,
         });
     });
 
     app.patch('/me/profile', requireLogin, (req, res) => {
-        const nickname = normalizeNickname(req.body.nickname);
-        if (!nickname) return res.status(400).json({ error: '昵称长度需为 1-30 个字符' });
+        const nickname = normalizeNickname(req.body?.nickname);
+        if (!nickname) return res.status(400).json({ error: `昵称长度需为 1-${MAX_NICKNAME_LENGTH} 个字符` });
 
         db.prepare(`UPDATE users SET nickname = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
             .run(nickname, req.userId);
@@ -115,8 +129,15 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin, getUser
     });
 
     app.post('/me/password', requireLogin, (req, res) => {
-        const { currentPassword, newPassword, newPasswordConfirm } = req.body;
-        if (!currentPassword || !newPassword || !newPasswordConfirm) {
+        const { currentPassword, newPassword, newPasswordConfirm } = req.body || {};
+        if (
+            typeof currentPassword !== 'string'
+            || typeof newPassword !== 'string'
+            || typeof newPasswordConfirm !== 'string'
+            || !currentPassword
+            || !newPassword
+            || !newPasswordConfirm
+        ) {
             return res.status(400).json({ error: '请完整填写当前密码和两次新密码' });
         }
         if (newPassword !== newPasswordConfirm) {
@@ -159,6 +180,9 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin, getUser
             ORDER BY last_seen_at DESC
         `).all(req.userId).map(session => ({
             ...session,
+            created_at: isoTimestamp(session.created_at),
+            last_seen_at: isoTimestamp(session.last_seen_at),
+            expires_at: isoTimestamp(session.expires_at),
             is_current: Number(session.id) === req.sessionId,
         }));
         res.json(sessions);
@@ -184,12 +208,15 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin, getUser
     });
 
     app.get('/users/lookup', requireLogin, (req, res) => {
+        if (req.currentUser.role === 'admin') {
+            return res.status(403).json({ error: '管理员账号不支持好友功能' });
+        }
         const username = typeof req.query.username === 'string' ? req.query.username.trim() : '';
         if (!username) return res.status(400).json({ error: '请输入用户名' });
 
         const user = db.prepare(`
             SELECT id, username, COALESCE(nickname, username) AS nickname, allow_friend_requests
-            FROM users WHERE username = ? AND id <> ?
+            FROM users WHERE username = ? AND id <> ? AND role = 'user'
         `).get(username, req.userId);
         if (!user) return res.status(404).json({ error: '未找到用户' });
 
@@ -233,7 +260,10 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin, getUser
             JOIN users u ON u.id = CASE WHEN f.user_low_id = ? THEN f.user_high_id ELSE f.user_low_id END
             WHERE f.user_low_id = ? OR f.user_high_id = ?
             ORDER BY LOWER(COALESCE(u.nickname, u.username)), u.username
-        `).all(req.userId, req.userId, req.userId);
+        `).all(req.userId, req.userId, req.userId).map(friend => ({
+            ...friend,
+            friends_since: isoTimestamp(friend.friends_since),
+        }));
         res.json(friends);
     });
 
@@ -245,7 +275,10 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin, getUser
             JOIN users u ON u.id = r.sender_id
             WHERE r.receiver_id = ? AND r.status = 'pending'
             ORDER BY r.created_at DESC
-        `).all(req.userId);
+        `).all(req.userId).map(item => ({
+            ...item,
+            created_at: isoTimestamp(item.created_at),
+        }));
         const outgoing = db.prepare(`
             SELECT r.id, r.created_at, u.id AS user_id, u.username,
                    COALESCE(u.nickname, u.username) AS nickname
@@ -253,27 +286,34 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin, getUser
             JOIN users u ON u.id = r.receiver_id
             WHERE r.sender_id = ? AND r.status = 'pending'
             ORDER BY r.created_at DESC
-        `).all(req.userId);
+        `).all(req.userId).map(item => ({
+            ...item,
+            created_at: isoTimestamp(item.created_at),
+        }));
         res.json({ incoming, outgoing });
     });
 
     app.post('/friend-requests', requireLogin, (req, res) => {
-        const username = typeof req.body.username === 'string' ? req.body.username.trim() : '';
+        if (req.currentUser.role === 'admin') {
+            return res.status(403).json({ error: '管理员账号不支持好友功能' });
+        }
+        const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
         if (!username) return res.status(400).json({ error: '请输入用户名' });
 
         const target = db.prepare(`
             SELECT id, username, COALESCE(nickname, username) AS nickname, allow_friend_requests
-            FROM users WHERE username = ?
+            FROM users WHERE username = ? AND role = 'user'
         `).get(username);
         if (!target) return res.status(404).json({ error: '未找到用户' });
-        if (target.id === req.userId) return res.status(400).json({ error: '不能添加自己为好友' });
-        if (!target.allow_friend_requests) return res.status(403).json({ error: '对方当前不接受好友申请' });
 
         const blocked = db.prepare(`
             SELECT 1 FROM user_blocks
             WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)
         `).get(req.userId, target.id, target.id, req.userId);
-        if (blocked) return res.status(403).json({ error: '当前无法向该用户发送好友申请' });
+        if (blocked) return res.status(404).json({ error: '未找到用户' });
+
+        if (target.id === req.userId) return res.status(400).json({ error: '不能添加自己为好友' });
+        if (!target.allow_friend_requests) return res.status(403).json({ error: '对方当前不接受好友申请' });
 
         const [lowId, highId] = pairFor(req.userId, target.id);
         if (db.prepare(`SELECT 1 FROM friendships WHERE user_low_id = ? AND user_high_id = ?`).get(lowId, highId)) {
@@ -393,13 +433,20 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin, getUser
             SELECT u.id, u.username, COALESCE(u.nickname, u.username) AS nickname, b.created_at
             FROM user_blocks b JOIN users u ON u.id = b.blocked_id
             WHERE b.blocker_id = ? ORDER BY b.created_at DESC
-        `).all(req.userId);
+        `).all(req.userId).map(item => ({
+            ...item,
+            created_at: isoTimestamp(item.created_at),
+        }));
         res.json(blocked);
     });
 
     app.post('/blocks', requireLogin, (req, res) => {
-        const username = typeof req.body.username === 'string' ? req.body.username.trim() : '';
-        const target = db.prepare(`SELECT id FROM users WHERE username = ?`).get(username);
+        if (req.currentUser.role === 'admin') {
+            return res.status(403).json({ error: '管理员账号不支持拉黑功能' });
+        }
+        const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+        if (!username) return res.status(400).json({ error: '请输入用户名' });
+        const target = db.prepare(`SELECT id FROM users WHERE username = ? AND role = 'user'`).get(username);
         if (!target) return res.status(404).json({ error: '未找到用户' });
         if (target.id === req.userId) return res.status(400).json({ error: '不能拉黑自己' });
 
@@ -445,7 +492,12 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin, getUser
             LEFT JOIN users u ON u.id = n.actor_id
             WHERE ${conditions.join(' AND ')}
             ORDER BY n.id DESC LIMIT ?
-        `).all(...params).map(item => ({ ...item, data: safeJson(item.data) }));
+        `).all(...params).map(item => ({
+            ...item,
+            data: safeJson(item.data),
+            created_at: isoTimestamp(item.created_at),
+            read_at: isoTimestamp(item.read_at),
+        }));
         res.json({
             items: notifications,
             nextCursor: notifications.length === limit ? notifications[notifications.length - 1].id : null,
@@ -507,6 +559,14 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin, getUser
                   AND (max_uses IS NULL OR used_count < max_uses)
             `),
             invitedUsers: scalar(`SELECT COUNT(*) AS count FROM invite_code_uses`),
+            bigTwoGames: scalar(`SELECT COUNT(*) AS count FROM big_two_games`),
+            douDizhuGames: scalar(`SELECT COUNT(*) AS count FROM dou_dizhu_games`),
+            texasHoldemGames: scalar(`SELECT COUNT(*) AS count FROM texas_holdem_games`),
+            guandanGames: scalar(`SELECT COUNT(*) AS count FROM guandan_games`),
+            chineseEightBallGames: scalar(`SELECT COUNT(*) AS count FROM chinese_eight_ball_games`),
+            chaseScoreGames: scalar(`SELECT COUNT(*) AS count FROM chase_score_games`),
+            stockCostBooks: scalar(`SELECT COUNT(*) AS count FROM stock_cost_books`),
+            activeSessions: scalar(`SELECT COUNT(*) AS count FROM sessions WHERE julianday(expires_at) > julianday('now')`),
         });
     });
 
@@ -562,7 +622,14 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin, getUser
                    (SELECT COUNT(*) FROM configs c WHERE c.owner_id = u.id) AS config_count,
                    (SELECT COUNT(*) FROM share_links sl JOIN activities a ON a.id = sl.activity_id WHERE a.owner_id = u.id) AS share_count,
                    (SELECT COUNT(*) FROM friendships f WHERE f.user_low_id = u.id OR f.user_high_id = u.id) AS friend_count,
-                   (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND julianday(s.expires_at) > julianday('now')) AS session_count
+                   (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND julianday(s.expires_at) > julianday('now')) AS session_count,
+                   (SELECT COUNT(*) FROM big_two_games g WHERE g.owner_id = u.id) AS big_two_game_count,
+                   (SELECT COUNT(*) FROM dou_dizhu_games g WHERE g.owner_id = u.id) AS dou_dizhu_game_count,
+                   (SELECT COUNT(*) FROM texas_holdem_games g WHERE g.owner_id = u.id) AS texas_holdem_game_count,
+                   (SELECT COUNT(*) FROM guandan_games g WHERE g.owner_id = u.id) AS guandan_game_count,
+                   (SELECT COUNT(*) FROM chinese_eight_ball_games g WHERE g.owner_id = u.id) AS chinese_eight_ball_game_count,
+                   (SELECT COUNT(*) FROM chase_score_games g WHERE g.owner_id = u.id) AS chase_score_game_count,
+                   (SELECT COUNT(*) FROM stock_cost_books b WHERE b.owner_id = u.id) AS stock_cost_book_count
             FROM users u
             LEFT JOIN user_memberships m ON m.user_id = u.id
             WHERE u.id = ?
@@ -572,6 +639,39 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin, getUser
         if (getUserInviteQuota) payload.invite_quota = getUserInviteQuota(db, user.id);
         if (getInvitedBySummary) payload.invited_by = getInvitedBySummary(db, user.id);
         res.json(payload);
+    });
+
+    app.delete('/admin/users/:id/sessions', requireLogin, requireAdmin, (req, res) => {
+        const targetId = Number(req.params.id);
+        if (!Number.isInteger(targetId) || targetId <= 0) {
+            return res.status(400).json({ error: '无效用户 ID' });
+        }
+        if (targetId === req.userId) {
+            return res.status(400).json({ error: '请前往“我的安全”注销自己的登录设备' });
+        }
+        const target = db.prepare(`SELECT id, role FROM users WHERE id = ?`).get(targetId);
+        if (!target) return res.status(404).json({ error: '用户不存在' });
+
+        const revoked = db.transaction(() => {
+            const deletion = db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(targetId);
+            insertAudit(db, {
+                actorUserId: req.userId,
+                targetUserId: targetId,
+                action: 'admin.sessions_revoked',
+                metadata: { revoked: deletion.changes },
+            });
+            if (target.role === 'user' && deletion.changes > 0) {
+                insertNotification(db, {
+                    recipientId: targetId,
+                    actorId: req.userId,
+                    type: 'admin_sessions_revoked',
+                    data: { revoked: deletion.changes },
+                });
+            }
+            return deletion.changes;
+        })();
+
+        res.json({ success: true, revoked });
     });
 
     app.patch('/admin/users/:id/membership', requireLogin, requireAdmin, (req, res) => {
@@ -695,8 +795,38 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin, getUser
     });
 
     app.get('/admin/audit-logs', requireLogin, requireAdmin, (req, res) => {
-        const limit = Math.min(Math.max(Number(req.query.limit) || 30, 1), 100);
-        const logs = db.prepare(`
+        const page = Math.max(Math.floor(Number(req.query.page)) || 1, 1);
+        const limit = Math.min(Math.max(Math.floor(Number(req.query.limit)) || 20, 1), 100);
+        const action = typeof req.query.action === 'string' ? req.query.action.trim() : '';
+        const query = typeof req.query.query === 'string' ? req.query.query.trim() : '';
+
+        const conditions = [];
+        const params = [];
+        if (action) {
+            conditions.push(`l.action = ?`);
+            params.push(action);
+        }
+        if (query) {
+            const pattern = `%${query}%`;
+            conditions.push(`(
+                COALESCE(actor.username, '') LIKE ?
+                OR COALESCE(actor.nickname, actor.username, '') LIKE ?
+                OR COALESCE(target.username, '') LIKE ?
+                OR COALESCE(target.nickname, target.username, '') LIKE ?
+            )`);
+            params.push(pattern, pattern, pattern, pattern);
+        }
+        const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+
+        const total = db.prepare(`
+            SELECT COUNT(*) AS count
+            FROM audit_logs l
+            LEFT JOIN users actor ON actor.id = l.actor_user_id
+            LEFT JOIN users target ON target.id = l.target_user_id
+            ${where}
+        `).get(...params).count;
+
+        const items = db.prepare(`
             SELECT l.id, l.action, l.metadata, l.created_at,
                    actor.username AS actor_username,
                    COALESCE(actor.nickname, actor.username) AS actor_nickname,
@@ -705,16 +835,30 @@ function registerUserSystemRoutes(app, { db, requireLogin, requireAdmin, getUser
             FROM audit_logs l
             LEFT JOIN users actor ON actor.id = l.actor_user_id
             LEFT JOIN users target ON target.id = l.target_user_id
-            ORDER BY l.id DESC LIMIT ?
-        `).all(limit).map(log => ({ ...log, metadata: safeJson(log.metadata) }));
-        res.json(logs);
+            ${where}
+            ORDER BY l.id DESC LIMIT ? OFFSET ?
+        `).all(...params, limit, (page - 1) * limit).map(log => ({
+            ...log,
+            metadata: safeJson(log.metadata),
+            created_at: isoTimestamp(log.created_at),
+        }));
+
+        res.json({
+            items,
+            page,
+            limit,
+            total,
+            totalPages: Math.max(Math.ceil(total / limit), 1),
+        });
     });
 }
 
 module.exports = {
+    MAX_NICKNAME_LENGTH,
     insertAudit,
     insertNotification,
     normalizeNickname,
     registerUserSystemRoutes,
+    truncateNickname,
     validatePassword,
 };
