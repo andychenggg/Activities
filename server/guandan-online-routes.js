@@ -13,15 +13,28 @@ const BOT_NAMES = ['电脑甲', '电脑乙', '电脑丙'];
 const MAX_HINTS = 15;
 const ONLINE_WINDOW_MS = 20000;
 const NO_REVISION_COMMANDS = new Set(['set_auto', 'pause', 'resume', 'update_settings']);
+const OWNER_COMMANDS = new Set(['rotate_invite', 'update_settings', 'end_game', 'add_bot', 'set_bot_level', 'remove_seat', 'start']);
+const SEAT_COMMANDS = new Set(['leave_seat', 'pause', 'resume', 'set_auto', 'ready', 'play', 'pass', 'tribute', 'return']);
 
-function adjustDeadline(currentDeadlineMs, oldSeconds, newSeconds, effectiveNow) {
+function isStrictInt(value) {
+    return typeof value === 'number' && Number.isInteger(value);
+}
+
+function isPlainObject(value) {
+    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function adjustDeadline(currentDeadlineMs, turnStartedMs, oldSeconds, newSeconds, effectiveNow) {
     if (currentDeadlineMs === null || currentDeadlineMs === undefined) return null;
     const oldMs = Number(oldSeconds) * 1000;
     const newMs = Number(newSeconds) * 1000;
     const current = Number(currentDeadlineMs);
-    if (newMs > oldMs) return current + (newMs - oldMs);
-    if (newMs < oldMs) return Math.min(current, effectiveNow + newMs);
-    return current;
+    const started = Number(turnStartedMs);
+    const maxDeadline = Number.isFinite(started) ? started + newMs : Infinity;
+    let next = current;
+    if (newMs > oldMs) next = current + (newMs - oldMs);
+    else if (newMs < oldMs) next = Math.min(current, effectiveNow + newMs);
+    return Math.min(next, maxDeadline);
 }
 
 class OnlineError extends Error {
@@ -44,8 +57,10 @@ function readTiming() {
 }
 
 function parseId(value, label = '编号') {
+    if (typeof value === 'string' && !/^\d+$/.test(value)) throw new OnlineError(400, `${label}无效`);
+    if (typeof value !== 'string' && typeof value !== 'number') throw new OnlineError(400, `${label}无效`);
     const id = Number(value);
-    if (!Number.isInteger(id) || id <= 0) throw new OnlineError(400, `${label}无效`);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new OnlineError(400, `${label}无效`);
     return id;
 }
 
@@ -60,18 +75,35 @@ function autoGameName() {
     return `线上掼蛋 · ${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
 }
 
-function normalizeName(value) {
-    const name = typeof value === 'string' ? value.trim() : '';
-    if (!name || Array.from(name).length > 20) throw new OnlineError(400, '昵称不能为空且不能超过 20 个字符');
+function normalizeName(value, label = '昵称') {
+    if (typeof value !== 'string') throw new OnlineError(400, `${label}不能为空且不能超过 20 个字`);
+    const name = value.trim();
+    if (!name || Array.from(name).length > 20) throw new OnlineError(400, `${label}不能为空且不能超过 20 个字`);
     return name;
 }
 
 function normalizeCreateInput(body) {
-    const turnSeconds = Number(body.turnSeconds ?? 30);
-    if (!TURN_SECONDS.includes(turnSeconds)) throw new OnlineError(400, '出牌时限只能是 15、30 或 60 秒');
-    if (body.allowGuests !== undefined && typeof body.allowGuests !== 'boolean') throw new OnlineError(400, '游客设置无效');
-    const customName = typeof body.name === 'string' && body.name.trim() ? normalizeName(body.name) : autoGameName();
-    return { name: customName, turnSeconds, allowGuests: body.allowGuests !== false };
+    if (body !== undefined && !isPlainObject(body)) throw new OnlineError(400, '请求参数无效');
+    const input = body || {};
+    const turnSeconds = input.turnSeconds === undefined ? 30 : input.turnSeconds;
+    if (!isStrictInt(turnSeconds) || !TURN_SECONDS.includes(turnSeconds)) {
+        throw new OnlineError(400, '出牌时限只能是 15、30 或 60 秒');
+    }
+    if (input.allowGuests !== undefined && typeof input.allowGuests !== 'boolean') {
+        throw new OnlineError(400, '游客设置无效');
+    }
+    let customName;
+    if (input.name === undefined) {
+        customName = autoGameName();
+    } else if (typeof input.name !== 'string') {
+        throw new OnlineError(400, '牌局名称必须是字符串');
+    } else {
+        const trimmed = input.name.trim();
+        if (!trimmed) customName = autoGameName();
+        else if (Array.from(trimmed).length > 20) throw new OnlineError(400, '牌局名称不能超过 20 个字');
+        else customName = trimmed;
+    }
+    return { name: customName, turnSeconds, allowGuests: input.allowGuests !== false };
 }
 
 function respondError(res, error) {
@@ -335,13 +367,12 @@ function createOnlineService(db) {
     }
 
     function parseSeatIndex(value) {
-        const seatIndex = Number(value);
-        if (!Number.isInteger(seatIndex) || seatIndex < 0 || seatIndex >= SEAT_COUNT) throw new OnlineError(400, '座位无效');
-        return seatIndex;
+        if (!isStrictInt(value) || value < 0 || value >= SEAT_COUNT) throw new OnlineError(400, '座位无效');
+        return value;
     }
 
     function createGame(user, body) {
-        const input = normalizeCreateInput(body || {});
+        const input = normalizeCreateInput(body);
         const token = randomToken();
         const gameId = db.transaction(() => {
             const created = db.prepare(`
@@ -384,19 +415,40 @@ function createOnlineService(db) {
     }
 
     function executeCommand(gameId, identityInput, body, now = Date.now()) {
+        if (!isPlainObject(body)) throw new OnlineError(400, '请求参数无效');
+        const command = body.command;
+        if (typeof command !== 'string' || (!OWNER_COMMANDS.has(command) && !SEAT_COMMANDS.has(command))) {
+            throw new OnlineError(400, '未知操作');
+        }
+
+        // 先判存在性与权限（404/403），未授权请求绝不推进 tick、不判 revision、不泄露最新 revision
+        const preGame = getGame(gameId);
+        if (!preGame) throw new OnlineError(404, '牌局不存在');
+        const preIdentity = resolveIdentity(preGame, identityInput);
+        if (OWNER_COMMANDS.has(command)) requireOwner(preIdentity);
+        else requireSeat(preIdentity);
+
+        // 先在独立事务中提交到点的惰性推进，保证若随后返回 409，客户端拿到的最新 revision 与库内一致
+        db.transaction(() => {
+            const current = getGame(gameId);
+            if (current) tick(current, now);
+        })();
+
         return db.transaction(() => {
             const game = getGame(gameId);
             if (!game) throw new OnlineError(404, '牌局不存在');
-            const baseRevision = Number(game.revision);
-            tick(game, now);
             const identity = resolveIdentity(game, identityInput);
-            const command = body?.command;
+            if (OWNER_COMMANDS.has(command)) requireOwner(identity);
+            else requireSeat(identity);
 
             if (!NO_REVISION_COMMANDS.has(command)) {
-                const expected = Number(body?.expectedRevision);
-                if (!Number.isSafeInteger(expected) || expected < 0) throw new OnlineError(400, '缺少有效的 revision');
-                const stale = expected !== baseRevision && expected !== Number(game.revision);
-                if (stale) throw new OnlineError(409, '牌局状态已更新，请刷新后重试', { revision: game.revision });
+                const expected = body.expectedRevision;
+                if (!isStrictInt(expected) || !Number.isSafeInteger(expected) || expected < 0) {
+                    throw new OnlineError(400, '缺少有效的 revision');
+                }
+                if (expected !== Number(game.revision)) {
+                    throw new OnlineError(409, '牌局状态已更新，请刷新后重试', { revision: Number(game.revision) });
+                }
             }
 
             if (game.status === 'completed') throw new OnlineError(409, '牌局已经结束');
@@ -411,15 +463,18 @@ function createOnlineService(db) {
 
             if (command === 'update_settings') {
                 requireOwner(identity);
-                const turnSeconds = Number(body.turnSeconds ?? body.turn_seconds);
-                if (!TURN_SECONDS.includes(turnSeconds)) throw new OnlineError(400, '出牌时限只能是 15、30 或 60 秒');
+                const rawTurnSeconds = body.turnSeconds !== undefined ? body.turnSeconds : body.turn_seconds;
+                if (!isStrictInt(rawTurnSeconds) || !TURN_SECONDS.includes(rawTurnSeconds)) {
+                    throw new OnlineError(400, '出牌时限只能是 15、30 或 60 秒');
+                }
+                const turnSeconds = rawTurnSeconds;
                 const oldSeconds = Number(game.turn_seconds || 30);
                 db.prepare(`UPDATE guandan_games SET turn_seconds = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(turnSeconds, game.id);
                 game.turn_seconds = turnSeconds;
                 const hand = getLatestHand(game.id);
                 if (hand && hand.turn_deadline_ms !== null && hand.turn_deadline_ms !== undefined && hand.phase !== 'finished' && hand.phase !== 'abandoned') {
                     const effectiveNow = game.paused_at_ms !== null && game.paused_at_ms !== undefined ? Number(game.paused_at_ms) : now;
-                    const nextDeadline = adjustDeadline(hand.turn_deadline_ms, oldSeconds, turnSeconds, effectiveNow);
+                    const nextDeadline = adjustDeadline(hand.turn_deadline_ms, hand.turn_started_ms, oldSeconds, turnSeconds, effectiveNow);
                     db.prepare(`UPDATE guandan_online_hands SET turn_deadline_ms = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(nextDeadline, hand.id);
                 }
                 return { revision: bumpRevision(game) };
@@ -429,11 +484,16 @@ function createOnlineService(db) {
                 requireOwner(identity);
                 const hand = getLatestHand(game.id);
                 if (hand && hand.phase !== 'finished' && hand.phase !== 'abandoned') {
+                    const handState = JSON.parse(hand.state_json);
+                    handState.phase = 'abandoned';
+                    handState.currentSeat = null;
+                    handState.windPickup = null;
                     db.prepare(`
                         UPDATE guandan_online_hands
-                        SET phase = 'abandoned', current_seat = NULL, turn_deadline_ms = NULL, updated_at = CURRENT_TIMESTAMP
+                        SET phase = 'abandoned', current_seat = NULL, turn_deadline_ms = NULL,
+                            state_json = ?, updated_at = CURRENT_TIMESTAMP
                         WHERE id = ?
-                    `).run(hand.id);
+                    `).run(JSON.stringify(handState), hand.id);
                 }
                 db.prepare(`
                     UPDATE guandan_games
@@ -441,6 +501,8 @@ function createOnlineService(db) {
                     WHERE id = ?
                 `).run(game.id);
                 game.status = 'completed';
+                game.paused_at_ms = null;
+                game.paused_by = null;
                 return { revision: bumpRevision(game) };
             }
 
@@ -448,8 +510,8 @@ function createOnlineService(db) {
                 if (command === 'add_bot') {
                     requireOwner(identity);
                     const seatIndex = parseSeatIndex(body.seatIndex);
-                    const level = body.level ?? 'normal';
-                    if (!bot.LEVELS.includes(level)) throw new OnlineError(400, '电脑难度无效');
+                    const level = body.level === undefined ? 'normal' : body.level;
+                    if (typeof level !== 'string' || !bot.LEVELS.includes(level)) throw new OnlineError(400, '电脑难度无效');
                     const seats = getSeats(game.id);
                     if (seats.some(seat => seat.seat_index === seatIndex)) throw new OnlineError(409, '这个座位已经有人了');
                     const usedNames = new Set(seats.map(seat => seat.name));
@@ -461,7 +523,7 @@ function createOnlineService(db) {
                 if (command === 'set_bot_level') {
                     requireOwner(identity);
                     const seatIndex = parseSeatIndex(body.seatIndex);
-                    if (!bot.LEVELS.includes(body.level)) throw new OnlineError(400, '电脑难度无效');
+                    if (typeof body.level !== 'string' || !bot.LEVELS.includes(body.level)) throw new OnlineError(400, '电脑难度无效');
                     const changed = db.prepare(`UPDATE guandan_players SET bot_level = ? WHERE game_id = ? AND seat_index = ? AND is_bot = 1`).run(body.level, game.id, seatIndex);
                     if (!changed.changes) throw new OnlineError(404, '这个座位不是电脑');
                     return { revision: bumpRevision(game) };
@@ -524,13 +586,27 @@ function createOnlineService(db) {
             if (paused) throw new OnlineError(409, '牌局已暂停，继续后才能操作');
 
             if (command === 'set_auto') {
-                const on = Boolean(body.on);
-                db.prepare(`UPDATE guandan_players SET auto_play = ? WHERE id = ?`).run(on ? 1 : 0, seat.id);
-                if (!on && engine.actingSeats(state).includes(seat.seat_index)) {
-                    saveHand(hand, state, game, now);
+                if (typeof body.on !== 'boolean') throw new OnlineError(400, '托管开关必须是布尔值');
+                const on = body.on;
+                const wasAuto = Boolean(Number(seat.auto_play));
+                if (on === wasAuto) {
+                    return { revision: Number(game.revision) };
                 }
-                if (on) {
-                    db.prepare(`UPDATE guandan_online_hands SET turn_started_ms = MIN(turn_started_ms, ?) WHERE id = ?`).run(now, hand.id);
+                db.prepare(`UPDATE guandan_players SET auto_play = ? WHERE id = ?`).run(on ? 1 : 0, seat.id);
+                const acting = engine.actingSeats(state);
+                if (!on && acting.includes(seat.seat_index)) {
+                    saveHand(hand, state, game, now);
+                } else if (on) {
+                    const seatsAfter = getSeats(game.id);
+                    const hasWaitingHuman = acting.some(idx => {
+                        const s = seatsAfter.find(item => item.seat_index === idx);
+                        return s && !isAutomated(s);
+                    });
+                    if (hasWaitingHuman) {
+                        db.prepare(`UPDATE guandan_online_hands SET turn_started_ms = MIN(turn_started_ms, ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(now, hand.id);
+                    } else {
+                        db.prepare(`UPDATE guandan_online_hands SET turn_started_ms = MIN(turn_started_ms, ?), turn_deadline_ms = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(now, hand.id);
+                    }
                 }
                 return { revision: bumpRevision(game) };
             }
@@ -548,8 +624,11 @@ function createOnlineService(db) {
                     db.prepare(`UPDATE guandan_players SET auto_play = 0 WHERE id = ?`).run(seat.id);
                 }
                 let action;
-                if (command === 'play') action = { action: 'play', cards: body.cards, chosenKey: body.chosenKey };
-                else if (command === 'pass') action = { action: 'pass' };
+                if (command === 'play') {
+                    action = body.chosenKey !== undefined
+                        ? { action: 'play', cards: body.cards, chosenKey: body.chosenKey }
+                        : { action: 'play', cards: body.cards };
+                } else if (command === 'pass') action = { action: 'pass' };
                 else if (command === 'tribute') action = { action: 'tribute', card: body.card };
                 else action = { action: 'return', card: body.card };
                 applyAndPersist(game, hand, state, seat.seat_index, action, { actor: 'human' }, now);
@@ -727,17 +806,32 @@ function registerGuandanOnlineRoutes(app, { db, requireLogin }) {
         return { user, identity: { userId: user?.userId || null, participantToken } };
     };
 
+    const parseOptionalParticipantToken = (value) => {
+        if (value === undefined || value === null || value === '') return null;
+        if (typeof value !== 'string') throw new OnlineError(400, '参与者令牌无效');
+        return value;
+    };
+
+    const resolvePublicGamePath = (game, user) => {
+        if (!user) return null;
+        const resolved = service.resolveIdentity(game, { userId: user.userId });
+        if (resolved.isOwner || resolved.seat) return `/games/guandan/online/${game.id}`;
+        return '/games/guandan';
+    };
+
+    const buildPublicSnapshot = (game, user, identity) => ({
+        ...service.buildResponse(game.id, identity),
+        logged_in: Boolean(user),
+        game_path: resolvePublicGamePath(game, user),
+    });
+
     app.get('/public/guandan/online/:inviteToken', (req, res) => {
         try {
             const game = service.getInviteGame(req.params.inviteToken);
             if (!game) throw new OnlineError(404, '邀请链接不存在或已失效');
-            const token = typeof req.query.participantToken === 'string' ? req.query.participantToken : null;
+            const token = typeof req.query.participantToken === 'string' && req.query.participantToken ? req.query.participantToken : null;
             const { user, identity } = publicIdentity(req, token);
-            res.json({
-                ...service.buildResponse(game.id, identity),
-                logged_in: Boolean(user),
-                game_path: user ? `/games/guandan/online/${game.id}` : null,
-            });
+            res.json(buildPublicSnapshot(game, user, identity));
         } catch (error) { respondError(res, error); }
     });
 
@@ -745,11 +839,12 @@ function registerGuandanOnlineRoutes(app, { db, requireLogin }) {
         try {
             const game = service.getInviteGame(req.params.inviteToken);
             if (!game) throw new OnlineError(404, '邀请链接不存在或已失效');
-            const token = req.body?.participantToken || null;
+            if (!isPlainObject(req.body)) throw new OnlineError(400, '请求参数无效');
+            const token = parseOptionalParticipantToken(req.body.participantToken);
             const { user } = publicIdentity(req, token);
-            const result = service.join(game, { user, participantToken: token, name: req.body?.name, seatIndex: req.body?.seatIndex });
+            const result = service.join(game, { user, participantToken: token, name: req.body.name, seatIndex: req.body.seatIndex });
             const identity = { userId: user?.userId || null, participantToken: result.participantToken || token };
-            res.status(201).json({ ...result, snapshot: service.buildResponse(game.id, identity) });
+            res.status(201).json({ ...result, snapshot: buildPublicSnapshot(game, user, identity) });
         } catch (error) { respondError(res, error); }
     });
 
@@ -757,10 +852,11 @@ function registerGuandanOnlineRoutes(app, { db, requireLogin }) {
         try {
             const game = service.getInviteGame(req.params.inviteToken);
             if (!game) throw new OnlineError(404, '邀请链接不存在或已失效');
-            const token = req.body?.participantToken || null;
-            const { identity } = publicIdentity(req, token);
-            const result = service.executeCommand(game.id, identity, req.body || {});
-            res.json({ ...result, snapshot: service.buildResponse(game.id, identity) });
+            if (!isPlainObject(req.body)) throw new OnlineError(400, '请求参数无效');
+            const token = parseOptionalParticipantToken(req.body.participantToken);
+            const { user, identity } = publicIdentity(req, token);
+            const result = service.executeCommand(game.id, identity, req.body);
+            res.json({ ...result, snapshot: buildPublicSnapshot(game, user, identity) });
         } catch (error) { respondError(res, error); }
     });
 }

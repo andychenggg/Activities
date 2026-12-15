@@ -89,15 +89,15 @@ function tempDb(prefix) {
 }
 
 test('migration v21：最新版本与掼蛋表', () => {
-    assert.equal(LATEST_SCHEMA_VERSION, 21);
+    assert.ok(LATEST_SCHEMA_VERSION >= 21);
     const { tempDir, db } = tempDb('scorehub-guandan-schema-');
     try {
         const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'guandan_%'`).all().map(row => row.name);
         ['guandan_games', 'guandan_players', 'guandan_online_invites', 'guandan_online_hands', 'guandan_hand_records'].forEach(name => {
             assert.ok(tables.includes(name), `缺少表 ${name}`);
         });
-        const latest = db.prepare(`SELECT version, name FROM schema_migrations ORDER BY version DESC LIMIT 1`).get();
-        assert.deepEqual(latest, { version: 21, name: 'guandan_online_play' });
+        const latest = db.prepare(`SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1`).get();
+        assert.equal(latest.version, LATEST_SCHEMA_VERSION);
         assert.equal(db.pragma('foreign_key_check').length, 0);
     } finally {
         db.close();
@@ -291,8 +291,13 @@ test('线上掼蛋 HTTP：大厅、权限、隐私、出牌、进贡、记录、
         assert.equal(guestReady.data.snapshot.hand.number, 2);
         const secondStart = latestState(gameId);
         assert.equal(secondStart.level, expected.teamLevels[expected.playingTeam]);
-        assert.ok(secondStart.tribute, '第二把应有进贡信息');
-        assert.deepEqual(secondStart.tribute.prevFinishOrder, firstOrder);
+        if (expected.upgrade === 1) {
+            assert.equal(secondStart.tribute, null, '头游与末游同队升 1 级时不进贡');
+            assert.equal(secondStart.currentSeat, firstOrder[0], '不进贡时由上把头游先出');
+        } else {
+            assert.ok(secondStart.tribute, '第二把应有进贡信息');
+            assert.deepEqual(secondStart.tribute.prevFinishOrder, firstOrder);
+        }
         const second = await playUntilFinished(2, false);
         assert.equal(second.alice.records.length, 2);
         assert.equal(second.alice.records[1].level, secondStart.level);
@@ -517,21 +522,21 @@ test('服务层：房主可在大厅与局中修改思考时长并立即同步�
         assert.equal(snap.game.turn_seconds, 60);
         assert.equal(snap.hand.deadline_ms, initialDeadline + 45_000);
 
-        // 60→15 秒：封顶到 now + 15 秒
+        // 60→15 秒：以 turn_started_ms + 15 秒封顶（不刷新已消耗的 5 秒）
         service.executeCommand(id, host, { command: 'update_settings', turnSeconds: 15 }, now);
         snap = service.buildResponse(id, host, now);
         assert.equal(snap.game.turn_seconds, 15);
-        assert.equal(snap.hand.deadline_ms, now + 15_000);
+        assert.equal(snap.hand.deadline_ms, initialDeadline);
 
-        // 暂停期间调整，恢复后保持正确剩余时间
-        now += 5_000; // 剩 10 秒
+        // 暂停期间调整，恢复后保持正确剩余时间（暂停前共已消耗 10 秒，切 30 秒恢复后剩 20 秒）
+        now += 5_000; // 剩 5 秒（累计已用 10 秒）
         service.executeCommand(id, host, { command: 'pause' }, now);
         now += 40_000;
         service.executeCommand(id, host, { command: 'update_settings', turnSeconds: 30 }, now);
         service.executeCommand(id, host, { command: 'resume' }, now);
         snap = service.buildResponse(id, host, now);
         assert.equal(snap.game.turn_seconds, 30);
-        assert.equal(snap.hand.deadline_ms, now + 25_000);
+        assert.equal(snap.hand.deadline_ms, now + 20_000);
 
         // 结束后不能修改
         service.executeCommand(id, host, { command: 'end_game', expectedRevision: snap.game.revision }, now);

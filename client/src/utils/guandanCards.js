@@ -487,17 +487,34 @@ export function generatePlays(hand, level, lead = null) {
     }
 
     if (wantType("full_house")) {
+        const pairPriority = (pRank, list) => {
+            const val = orderValue(pRank, level);
+            const isLevel = pRank === level;
+            const isJoker = pRank >= RANK_SMALL_JOKER;
+            if (!isLevel && !isJoker && list.length === 2) return [1, 0, val];
+            if (!isLevel && !isJoker && list.length === 3) return [2, 0, val];
+            if (isLevel && list.length === 2) return [3, 0, val];
+            if (isLevel && list.length === 3) return [3, 1, val];
+            if (isJoker) return [3, 2, val];
+            return [4, list.length, val];
+        };
         const naturalPairs = [];
         const naturalSingles = [];
         for (let i = 0; i < NATURAL_RANKS.length; i += 1) {
             const r = NATURAL_RANKS[i];
             const list = byRank.get(r);
             if (!list || list.length === 0) continue;
-            if (list.length >= 2) naturalPairs.push([r, list]);
+            if (list.length >= 2) naturalPairs.push([r, list, pairPriority(r, list)]);
             else naturalSingles.push([r, list]);
         }
-        if (smallJokers.length === 2) naturalPairs.push([RANK_SMALL_JOKER, smallJokers]);
-        if (bigJokers.length === 2) naturalPairs.push([RANK_BIG_JOKER, bigJokers]);
+        if (smallJokers.length === 2) naturalPairs.push([RANK_SMALL_JOKER, smallJokers, pairPriority(RANK_SMALL_JOKER, smallJokers)]);
+        if (bigJokers.length === 2) naturalPairs.push([RANK_BIG_JOKER, bigJokers, pairPriority(RANK_BIG_JOKER, bigJokers)]);
+        naturalPairs.sort((a, b) => a[2][0] - b[2][0] || a[2][1] - b[2][1] || a[2][2] - b[2][2]);
+        naturalSingles.sort((a, b) => {
+            const levelDiff = (a[0] === level ? 1 : 0) - (b[0] === level ? 1 : 0);
+            if (levelDiff !== 0) return levelDiff;
+            return orderValue(a[0], level) - orderValue(b[0], level);
+        });
 
         for (let i = 0; i < NATURAL_RANKS.length; i += 1) {
             const tRank = NATURAL_RANKS[i];
@@ -664,13 +681,23 @@ export function tributeCandidates(hand, level) {
     return pool.filter(id => orderValue(cardRank(id), level) === maxVal);
 }
 
-export function returnCandidates(hand) {
+export function returnCandidates(hand, level = null) {
     if (!Array.isArray(hand) || hand.length === 0) return [];
+    const hasLevel = Number.isInteger(level) && level >= 2 && level <= RANK_ACE;
     const low = hand.filter(id => {
         const r = cardRank(id);
-        return r >= 2 && r <= 10;
+        return r >= 2 && r <= 10 && (!hasLevel || r !== level);
     });
     if (low.length > 0) return low;
+    if (hasLevel) {
+        const nonLevelNonJoker = hand.filter(id => {
+            const r = cardRank(id);
+            return r < RANK_SMALL_JOKER && r !== level;
+        });
+        if (nonLevelNonJoker.length > 0) return nonLevelNonJoker;
+        const nonWildNonJoker = hand.filter(id => cardRank(id) < RANK_SMALL_JOKER && !isWild(id, level));
+        if (nonWildNonJoker.length > 0) return nonWildNonJoker;
+    }
     const nonJokers = hand.filter(id => cardRank(id) < RANK_SMALL_JOKER);
     return nonJokers.length > 0 ? nonJokers : hand.slice();
 }

@@ -31,6 +31,7 @@ const { registerDouDizhuRoutes } = require('./dou-dizhu-routes');
 const { registerBigTwoOnlineRoutes } = require('./big-two-online-routes');
 const { registerDouDizhuOnlineRoutes } = require('./dou-dizhu-online-routes');
 const { registerGuandanOnlineRoutes } = require('./guandan-online-routes');
+const { registerMahjongRoutes } = require('./mahjong-routes');
 const { registerChineseEightBallRoutes } = require('./chinese-eight-ball-routes');
 const { registerChaseScoreRoutes } = require('./chase-score-routes');
 const { registerDashboardRoutes } = require('./dashboard-routes');
@@ -1041,6 +1042,7 @@ registerDouDizhuRoutes(app, { db, requireLogin });
 registerBigTwoOnlineRoutes(app, { db, requireLogin });
 registerDouDizhuOnlineRoutes(app, { db, requireLogin });
 registerGuandanOnlineRoutes(app, { db, requireLogin });
+registerMahjongRoutes(app, { db, requireLogin });
 registerChineseEightBallRoutes(app, { db, requireLogin });
 registerChaseScoreRoutes(app, { db, requireLogin });
 registerDashboardRoutes(app, { db, requireLogin });
@@ -1052,6 +1054,18 @@ registerStockPositionCostRoutes(app, { db, requireLogin, requireActiveMember: re
    ====================================================== */
 
 app.get('/', (req, res) => res.send("Accounting API is running."));
+
+// 统一将请求体解析错误（畸形 JSON / 超大请求体）返回为 JSON 格式，避免默认 HTML 错误页
+app.use((err, req, res, next) => {
+    if (!err) return next();
+    if (err.type === 'entity.too.large' || err.status === 413 || err.statusCode === 413) {
+        return res.status(413).json({ error: '请求体过大' });
+    }
+    if (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && (err.status === 400 || err.statusCode === 400))) {
+        return res.status(400).json({ error: '请求体不是合法的 JSON 格式' });
+    }
+    return next(err);
+});
 
 const PORT = process.env.PORT || 3001;
 

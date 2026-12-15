@@ -102,10 +102,11 @@ test('还贡候选：自然点数 2-10，不能还王', () => {
     assert.deepEqual(sorted(rules.returnCandidates(hand('BJ sQ sK'))), sorted(hand('sQ sK')), '没有 10 以下时可还任意非王牌');
 });
 
-test('进贡计划：单贡、双下、抗贡', () => {
+test('进贡计划：单贡、双下、头游末游同队不进贡、抗贡', () => {
     const empty = [[], [], [], []];
     assert.deepEqual(rules.planTribute([0, 1, 2, 3], empty, 2), { anti: false, payers: [3], receivers: [0] });
-    assert.deepEqual(rules.planTribute([1, 0, 2, 3], empty, 2), { anti: false, payers: [2], receivers: [1] }, '末游是 2');
+    assert.deepEqual(rules.planTribute([1, 0, 2, 3], empty, 2), { anti: false, payers: [], receivers: [] }, '头游 1 与末游 3 同队（升 1 级）不进贡');
+    assert.deepEqual(rules.planTribute([1, 0, 3, 2], empty, 2), { anti: false, payers: [2], receivers: [1] }, '单下时末游 2 向头游 1 进贡');
     assert.deepEqual(rules.planTribute([0, 2, 1, 3], empty, 2), { anti: false, payers: [1, 3], receivers: [0, 2] });
     const single = [hand('s3'), hand('s4'), hand('s5'), hand('BJ BJ* s6')];
     assert.equal(rules.planTribute([0, 1, 2, 3], single, 2).anti, true, '末游两张大王抗贡');
