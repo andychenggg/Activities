@@ -990,6 +990,18 @@ registerStockPositionCostRoutes(app, { db, requireLogin, requireActiveMember: re
 
 app.get('/', (req, res) => res.send("Accounting API is running."));
 
+// 统一将请求体解析错误（畸形 JSON / 超大请求体）返回为 JSON 格式，避免默认 HTML 错误页
+app.use((err, req, res, next) => {
+    if (!err) return next();
+    if (err.type === 'entity.too.large' || err.status === 413 || err.statusCode === 413) {
+        return res.status(413).json({ error: '请求体过大' });
+    }
+    if (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && (err.status === 400 || err.statusCode === 400))) {
+        return res.status(400).json({ error: '请求体不是合法的 JSON 格式' });
+    }
+    return next(err);
+});
+
 const PORT = process.env.PORT || 3001;
 
 if (require.main === module) {

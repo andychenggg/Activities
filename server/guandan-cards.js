@@ -547,18 +547,39 @@ function generatePlays(hand, level, lead = null) {
 
     // 4. 三带二
     if (wantType('full_house')) {
-        // 预先按自然对子/单张分类，减少内层循环
+        // 副牌对子严格分层：
+        // 1. 恰好 2 张的非级牌（按牌力升序）
+        // 2. 拆三条（恰好 3 张的非级牌，按牌力升序）
+        // 3. 级牌对(2张) -> 级牌三条(3张) -> 对小王 -> 对大王
+        // 4. 炸弹（4 张及以上同点牌，按炸弹张数升序，再按牌力升序）
+        const pairPriority = (pRank, list) => {
+            const val = orderValue(pRank, level);
+            const isLevel = pRank === level;
+            const isJoker = pRank >= RANK_SMALL_JOKER;
+            if (!isLevel && !isJoker && list.length === 2) return [1, 0, val];
+            if (!isLevel && !isJoker && list.length === 3) return [2, 0, val];
+            if (isLevel && list.length === 2) return [3, 0, val];
+            if (isLevel && list.length === 3) return [3, 1, val];
+            if (isJoker) return [3, 2, val];
+            return [4, list.length, val];
+        };
         const naturalPairs = [];
         const naturalSingles = [];
         for (let i = 0; i < NATURAL_RANKS.length; i += 1) {
             const r = NATURAL_RANKS[i];
             const list = byRank.get(r);
             if (!list || list.length === 0) continue;
-            if (list.length >= 2) naturalPairs.push([r, list]);
+            if (list.length >= 2) naturalPairs.push([r, list, pairPriority(r, list)]);
             else naturalSingles.push([r, list]);
         }
-        if (smallJokers.length === 2) naturalPairs.push([RANK_SMALL_JOKER, smallJokers]);
-        if (bigJokers.length === 2) naturalPairs.push([RANK_BIG_JOKER, bigJokers]);
+        if (smallJokers.length === 2) naturalPairs.push([RANK_SMALL_JOKER, smallJokers, pairPriority(RANK_SMALL_JOKER, smallJokers)]);
+        if (bigJokers.length === 2) naturalPairs.push([RANK_BIG_JOKER, bigJokers, pairPriority(RANK_BIG_JOKER, bigJokers)]);
+        naturalPairs.sort((a, b) => a[2][0] - b[2][0] || a[2][1] - b[2][1] || a[2][2] - b[2][2]);
+        naturalSingles.sort((a, b) => {
+            const levelDiff = (a[0] === level ? 1 : 0) - (b[0] === level ? 1 : 0);
+            if (levelDiff !== 0) return levelDiff;
+            return orderValue(a[0], level) - orderValue(b[0], level);
+        });
 
         for (let i = 0; i < NATURAL_RANKS.length; i += 1) {
             const tRank = NATURAL_RANKS[i];
@@ -569,14 +590,14 @@ function generatePlays(hand, level, lead = null) {
             const remW = wTotal - wT;
             const tripleCards = [...tList.slice(0, 3), ...wilds.slice(0, wT)];
 
-            // 优先配现成对子（0 逢人配）
+            // 优先配现成对子（按 1->2->3->4 严格分层，0 额外逢人配）
             const pairEntry = naturalPairs.find(([pRank]) => pRank !== tRank);
             if (pairEntry) {
                 const chosen = [...tripleCards, pairEntry[1][0], pairEntry[1][1]];
                 record(chosen, makeCombo('full_house', chosen, orderValue(tRank, level), level), wT);
                 continue;
             }
-            // 次选 1 张自然牌 + 1 张逢人配（不能配王）
+            // 次选 1 张自然牌 + 1 张逢人配（不能配王，非级牌优先）
             if (remW >= 1) {
                 const singleEntry = naturalSingles.find(([pRank]) => pRank !== tRank);
                 if (singleEntry) {
