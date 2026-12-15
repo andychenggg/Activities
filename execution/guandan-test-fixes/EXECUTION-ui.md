@@ -2,8 +2,8 @@
 
 - **日期**：2026-12-16
 - **工作区**：`/root/code/Activities-fix-guandan-ui`（独立 Git Worktree，主工作区 `/root/code/Activities` 零改动）
-- **分支与基线**：`fix/guandan-ui`，已变基（`git rebase master`）到最新本地 `master`（`5c1a33b`，含后端线 `634fa84` 与 `682ea5f`，未合并 `master`、未 push）
-- **文件边界核查**：`git diff --name-only master..HEAD` 严格仅含允许范围内的前端 UI 文件、指南截图、`docs/USER.md`、本执行文档，以及经协调方明确授权的 `client/index.html`（UI-05 WebKit 移动端视口最小缩放根因修复）；零触碰 `server/*`、`client/src/utils/guandanCards.js` 及 `client/scripts/*`。
+- **分支与基线**：`fix/guandan-ui`，基于最新本地 `master` 基线 **`2dcf649`**（`2dcf64906ab9c827181af9928d878bed35f9d458`，含麻将记分 schema v22 与后端线 `634fa84`、`682ea5f`，未合并 `master`、未 push）
+- **文件边界核查**：`git diff --name-only 2dcf649..HEAD` 严格仅含允许范围内的前端 UI 文件、指南截图、`client/scripts/capture-guandan-guide.cjs`（`f140465` 仅 1 行种子同步）、`docs/USER.md`、本执行文档，以及经协调方明确授权的 `client/index.html`（UI-05 WebKit 移动端视口最小缩放根因修复）；全程零触碰 `server/*` 与 `client/src/utils/guandanCards.js`。
 
 ---
 
@@ -119,7 +119,7 @@
 
 ## 五、基于 `master`（含 `634fa84`）Rebase 与真实新后端双引擎全视口复跑结果
 
-验证环境：变基到最新本地 `master`（`5c1a33b`，含后端 `634fa84` 与 `682ea5f`）后，直接基于本 worktree 真实后端代码在独立进程内启动 Express（监听随机临时端口 `0`）+ 独立临时 SQLite 库（跑完自动清理，零触碰共享 `3002` / `5173` / `server/db-data-dev/` 与生产 `3001`）+ 真实构建产物 `client/dist`，使用 Playwright **Chromium 131 + WebKit 18.2**（含 WebKit 移动端 `isMobile: true, hasTouch: true`）双引擎全量复跑（原始 JSON：`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/verify-report.json`）。
+验证环境：基于最新本地 `master` 基线 `2dcf649`（`2dcf64906ab9c827181af9928d878bed35f9d458`，含麻将记分 schema v22 与后端 `634fa84`、`682ea5f`），直接基于本 worktree 真实后端代码在独立进程内启动 Express（监听随机临时端口 `0`）+ 独立临时 SQLite 库（跑完自动清理，零触碰共享 `3002` / `5173` / `server/db-data-dev/` 与生产 `3001`）+ 真实构建产物 `client/dist`，使用 Playwright **Chromium 131 + WebKit 18.2**（含 WebKit 移动端 `isMobile: true, hasTouch: true`）双引擎全量复跑（原始 JSON：`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/verify-report.json`）。
 
 - **控制台与页面报错**：`console.error = 0`、`pageerror = 0`、`errors = []`。
 - **5 处后端契约 + 规则真实联调结果（全部 0 route mock，直接走真实 `634fa84` 后端）**：
@@ -150,8 +150,66 @@
    - `table.jpg` / `turn.jpg` / `wild-choice.jpg`：左下角红色「配」角标清晰露出、双行固定操作栏含「重选」。
    - `result.jpg` / `tribute.jpg` / `detail.jpg`：全域结算浮层首屏露「准备」、进贡纯内框高亮且无蒙层串色。
    - `return.jpg`：在新版 `634fa84` 后端与 `guandanCards.js` 下，打 5 还贡时 `♠5`/`♣5`/`♦5` 级牌及大牌均准确变暗无高亮，仅 2–10 非级牌带金色内框高亮。
-   - **附注**：因 `682ea5f` 优化了电脑 AI 策略并修复了「头游与末游同队（升 1 级）不进贡」，原 `client/scripts/capture-guandan-guide.cjs` 中硬编码的 `seeded(20261212)` 在新后端下会打出乙队升 1 级（免进贡）导致无法进入 `tribute.jpg`；为严守本次文件边界，本分支未修改 `client/scripts/capture-guandan-guide.cjs`，仅在 scratch 副本中将种子调整为 `20261215`（真实乙队双下）以生成新版指南截图；后续如需脚本直接可重跑，可将脚本内 `seeded(20261212)` 更新为 `seeded(20261215)`。
+   - **提交 `f140465` 补记**：因 `682ea5f` 优化了电脑 AI 策略并修复了「头游与末游同队（升 1 级）不进贡」，原 `client/scripts/capture-guandan-guide.cjs` 第 52 行的 `seeded(20261212)` 在新后端下会打出乙队升 1 级（免进贡）导致无法进入 `tribute.jpg`；随后已在独立提交 **`f140465`**（`f1404653a5b88f8dc225d2e36b668ced266d7459`，`chore: 更新掼蛋指南截图脚本随机种子以稳定触发双下进还贡`）中将 `client/scripts/capture-guandan-guide.cjs` 第 52 行随机种子由 `20261212` 更新为 `20261215`，并实测直跑一键生成 `10/10` 指南图且 `errors []`。
 2. **文档与引导同步**：已更新 `client/src/components/guandan/GuandanGuide.jsx` 与 `docs/USER.md`（rebase 冲突已干净保留主分支新增的麻将记分条目及本次掼蛋新文案），补充头游和末游同队（升 1 级）免进贡、还贡不含红桃逢人配及级牌、左下红「配」角标、重选/反选/点空白区收起/浮层记牌器/暂停遮罩/断线重连轻提示/观战全四家等最新规则与交互说明。
 3. **构建与检查**：
    - `cd client && npm run lint`：**0 errors**（仅 1 条非本任务文件 `PersonTable.jsx` 既有 warning）。
    - `cd client && npm run build`：**通过**（`dist/assets/index-*.js` 正常产出，仅已知 chunk 体积提示）。
+
+---
+
+## 七、复审 5 项补修（基于 `f140465` 的增量提交）
+
+依据复审 Worker A / Worker B 双引擎报告检出的 1 项 WebKit 专属 P2 残留与 4 项 P3 / 文档项，在 `fix/guandan-ui` 分支 `f140465` 之上新增独立提交完成全部 5 项补修，未修改 `server/*` 与 `client/src/utils/guandanCards.js`。
+
+### 1. 补修改动说明
+1. **WebKit 窄竖屏抗贡横幅自然换行零溢出（`client/src/components/guandan/online/GuandanOnlineTable.jsx`）**：
+   - 移除 `[data-testid="anti-tribute-banner"]` 的 `wordBreak: "keep-all"`，改为 `wordBreak: "normal"`、`overflowWrap: "break-word"`、`boxSizing: "border-box"`；
+   - 文案在「本把抗贡」后加入 `<wbr />` 并将「（免进贡，头游首出）」包裹为 `display: "inline-block", maxWidth: "100%"` 行内块：宽屏/横屏仍保持优雅单行，窄竖屏（`375×667`、`390×664`、`390×844`）在 Chromium 与 WebKit 均自动居中折为对称两行（`本把抗贡` / `（免进贡，头游首出）`），零溢出零碰撞。
+2. **结算残牌超 14 张折两排时零遮挡上排「配」角标（`client/src/components/guandan/online/GuandanOnlineTable.jsx`）**：
+   - 结算浮层 `sv.remaining_cards` 的 `<CardRow>` 显式传入 `rowOverlap={0}` 并设置 `rowGap: "3px"`（浮层 `result-seat-list` 本身支持内部纵向滚动），消除下排向上负边距压盖上排牌下半部与左下角红色「配」角标的问题。
+3. **结算「N 秒后自动开下一把」钳制至 ≤ 8 秒、不再偶现 9 秒（`client/src/components/guandan/online/GuandanOnlineTable.jsx`）**：
+   - 核对只读后端 `server/guandan-online-routes.js:55` 确认默认自动开局延迟 `GUANDAN_RESULT_DELAY_MS = 8000`（8 秒）；
+   - 前端新增 `DEFAULT_NEXT_HAND_DELAY_SEC = 8`，同步在 `snapshot.server_now_ms` 校准时刷新 `nowMs` 避免 500ms 采样陈旧偏差，并将 `nextHandSec` 按 `maxNextHandSec`（若未来服务端下发 `snapshot.hand.result_delay_ms` 则优先采用，否则 8 秒）钳制，确保即使存在时钟偏移也不再出现 `9 秒`。
+4. **手牌 `<button>` 补齐 `onClick` 并用 ref 严格防双触发（`client/src/components/guandan/online/GuandanOnlineTable.jsx`）**：
+   - 为手牌 `<PlayingCard>` 传入 `onClick={handleCardClick(card)}`；
+   - 新增 `ignorePointerClickRef` 与 `ignorePointerClickTimerRef`（组件卸载时清理）：在 `handleCardPointerDown`（同时过滤鼠标非左键）置位并在 `handleHandPointerUp` 延迟 400ms 兜底复位；`handleCardClick` 收到紧随真实指针操作（鼠标点选、触控点选、划牌提牌与重复划牌反选）派发的浏览器合成 `click` 时立即消费标记并忽略，而对于非指针激活的原生 `el.click()`（`!isTrusted && detail === 0`）或屏幕阅读器虚拟激活（未先触发 `pointerdown`）则准确执行 `toggleCard`；`handleCardKeyDown` 保持 `Enter`/`Space` `preventDefault()` 与同步清理 ref，且暂停态（`disabled` + `game.paused` 守卫）下全路径不可选。
+5. **同步修订本执行文档（`execution/guandan-test-fixes/EXECUTION-ui.md`）**：
+   - 统一将全文基线 commit 修正为 `2dcf649`（`2dcf64906ab9c827181af9928d878bed35f9d458`）；
+   - 补记提交 `f140465`（更新 `client/scripts/capture-guandan-guide.cjs` 随机种子 `20261212 -> 20261215` 并实测直跑生成 `10/10` 指南图）；
+   - 补记本轮 5 项补修的改动说明、双引擎复测数据及修复前后截图对照。
+
+### 2. Chromium + WebKit 双引擎复测数据与 Lint / Build 结果
+- **隔离运行环境**：本 worktree 真实后端（随机临时端口 + `os.tmpdir()` 全新 SQLite v22 库，`GUANDAN_RESULT_DELAY_MS=8000`）+ 隔离 Vite（`127.0.0.1:5191`，`VITE_API_BASE=/api`、`DEV_ISOLATE_COOKIE=1`），测试后全部自动清理；原始复测 JSON：`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/verify-5fixes-report.json`。
+- **双引擎版本与全局健康度**：Playwright **Chromium `131.0.6778.33`** + **WebKit `18.2`** 全量通过（`ALL PASSED: true`），全程 `0 console.error`、`0 pageerror`、`0` 非预期 HTTP 4xx/5xx、`0` 文档横向溢出。
+- **逐项双引擎实测数据**：
+  1. **补修 1（抗贡横幅 5 视口：`375×667`、`390×664`、`390×844`、`730×335`、`667×375`）**：
+     - **Chromium**：5/5 全通过，`wordBreak: "normal"`、`scrollWidth === clientWidth`（`overflowPx = 0`）、`textInsideBox = true`；`375×667`（`159×37.97px`）与 `390×664`/`390×844`（`174×37.97px`）左/右座间距均为 **`+8.0px`**，`730×335` 为 **`+180.2px`**，`667×375` 为 **`+148.7px`**。
+     - **WebKit**：5/5 全通过，`wordBreak: "normal"`、`scrollWidth === clientWidth`（`overflowPx = 0`，较修复前 `375×667` 溢出 `+18px` 撞右座 `-9.8px` 彻底清零）、`textInsideBox = true`；`375×667`（`159×37.59px`）与 `390×664`/`390×844`（`174×37.59px`）左/右座间距均为 **`+8.0px`**，`730×335` 为 **`+180.2px`**，`667×375` 为 **`+148.7px`**。
+  2. **补修 2（结算 27 张双排残牌 + 上排逢人配「配」角标 + 内部滚动与首屏「准备」）**：
+     - **Chromium & WebKit 5 视口（`730×335`、`667×375`、`375×667`、`390×664`、`390×844`）全通过**：两名输家均持 27 张双排残牌且上排第 1 张为 `♥2` 逢人配，全部 10 组实测上下排纵向间距 **`+3.0px`**（零重叠）、上排红色「配」角标距下排顶边 **`+5.0px`**、距右邻牌 **`+1.0px`**、`elementFromPoint` 命中 **`hitOk = true`**、首屏「准备」按钮 `readyInViewport = true`。
+     - **内部滚动专项验证（极端矮屏溢出态 `390×520` & `730×290`）**：Chromium（`322/352px → scrollTop 30`、`135/168px → scrollTop 33`）与 WebKit（`323/351px → scrollTop 28`、`136/168px → scrollTop 32`）均 `scrollable = true, scrollWorked = true, readyVisible = true`。
+  3. **补修 3（结算 `nextHandSec` 钳制 ≤ 8 秒）**：
+     - **真实后端 8 秒首帧连续采样（25 次 × 100ms）**：Chromium `maxSeen = 8`（`8→5` 序列，0 次出现 `9`），WebKit `maxSeen = 8`（`8→5` 序列，0 次出现 `9`）。
+     - **时钟偏移边界注入**：双引擎均实测 `+8600ms → 8 秒`、`+9400ms → 8 秒`、`+5200ms → 5 秒`、模拟服务端下发 `result_delay_ms = 12000` + `+12600ms → 12 秒`。
+  4. **补修 4（手牌 `<button>` `onClick` + ref 防双触发全 5 条路径）**：
+     - **路径 (a) 鼠标点选 & 移动触控点选**：双引擎桌面单击 `[14] → []`、连续三点 `[15]`；移动端 `isMobile+hasTouch` `tap`（静置 450ms 验证无延迟双触发）`[14] → []`，均 100% 通过。
+     - **路径 (b) 划牌提牌 & 重复划牌反选**：双引擎桌面鼠标与移动合成触控划过 `♠K+♥K` 均准确选中 `[47, 46]`，重复划过同一对子反选清空 `[]`（0 `NotFoundError`），且划牌后 0ms 立即调用 `el.click()` 仍精准生效不被陈旧 ref 吞掉。
+     - **路径 (c) 原生 `el.click()` & 读屏无 pointer `click`**：双引擎 `el.click()` 均 `[14] → []`，`MouseEvent('click', { detail: 0 })` 均 `[15] → []`。
+     - **路径 (d) 键盘 `Enter` / `Space`**：双引擎 `Enter` 均 `[14] → []`、`Space` 均 `[14] → []`，零双触发。
+     - **路径 (e) 暂停态全路径拦截**：双引擎暂停后全部手牌 `disabled = true`，指针事件、`el.click()`、`Enter`/`Space` 全部选中数为 `[]`，0 个 409；点击「继续打牌」恢复后 `el.click()` 立即恢复可用 `[14]`。
+     - **关键回归**：移动端 `390×844` 双引擎操作栏高度恒为 `70px`、手牌逢人配角标完整可见、`docOverflowX = 0`。
+- **Lint & Build（本轮补修后重新验证）**：
+  - `cd client && npm run lint`：exit 0，**0 errors**（仅 1 条非本任务文件 `PersonTable.jsx:75:5` 既有 warning）。
+  - `cd client && npm run build`：exit 0，1315 modules，`8.48s`，产出 `dist/assets/index-B06Jh1Md.js`（仅已知单 chunk > 500 kB 提示）。
+
+### 3. 复审 5 项修复前后截图绝对路径对照（均已 `read_file` 肉眼复核）
+- 修复后截图持久化目录：`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/`
+
+| 补修项 | 修复前截图 / 证据 | 修复后截图（Chromium + WebKit） | 验收结论 |
+|---|---|---|---|
+| 1. WebKit 窄竖屏抗贡横幅换行零碰撞 | `/root/.orca/agy-sessions/34eb94f3c5a47d6fedc2b6fad96db2f8/brain/42196850-7837-4f25-96a2-46bcd73cf220/scratch/guandan-ui-review/worker-b/screenshots/ui10_wk_anti_tribute_375x667.png`<br>`/root/.orca/agy-sessions/34eb94f3c5a47d6fedc2b6fad96db2f8/brain/42196850-7837-4f25-96a2-46bcd73cf220/scratch/guandan-ui-review/worker-b/screenshots/ui10_wk_anti_tribute_390x844.png`<br>`/root/.orca/agy-sessions/34eb94f3c5a47d6fedc2b6fad96db2f8/brain/42196850-7837-4f25-96a2-46bcd73cf220/scratch/guandan-ui-review/worker-a/matrix/screenshots/s3_webkit_375x667_06_anti_tribute_issue.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix1_anti_tribute_webkit_375x667.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix1_anti_tribute_webkit_390x664.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix1_anti_tribute_webkit_390x844.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix1_anti_tribute_webkit_730x335.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix1_anti_tribute_chromium_375x667.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix1_anti_tribute_chromium_390x844.png` | 双引擎 5 视口均 `scrollW === clientW`，窄竖屏对称双行居中且左右座间距 `+8.0px` |
+| 2. 结算 >14 张双排残牌零遮挡上排「配」角标 | `/root/.orca/agy-sessions/34eb94f3c5a47d6fedc2b6fad96db2f8/brain/42196850-7837-4f25-96a2-46bcd73cf220/scratch/guandan-ui-review/worker-a/matrix/screenshots/s3_chromium_730x335_09_upgrade_settled_base.png`<br>`/root/.orca/agy-sessions/34eb94f3c5a47d6fedc2b6fad96db2f8/brain/42196850-7837-4f25-96a2-46bcd73cf220/scratch/guandan-ui-review/worker-a/matrix/screenshots/s3_webkit_730x335_09_upgrade_settled_base.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix2_result_27wild_chromium_730x335.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix2_result_27wild_webkit_730x335.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix2_result_27wild_webkit_667x375.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix2_result_27wild_webkit_375x667.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix2_result_27wild_chromium_390x664.png` | 双引擎 27 张两排间距 `+3.0px`，上排红「配」距下排 `+5.0px` 完整可见，内部滚动与「准备」按钮正常 |
+| 3. 结算 `nextHandSec` 钳制 ≤ 8 秒（不现 9 秒） | Worker B JSON 实测证据：`worker-b/results/merged_chromium.json:222`、`merged_webkit.json:222`（刚结算偶现 `9 秒后自动开下一把`） | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix3_next_hand_8600ms_chromium_390x664.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix3_next_hand_8600ms_webkit_390x664.png` | 真实 8 秒连续采样 `max=8`，`+8600ms`/`+9400ms` 均钳制为 `8 秒后自动开下一把` |
+| 4. 手牌 `onClick` + ref 防双触发全 5 条路径 | Worker B JSON 实测证据：`worker-b/results/part1_chromium.json:136-140`、`part1_webkit.json:136-140`（`pressedAfterDomClick: "false"`） | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix4_dom_click_chromium_1280x800.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix4_dom_click_webkit_1280x800.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix4_swipe_pair_webkit_1280x800.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix4_mobile_interaction_webkit_390x844.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix4_paused_blocked_webkit_1280x800.png` | 鼠标/触控点选、划牌/反选、原生 `el.click()`、键盘 `Enter`/`Space`、暂停拦截 5 路径双引擎 100% 通过 |
+| 5. `EXECUTION-ui.md` 基线与补修记录同步 | `execution/guandan-test-fixes/EXECUTION-ui.md`（原基线误写 `5c1a33b`、未记 `f140465`） | `execution/guandan-test-fixes/EXECUTION-ui.md`（已统一修正基线 `2dcf649`、补记 `f140465` 及本轮 5 项复测与截图对照） | 文档与代码提交历史、实测数据 100% 一致 |

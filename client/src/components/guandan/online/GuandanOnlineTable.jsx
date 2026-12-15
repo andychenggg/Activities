@@ -40,6 +40,7 @@ import GuandanLobby from "./GuandanLobby";
 import PlayingCard, { CardRow } from "./PlayingCard";
 
 const FINISH_LABELS = { 1: "头游", 2: "二游", 3: "三游", 4: "末游" };
+const DEFAULT_NEXT_HAND_DELAY_SEC = 8;
 const teamOf = (seat) => seat % 2;
 
 function seatLastMove(history, seatIndex) {
@@ -219,6 +220,8 @@ export default function GuandanOnlineTable({
     const [swipePreview, setSwipePreview] = useState([]);
     const swipeRef = useRef({ active: false, startCard: null, moved: false, cards: [] });
     const pointerUpHandlerRef = useRef(null);
+    const ignorePointerClickRef = useRef(false);
+    const ignorePointerClickTimerRef = useRef(null);
     const shortLandscape = useMediaQuery("(min-width: 620px) and (max-height: 460px)");
     const isNarrowPortrait = useMediaQuery("(max-width: 599.95px)");
 
@@ -234,7 +237,9 @@ export default function GuandanOnlineTable({
     // 校准服务端时间与本地时钟偏移
     useEffect(() => {
         if (snapshot.server_now_ms) {
-            setClockOffset(Number(snapshot.server_now_ms) - Date.now());
+            const localNow = Date.now();
+            setNowMs(localNow);
+            setClockOffset(Number(snapshot.server_now_ms) - localNow);
         }
     }, [snapshot.server_now_ms]);
 
@@ -309,6 +314,10 @@ export default function GuandanOnlineTable({
         return () => {
             window.removeEventListener("pointerup", onWinUp);
             window.removeEventListener("pointercancel", onWinUp);
+            if (ignorePointerClickTimerRef.current) {
+                window.clearTimeout(ignorePointerClickTimerRef.current);
+                ignorePointerClickTimerRef.current = null;
+            }
         };
     }, []);
 
@@ -413,8 +422,14 @@ export default function GuandanOnlineTable({
     const deadlineLeftSec = rawDeadlineLeftSec !== null && maxTurnSec !== null
         ? Math.min(maxTurnSec, rawDeadlineLeftSec)
         : rawDeadlineLeftSec;
-    const nextHandSec = snapshot.hand?.next_hand_at_ms && !game.paused
+    const maxNextHandSec = Number(snapshot.hand?.result_delay_ms) > 0
+        ? Math.ceil(Number(snapshot.hand.result_delay_ms) / 1000)
+        : DEFAULT_NEXT_HAND_DELAY_SEC;
+    const rawNextHandSec = snapshot.hand?.next_hand_at_ms && !game.paused
         ? Math.max(0, Math.ceil((snapshot.hand.next_hand_at_ms - effectiveNow) / 1000))
+        : null;
+    const nextHandSec = rawNextHandSec !== null
+        ? Math.min(maxNextHandSec, rawNextHandSec)
         : null;
 
     const myTeam = isSeated ? teamOf(viewerSeat) : 0;
@@ -469,8 +484,32 @@ export default function GuandanOnlineTable({
         setSelected(prev => (prev.includes(cardId) ? prev.filter(id => id !== cardId) : [...prev, cardId]));
     };
 
+    const clearIgnorePointerClick = () => {
+        ignorePointerClickRef.current = false;
+        if (ignorePointerClickTimerRef.current) {
+            window.clearTimeout(ignorePointerClickTimerRef.current);
+            ignorePointerClickTimerRef.current = null;
+        }
+    };
+
+    const scheduleClearIgnorePointerClick = () => {
+        if (ignorePointerClickTimerRef.current) {
+            window.clearTimeout(ignorePointerClickTimerRef.current);
+        }
+        ignorePointerClickTimerRef.current = window.setTimeout(() => {
+            ignorePointerClickRef.current = false;
+            ignorePointerClickTimerRef.current = null;
+        }, 400);
+    };
+
     const handleCardPointerDown = (cardId) => (event) => {
         if (!isSeated || game.status !== "playing" || game.paused) return;
+        if (event.pointerType === "mouse" && event.button !== 0) return;
+        if (ignorePointerClickTimerRef.current) {
+            window.clearTimeout(ignorePointerClickTimerRef.current);
+            ignorePointerClickTimerRef.current = null;
+        }
+        ignorePointerClickRef.current = true;
         try {
             event.currentTarget.setPointerCapture?.(event.pointerId);
         } catch {
@@ -499,6 +538,7 @@ export default function GuandanOnlineTable({
         const { moved, startCard, cards } = swipeRef.current;
         swipeRef.current = { active: false, startCard: null, moved: false, cards: [] };
         setSwipePreview([]);
+        scheduleClearIgnorePointerClick();
         if (game.paused) return;
 
         if (!moved || cards.length <= 1) {
@@ -522,9 +562,22 @@ export default function GuandanOnlineTable({
     };
     pointerUpHandlerRef.current = handleHandPointerUp;
 
+    const handleCardClick = (cardId) => (event) => {
+        if (ignorePointerClickRef.current) {
+            // 屏蔽紧随 pointerdown/pointerup（单点或划牌）派发的浏览器合成 click，防止双触发或误反选；
+            // 若前一次划牌未在按钮上产生 click、紧接着通过 DOM el.click() 触发（!isTrusted && detail === 0），则放行。
+            const isProgrammaticClick = !event.nativeEvent?.isTrusted && event.detail === 0;
+            clearIgnorePointerClick();
+            if (!isProgrammaticClick) return;
+        }
+        if (!isSeated || game.status !== "playing" || game.paused) return;
+        toggleCard(cardId);
+    };
+
     const handleCardKeyDown = (cardId) => (event) => {
         if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
+            clearIgnorePointerClick();
             if (!isSeated || game.status !== "playing" || game.paused) return;
             toggleCard(cardId);
         }
@@ -1055,12 +1108,14 @@ export default function GuandanOnlineTable({
                                                 fontSize: shortLandscape ? 11.5 : 12,
                                                 lineHeight: 1.35,
                                                 maxWidth: "100%",
+                                                boxSizing: "border-box",
                                                 textAlign: "center",
                                                 whiteSpace: "normal",
-                                                wordBreak: "keep-all",
+                                                wordBreak: "normal",
+                                                overflowWrap: "break-word",
                                             }}
                                         >
-                                            本把抗贡（免进贡，头游首出）
+                                            本把抗贡<wbr /><Box component="span" sx={{ display: "inline-block", maxWidth: "100%" }}>（免进贡，头游首出）</Box>
                                         </Box>
                                     )}
                                     {displayLead ? (
@@ -1299,6 +1354,7 @@ export default function GuandanOnlineTable({
                                                         highlight={isCandidate}
                                                         dimmed={isTributeOrReturnTurn && !isCandidate}
                                                         onPointerDown={handleCardPointerDown(card)}
+                                                        onClick={handleCardClick(card)}
                                                         onKeyDown={handleCardKeyDown(card)}
                                                         sx={{ ml: idx === 0 ? 0 : `-${handOverlapPx}px` }}
                                                     />
@@ -1459,7 +1515,7 @@ export default function GuandanOnlineTable({
                                             {!sv ? (
                                                 <Typography sx={{ fontSize: 11, color: "#94a3b8" }}>未开局</Typography>
                                             ) : sv.remaining_cards?.length > 0 ? (
-                                                <CardRow cards={sv.remaining_cards} size="xs" overlap={0.54} fit maxPerRow={14} level={level} sx={{ width: "100%", justifyContent: "flex-start" }} />
+                                                <CardRow cards={sv.remaining_cards} size="xs" overlap={0.54} rowOverlap={0} fit maxPerRow={14} level={level} sx={{ width: "100%", justifyContent: "flex-start", rowGap: "3px" }} />
                                             ) : isSeatFinished ? (
                                                 <Typography sx={{ fontSize: 11, color: "#94a3b8" }}>已出完</Typography>
                                             ) : (
