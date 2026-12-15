@@ -2,8 +2,8 @@
 
 - **日期**：2026-12-16
 - **工作区**：`/root/code/Activities-fix-guandan-ui`（独立 Git Worktree，主工作区 `/root/code/Activities` 零改动）
-- **分支与基线**：`fix/guandan-ui`，基于最新本地 `master` 基线 **`2dcf649`**（`2dcf64906ab9c827181af9928d878bed35f9d458`，含麻将记分 schema v22 与后端线 `634fa84`、`682ea5f`，未合并 `master`、未 push）
-- **文件边界核查**：`git diff --name-only 2dcf649..HEAD` 严格仅含允许范围内的前端 UI 文件、指南截图、`client/scripts/capture-guandan-guide.cjs`（`f140465` 仅 1 行种子同步）、`docs/USER.md`、本执行文档，以及经协调方明确授权的 `client/index.html`（UI-05 WebKit 移动端视口最小缩放根因修复）；全程零触碰 `server/*` 与 `client/src/utils/guandanCards.js`。
+- **分支与基线**：`fix/guandan-ui`，已变基至最新本地 `master` 基线 **`d374602`**（`d37460228d34d970c65f979b2ada61a0b87dd30b`，含麻将记分 schema v22、后端线 `634fa84`/`682ea5f`、用户设置体验修复、掼蛋新进贡规则 `0821db6` 及指南文档修正 `d0d1ce4`；未合并 `master`、未 push）
+- **文件边界核查**：`git diff --name-only d374602..HEAD` 严格仅含允许范围内的前端 UI 文件、指南截图、`client/scripts/capture-guandan-guide.cjs`（仅 1 行种子同步）、`docs/USER.md`、本执行文档，以及经协调方明确授权的 `client/index.html`（UI-05 WebKit 移动端视口最小缩放根因修复）；全程零触碰 `server/*` 与 `client/src/utils/guandanCards.js`。
 
 ---
 
@@ -213,3 +213,54 @@
 | 3. 结算 `nextHandSec` 钳制 ≤ 8 秒（不现 9 秒） | Worker B JSON 实测证据：`worker-b/results/merged_chromium.json:222`、`merged_webkit.json:222`（刚结算偶现 `9 秒后自动开下一把`） | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix3_next_hand_8600ms_chromium_390x664.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix3_next_hand_8600ms_webkit_390x664.png` | 真实 8 秒连续采样 `max=8`，`+8600ms`/`+9400ms` 均钳制为 `8 秒后自动开下一把` |
 | 4. 手牌 `onClick` + ref 防双触发全 5 条路径 | Worker B JSON 实测证据：`worker-b/results/part1_chromium.json:136-140`、`part1_webkit.json:136-140`（`pressedAfterDomClick: "false"`） | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix4_dom_click_chromium_1280x800.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix4_dom_click_webkit_1280x800.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix4_swipe_pair_webkit_1280x800.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix4_mobile_interaction_webkit_390x844.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-review-fixes-shots/fix4_paused_blocked_webkit_1280x800.png` | 鼠标/触控点选、划牌/反选、原生 `el.click()`、键盘 `Enter`/`Space`、暂停拦截 5 路径双引擎 100% 通过 |
 | 5. `EXECUTION-ui.md` 基线与补修记录同步 | `execution/guandan-test-fixes/EXECUTION-ui.md`（原基线误写 `5c1a33b`、未记 `f140465`） | `execution/guandan-test-fixes/EXECUTION-ui.md`（已统一修正基线 `2dcf649`、补记 `f140465` 及本轮 5 项复测与截图对照） | 文档与代码提交历史、实测数据 100% 一致 |
+
+---
+
+## 八、变基至最新 `master`（`d374602`）与 Chromium + WebKit 全板块复测
+
+### 1. Rebase 与冲突解决明细
+- **目标基线**：`master` = `d374602`（`d37460228d34d970c65f979b2ada61a0b87dd30b`），涵盖 `0821db6`（头游和末游同队升 1 级时由对方三游向头游单贡、抗贡仅看本次进贡方）、`d0d1ce4`（按新规则更新掼蛋指南与用户文档）、`81647f4`/`c49ae21`/`6e57b6a`（用户设置体验修复与记牌器/指南偏好持久化）及 `bda924d` 等提交。
+- **冲突解决原则**：
+  1. 进贡 / 抗贡规则逻辑与文案一律以 `master`（`0821db6` / `d0d1ce4` / `d374602`）为准，彻底清除旧的「头游和末游同队不进贡」残留；
+  2. `master` 上的所有新改动完整保留；
+  3. `fix/guandan-ui` 全部前端 UI 修复（原清单、5 项契约、11 项双引擎修复、复审 5 项补修）100% 完整保留，且全程零触碰 `server/*` 与 `client/src/utils/guandanCards.js`。
+- **逐文件冲突处理**：
+  - `client/src/pages/GuandanHome.jsx`：自动无冲突合并，同时保留 `master` 的 `GUIDE_PREF_KEYS`/`readGuidePref`/`writeGuidePref` 折叠记忆与本分支卡片标题 `<Stack useFlexGap>`；
+  - `client/src/components/guandan/online/GuandanOnlineTable.jsx`（2 处冲突）：保留 `master` 的 `readCounterPref("guandan", true)` / `writeCounterPref("guandan", next)` 记牌器显隐持久化，同时 100% 保留本分支全部状态与 UI 修复（`counterExpanded` 浮层、`aria-label="收起记牌器 / 展开记牌器"`、复审 5 项补修等）；
+  - `client/src/components/guandan/GuandanGuide.jsx`（3 处冲突）：`UPGRADE_AND_TRIBUTE` 进贡/还贡/抗贡规则、`STEPS` 进贡/还贡步骤与 `FAQ_ITEMS` 进贡/抗贡/还贡答疑 100% 采用 `d0d1ce4` 新规则文案，同时保留本分支的「牌面左下角标着红色「配」字」及「进行中点「进入牌桌」随时回到牌桌」两处 UI 同步；
+  - `docs/USER.md`（1 处冲突）：保留 `master` 的全部用户设置/管理员/锄大D/德扑等文档更新及 `d0d1ce4` 掼蛋进贡/还贡/抗贡新规则与「显示/隐藏状态本机会记住」，融合本分支的左下角红「配」、接风提示及牌桌操作 UI 更新（划牌反选、重选、点空白收起、浮层记牌器、暂停遮罩、断网轻提示、观战四家）。
+
+### 2. 指南截图与截图脚本核查
+- 在变基后的隔离临时后端（新规则 `d374602`）+ 隔离 Vite 端口 `GUIDE_PORT=5193` 下直接运行 `client/scripts/capture-guandan-guide.cjs`：
+  - 原有固定种子 `20261215` 在 `0821db6` 新规则下仍 100% 稳定触发第 1 局乙队双下进贡与第 2 局甲队收贡还贡，一键生成全部 `10/10` 指南截图且 `errors []`。
+  - 逐张 `read_file` 人工核验全部 10 张截图（重点核查 `tribute.jpg`、`return.jpg`、`result.jpg`、`table.jpg`、`detail.jpg`、`wild-choice.jpg`）：所有截图均准确反映当前新规则与全部 UI 修复（左下红「配」、纯内框高亮、打 5 还贡排除级牌、全域结算浮层首屏见「准备」），无旧规则文案或画面偏差；其中 7 张与原图 md5 逐字节一致，仅 `result.jpg`/`detail.jpg`/`wild-choice.jpg` 存在运行时间戳/倒计时 1 秒抖动，无需替换引入冗余二进制 diff。
+
+### 3. Lint、Build 与 Chromium + WebKit 双引擎复测数据
+- **Lint & Build**：
+  - `cd client && npm run lint`：exit 0，**0 errors**（仅 1 条非本任务文件 `PersonTable.jsx:75:5` 既有 warning）；
+  - `cd client && npm run build`：exit 0，1319 modules，`8.05s`，产出 `dist/assets/index-DK-yMemn.js`（仅已知单 chunk > 500 kB 提示）。
+- **隔离测试环境与产出**：
+  - 本 worktree 真实 `d374602` 后端（随机临时端口 + `os.tmpdir()` 新建 SQLite v22 库，`GUANDAN_RESULT_DELAY_MS=8000`）+ 隔离 Vite（`127.0.0.1:5194`，`VITE_API_BASE=/api`、`DEV_ISOLATE_COOKIE=1`），测试后全部自动清理；
+  - 复测报告与 44 张双引擎截图目录：`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-rebase-d374602-shots/`（汇总报告 `verify-report.json`，**`allPassed: true`**）；
+  - 双引擎版本：**Chromium `131.0.6778.33`** + **WebKit `18.2`**，全程 **0 `console.error`**、**0 `pageerror`**、**0 HTTP 4xx/5xx**。
+- **6 大板块双引擎实测结果（关键截图均已 `read_file` 肉眼确认）**：
+  1. **进贡（新规则单贡 + 双下进贡）**：
+     - 新规则头游和末游同队 `[1, 2, 0, 3]` 升 1 级打 3 后，真实后端进入 `phase: "tribute"` 且 `payers: [0]`（对方三游单贡）、`receivers: [1]`；双引擎下均仅大王带纯内框高亮（`overflowHighlight: false`）、`♥3` 左下「配」露出且点击弹出「红桃级牌（逢人配）不能进贡…」、点非最大牌弹出原因提示、选大王真实提交单贡成功；
+     - 常规双下 `[1, 3, 2, 0]` 升 3 级打 5：`payers: [0, 2]`，双引擎纯内框高亮无外溢、点击非候选牌均准确弹出原因提示。
+  2. **还贡（28 张单排无塌陷 + `returnCandidates(hand, level)`）**：
+     - 真实双下打 5 级收贡后持 **28 张**手牌，双引擎在 `730×335` / `667×375` / `844×390` 全 6 组均 `cardCount: 28`、`handRowCount: 1`、`overflowX: 0`（`730×335` 牌桌主体高 Chromium `158.3px` / WebKit `158.6px`，零塌陷）；
+     - `♥5`（逢人配）及 `♠5/♣5/♦5`（本把级牌）均无高亮，`10` 与 `3` 高亮；`390×664` 点击 `♥5`、`♠5` 分别弹出精准原因提示且「还贡」按钮禁用，点选 `♦3` 真实提交还贡成功回到 27 张。
+  3. **抗贡（新规则单贡抗贡 + 窄竖屏零溢出零碰撞）**：
+     - 验证新规则头游+末游同队单贡时唯一进贡人持双大王自动抗贡（`anti: true, current_seat: 1`），且同队分持双大王时不抗贡（`anti: false`）；
+     - 双引擎在 `375×667`、`390×664`、`390×844`、`730×335` 全 8 组均 `wordBreak: "normal"`、`scrollWidth === clientWidth`（`overflowPx: 0`）、`docOverflowX: 0`，窄竖屏左右座间距均为 **`+8.0px`**（`730×335` 为 **`+180.2px`**），零碰撞。
+  4. **结算（27 张双排 `rowOverlap={0}` + `nextHandSec <= 8` + `abandoned` + 打 A 未过 & 过 A 获胜）**：
+     - 27 张双排残牌双引擎 × 4 视口（`730×335`、`667×375`、`375×667`、`390×664`）全 8 组：`rowGap: +3.0px`、上排 `♥2` 红「配」距下排 `+5.0px`、距右邻牌 `+1.0px`、`hitOk: true`、`overlayFitsViewport: true`、`readyInViewport: true`；
+     - `nextHandSec` 真实 8 秒采样 Chromium `maxSeenSec = 8`（`[8, 7]`）、WebKit `maxSeenSec = 8`（`[8, 7, 6]`），`+9400ms` 偏移注入双引擎均钳制为 `8`；
+     - 中途结束 `abandoned` 双引擎均准确显示「本把中途结束，未计入升级」「已出完」「未完」「中途结束 · 剩 27 张」；
+     - 真实打 A 流程双引擎均准确渲染「打 A 未过（队友末游），继续打 A」、打 A 过后由对方三游 `[3]` 单贡（抗贡）、过 A 获胜「整局结束 · 甲队过 A 获胜！ / 过 A 成功」（无「升 3 级」），详情页 `enterTableCount = 0`。
+  5. **指南页（`GuandanGuide`）**：
+     - 双引擎 4 分类切换正常、10/10 截图加载成功（`complete && naturalWidth > 0`），规则/步骤/FAQ 文案与 `d0d1ce4` 100% 一致，保留左下角红「配」与「进行中点『进入牌桌』」，无任何旧「无需进贡 / 谁都不用进贡 / 时不进贡」残留。
+  6. **解冲突回归**：
+     - `GuandanHome`：`useFlexGap`（`rowGap: 8px, columnGap: 8px`）与 `master` `guidePref` 刷新记忆均正常；
+     - `GuandanOnlineTable`：`master` 记牌器持久化（`scorehub:guandan-counter = "off"` 刷新保持隐藏）、浮层展开 `feltDelta = 0`、手牌原生 `el.click()` / 指针点选 / 键盘 `Enter`+`Space` 零双触发、划牌选对与重复划牌反选清空、暂停防误触遮罩全锁定零 409 均通过；
+     - `GuandanOnlinePublic`：已登录未入座观战展示 1 号位，点击返回及 `game_path: null` 兜底均正确跳回 `/games/guandan` 且目标页完整加载无报错。
