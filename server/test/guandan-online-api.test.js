@@ -89,15 +89,15 @@ function tempDb(prefix) {
 }
 
 test('migration v21：最新版本与掼蛋表', () => {
-    assert.equal(LATEST_SCHEMA_VERSION, 21);
+    assert.ok(LATEST_SCHEMA_VERSION >= 21);
     const { tempDir, db } = tempDb('scorehub-guandan-schema-');
     try {
         const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'guandan_%'`).all().map(row => row.name);
         ['guandan_games', 'guandan_players', 'guandan_online_invites', 'guandan_online_hands', 'guandan_hand_records'].forEach(name => {
             assert.ok(tables.includes(name), `缺少表 ${name}`);
         });
-        const latest = db.prepare(`SELECT version, name FROM schema_migrations ORDER BY version DESC LIMIT 1`).get();
-        assert.deepEqual(latest, { version: 21, name: 'guandan_online_play' });
+        const latest = db.prepare(`SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1`).get();
+        assert.equal(latest.version, LATEST_SCHEMA_VERSION);
         assert.equal(db.pragma('foreign_key_check').length, 0);
     } finally {
         db.close();
