@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const {
@@ -200,54 +201,82 @@ test('recomputePlayersFromLedger maintains negative balances and strict conserva
     );
 });
 
-test('computeTransfers yields optimal minimal transfers and matches accountingSettlement.buildTransferPlan (AC-22)', async () => {
-    const settlementMod = await import(
-        pathToFileURL(path.resolve(__dirname, '../../client/src/utils/accountingSettlement.js')).href
-    );
+const CLIENT_SETTLEMENT_FILE = path.join(__dirname, '../../client/src/utils/accountingSettlement.js');
+// 发布预检只把 server 目录挂进容器，没有挂载 client 目录时跳过前端平账交叉比对
+const skipClientSettlement = fs.existsSync(CLIENT_SETTLEMENT_FILE)
+    ? false
+    : '只挂载了 server 目录，找不到前端 accountingSettlement.js';
 
+test('computeTransfers yields optimal minimal transfers and matches accountingSettlement.buildTransferPlan (AC-22)', async (t) => {
     const cases = [
         // 4 人对称配对 [-30, -10, +30, +10] 严格 2 笔
-        [
-            { seat_index: 0, name: '东', initial_buy_in: 100, total_buy_in: 100, current_chips: 70 },
-            { seat_index: 1, name: '南', initial_buy_in: 100, total_buy_in: 100, current_chips: 90 },
-            { seat_index: 2, name: '西', initial_buy_in: 100, total_buy_in: 100, current_chips: 130 },
-            { seat_index: 3, name: '北', initial_buy_in: 100, total_buy_in: 100, current_chips: 110 },
-        ],
+        {
+            players: [
+                { seat_index: 0, name: '东', initial_buy_in: 100, total_buy_in: 100, current_chips: 70 },
+                { seat_index: 1, name: '南', initial_buy_in: 100, total_buy_in: 100, current_chips: 90 },
+                { seat_index: 2, name: '西', initial_buy_in: 100, total_buy_in: 100, current_chips: 130 },
+                { seat_index: 3, name: '北', initial_buy_in: 100, total_buy_in: 100, current_chips: 110 },
+            ],
+            expectedTransfers: [
+                { from_seat: 0, from: '东', to_seat: 2, to: '西', amount: 30 },
+                { from_seat: 1, from: '南', to_seat: 3, to: '北', amount: 10 },
+            ],
+        },
         // AC-22 A 模式筹码（含补码与负利润）
-        [
-            { seat_index: 0, name: '东家', initial_buy_in: 100, total_buy_in: 100, current_chips: 273 },
-            { seat_index: 1, name: '南家', initial_buy_in: 100, total_buy_in: 100, current_chips: 95 },
-            { seat_index: 2, name: '西家', initial_buy_in: 100, total_buy_in: 200, current_chips: 49 },
-            { seat_index: 3, name: '北家', initial_buy_in: 100, total_buy_in: 100, current_chips: 83 },
-        ],
+        {
+            players: [
+                { seat_index: 0, name: '东家', initial_buy_in: 100, total_buy_in: 100, current_chips: 273 },
+                { seat_index: 1, name: '南家', initial_buy_in: 100, total_buy_in: 100, current_chips: 95 },
+                { seat_index: 2, name: '西家', initial_buy_in: 100, total_buy_in: 200, current_chips: 49 },
+                { seat_index: 3, name: '北家', initial_buy_in: 100, total_buy_in: 100, current_chips: 83 },
+            ],
+            expectedTransfers: [
+                { from_seat: 2, from: '西家', to_seat: 0, to: '东家', amount: 151 },
+                { from_seat: 3, from: '北家', to_seat: 0, to: '东家', amount: 17 },
+                { from_seat: 1, from: '南家', to_seat: 0, to: '东家', amount: 5 },
+            ],
+        },
         // 负余额终局
-        [
-            { seat_index: 0, name: '东', initial_buy_in: 100, total_buy_in: 100, current_chips: 250 },
-            { seat_index: 1, name: '南', initial_buy_in: 100, total_buy_in: 100, current_chips: -50 },
-            { seat_index: 2, name: '西', initial_buy_in: 100, total_buy_in: 100, current_chips: 100 },
-        ],
+        {
+            players: [
+                { seat_index: 0, name: '东', initial_buy_in: 100, total_buy_in: 100, current_chips: 250 },
+                { seat_index: 1, name: '南', initial_buy_in: 100, total_buy_in: 100, current_chips: -50 },
+                { seat_index: 2, name: '西', initial_buy_in: 100, total_buy_in: 100, current_chips: 100 },
+            ],
+            expectedTransfers: [
+                { from_seat: 1, from: '南', to_seat: 0, to: '东', amount: 150 },
+            ],
+        },
     ];
 
-    // 验证对称配对恰好 2 笔
-    const symTransfers = computeTransfers(cases[0]);
-    assert.equal(symTransfers.length, 2);
-    assert.deepEqual(symTransfers, [
-        { from_seat: 0, from: '东', to_seat: 2, to: '西', amount: 30 },
-        { from_seat: 1, from: '南', to_seat: 3, to: '北', amount: 10 },
-    ]);
+    await t.test('computeTransfers yields optimal minimal transfers', () => {
+        // 验证对称配对恰好 2 笔
+        const symTransfers = computeTransfers(cases[0].players);
+        assert.equal(symTransfers.length, 2);
+        assert.deepEqual(symTransfers, cases[0].expectedTransfers);
 
-    for (const players of cases) {
-        const settlement = buildSettlement(players);
-        const expected = settlementMod.buildTransferPlan({
-            persons: settlement.players.map(p => ({
-                name: p.name,
-                total_spent: p.current_chips,
-                should_pay: p.total_buy_in,
-            })),
-        });
-        const actual = settlement.transfers.map(t => ({ from: t.from, to: t.to, amount: t.amount }));
-        assert.deepEqual(actual, expected);
-        assert.ok(settlement.transfers.length <= players.length - 1);
-        assert.equal(/yuan|money|currency|rate|price/i.test(JSON.stringify(settlement)), false);
-    }
+        for (const { players, expectedTransfers } of cases) {
+            assert.deepEqual(computeTransfers(players), expectedTransfers);
+            const settlement = buildSettlement(players);
+            assert.deepEqual(settlement.transfers, expectedTransfers);
+            assert.ok(settlement.transfers.length <= players.length - 1);
+            assert.equal(/yuan|money|currency|rate|price/i.test(JSON.stringify(settlement)), false);
+        }
+    });
+
+    await t.test('matches accountingSettlement.buildTransferPlan', { skip: skipClientSettlement }, async () => {
+        const settlementMod = await import(pathToFileURL(CLIENT_SETTLEMENT_FILE).href);
+        for (const { players } of cases) {
+            const settlement = buildSettlement(players);
+            const expected = settlementMod.buildTransferPlan({
+                persons: settlement.players.map(p => ({
+                    name: p.name,
+                    total_spent: p.current_chips,
+                    should_pay: p.total_buy_in,
+                })),
+            });
+            const actual = settlement.transfers.map(item => ({ from: item.from, to: item.to, amount: item.amount }));
+            assert.deepEqual(actual, expected);
+        }
+    });
 });
