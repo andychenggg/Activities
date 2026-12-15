@@ -447,9 +447,7 @@ $$\sum_{s=0}^{N-1} (\text{current\_chips}_s - \text{total\_buy\_in}_s) === 0 \qu
   "recordMode": "host_only",
   "seatCount": 4,
   "initialBuyIn": 100,
-  "playerNames": ["小明", "小红", "小刚", "小强"],
-  "baseScore": 1,
-  "scoreCap": 32
+  "playerNames": ["小明", "小红", "小刚", "小强"]
 }
 ```
 
@@ -460,9 +458,7 @@ $$\sum_{s=0}^{N-1} (\text{current\_chips}_s - \text{total\_buy\_in}_s) === 0 \qu
   "recordMode": "multi_confirm",
   "seatCount": 4,
   "initialBuyIn": 100,
-  "allowGuests": true,
-  "baseScore": 2,
-  "scoreCap": 64
+  "allowGuests": true
 }
 ```
 - 参数规则：
@@ -471,8 +467,6 @@ $$\sum_{s=0}^{N-1} (\text{current\_chips}_s - \text{total\_buy\_in}_s) === 0 \qu
   - `seatCount`：默认 `4`，仅允许整数 `3 | 4`（2 或 5 一律 400）。
   - `initialBuyIn`：必填正整数 `1..1000000`。
   - `playerNames`：A 模式必填长度等于 `seatCount` 的字符串数组，每项 `trim` 后 `1..20` 字且**互不重复**；B 模式忽略（房主自动以账号昵称占 0 号位）。
-  - `baseScore`：可选正整数 `1..100000`，默认 `1`。
-  - `scoreCap`：可选 `null` 或正整数 `1..1000000`，默认 `null`。
   - `allowGuests`：可选布尔，默认 `true`（仅 B 模式有效）。
 
 **响应（HTTP 201）**：
@@ -575,7 +569,6 @@ $$\sum_{s=0}^{N-1} (\text{current\_chips}_s - \text{total\_buy\_in}_s) === 0 \qu
           "winner_seat": 0,
           "payer_seats": [1, 2, 3],
           "unit_score": 8,
-          "capped": false,
           "note": "清一色",
           "deltas": [24, -8, -8, -8]
         }
