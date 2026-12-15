@@ -1,9 +1,10 @@
 const crypto = require('crypto');
-const { membershipRecordFromJoinedRow, membershipSnapshot } = require('./membership');
+const { membershipRecordFromJoinedRow, membershipSnapshot, timestampMs } = require('./membership');
 
 const SESSION_COOKIE = 'scorehub_session';
 const LEGACY_SESSION_COOKIE = 'session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_USER_AGENT_LENGTH = 512;
 
 function hashToken(token) {
     return crypto.createHash('sha256').update(token).digest('hex');
@@ -12,10 +13,13 @@ function hashToken(token) {
 function createSession(db, userId, req) {
     const token = crypto.randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+    const rawUserAgent = req.get('user-agent');
+    const trimmedUserAgent = typeof rawUserAgent === 'string' ? rawUserAgent.trim() : '';
+    const userAgent = trimmedUserAgent ? trimmedUserAgent.slice(0, MAX_USER_AGENT_LENGTH) : null;
     const result = db.prepare(`
         INSERT INTO sessions (user_id, token_hash, user_agent, expires_at)
         VALUES (?, ?, ?, ?)
-    `).run(userId, hashToken(token), req.get('user-agent') || null, expiresAt);
+    `).run(userId, hashToken(token), userAgent, expiresAt);
 
     return { id: result.lastInsertRowid, token, expiresAt };
 }
@@ -61,12 +65,13 @@ function getAuthenticatedSession(db, req) {
     `).get(hashToken(token));
 
     if (!session) return null;
-    if (new Date(session.expires_at).getTime() <= Date.now()) {
+    const expiresMs = timestampMs(session.expires_at);
+    if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
         db.prepare(`DELETE FROM sessions WHERE id = ?`).run(session.session_id);
         return null;
     }
 
-    const lastSeen = new Date(session.last_seen_at).getTime();
+    const lastSeen = timestampMs(session.last_seen_at);
     if (!Number.isFinite(lastSeen) || Date.now() - lastSeen > 5 * 60 * 1000) {
         db.prepare(`UPDATE sessions SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ?`).run(session.session_id);
     }
@@ -109,6 +114,7 @@ function createRequireAdmin() {
 }
 
 module.exports = {
+    MAX_USER_AGENT_LENGTH,
     SESSION_COOKIE,
     clearSessionCookies,
     createRequireAdmin,

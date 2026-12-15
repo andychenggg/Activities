@@ -64,6 +64,33 @@ test('no viewer ever receives another player\'s unrevealed hole cards or undealt
         assert.equal(JSON.stringify(v).includes('"deck"'), false);
         assert.equal(JSON.stringify(v).includes('state_json'), false);
 
+        // 房主或已登录玩家携带 session cookie 访问公开 GET/commands（未带 participantToken）：
+        // getActor 仅认 participantToken，绝不借 cookie 越权暴露 actor_seat_id、底牌或允许代为行动
+        const hostCookiePublic = await h.request(`/public/texas-holdem/${invite}`, { cookie: alice });
+        assert.equal(hostCookiePublic.status, 200);
+        assert.equal(hostCookiePublic.data.logged_in, true);
+        assert.equal(hostCookiePublic.data.logged_in_nickname, 'Alice');
+        assert.equal(hostCookiePublic.data.game_path, `/games/texas-holdem/online/${gameId}`);
+        assert.equal(hostCookiePublic.data.actor_seat_id, null);
+        assert.equal(hostCookiePublic.data.mode, 'join');
+        assert.equal(hostCookiePublic.data.online.hand.legal_actions, null);
+        assertHidden(hostCookiePublic.data, [...ALICE, ...BOB, ...CAROL, ...undealtAfterHoles], '房主 Cookie 公开 GET');
+
+        const carolCookiePublic = await h.request(`/public/texas-holdem/${invite}`, { cookie: carolCookie });
+        assert.equal(carolCookiePublic.status, 200);
+        assert.equal(carolCookiePublic.data.logged_in, true);
+        assert.equal(carolCookiePublic.data.game_path, null);
+        assert.equal(carolCookiePublic.data.actor_seat_id, null);
+        assertHidden(carolCookiePublic.data, [...ALICE, ...BOB, ...CAROL, ...undealtAfterHoles], 'Carol Cookie 公开 GET');
+
+        const hostCookiePublicAct = await h.request(`/public/texas-holdem/${invite}/commands`, {
+            method: 'POST',
+            cookie: alice,
+            body: { command: 'act', action: 'call', expectedRevision: v.alice.game.revision },
+        });
+        assert.notEqual(hostCookiePublicAct.status, 200);
+        assertHidden(hostCookiePublicAct.data, [...ALICE, ...BOB, ...CAROL, ...undealtAfterHoles], '房主 Cookie 无 token 公开 commands');
+
         // 非创建者的登录用户不能走创建者接口
         assert.equal((await h.request(`/texas-holdem/games/${gameId}`, { cookie: mallory })).status, 404);
         assert.equal((await h.request(`/texas-holdem/games/${gameId}/commands`, { method: 'POST', cookie: mallory, body: { command: 'heartbeat', expectedRevision: 0 } })).status, 404);
