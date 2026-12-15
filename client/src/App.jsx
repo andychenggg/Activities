@@ -55,6 +55,9 @@ import GuandanGame from "./pages/GuandanGame";
 import GuandanHome from "./pages/GuandanHome";
 import GuandanOnlineGame from "./pages/GuandanOnlineGame";
 import GuandanOnlinePublic from "./pages/GuandanOnlinePublic";
+import MahjongGame from "./pages/MahjongGame";
+import MahjongHome from "./pages/MahjongHome";
+import MahjongPublic from "./pages/MahjongPublic";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
 import Notifications from "./pages/Notifications";
@@ -132,6 +135,7 @@ function AuthenticatedLayout({ userInfo, unreadCount, onLogout }) {
         || location.pathname.startsWith("/games/billiards")
         || location.pathname.startsWith("/games/texas-holdem")
         || location.pathname.startsWith("/games/guandan")
+        || location.pathname.startsWith("/games/mahjong")
         || location.pathname.startsWith("/investments/stock-cost");
     const homePath = userInfo?.role === "admin" ? "/admin" : "/";
     const memberActive = userInfo?.role !== "admin" && isActiveMember(userInfo?.membership);
@@ -384,9 +388,10 @@ export default function App() {
     const bigTwoInviteToken = new URLSearchParams(location.search).get("bigtwo");
     const douDizhuInviteToken = new URLSearchParams(location.search).get("doudizhu");
     const guandanInviteToken = new URLSearchParams(location.search).get("guandan");
+    const mahjongToken = new URLSearchParams(location.search).get("mahjong");
 
     useEffect(() => {
-        if (shareToken || texasHoldemInviteToken) return undefined;
+        if (shareToken || texasHoldemInviteToken || mahjongToken) return undefined;
 
         let active = true;
         api.authStatus()
@@ -412,7 +417,7 @@ export default function App() {
         return () => {
             active = false;
         };
-    }, [shareToken, texasHoldemInviteToken]);
+    }, [shareToken, texasHoldemInviteToken, mahjongToken]);
 
     const refreshUnreadCount = useCallback(async () => {
         try {
@@ -545,6 +550,15 @@ export default function App() {
         );
     }
 
+    if (mahjongToken) {
+        return (
+            <ThemeProvider theme={theme}>
+                <CssBaseline />
+                <MahjongPublic token={mahjongToken} />
+            </ThemeProvider>
+        );
+    }
+
     return (
         <ThemeProvider theme={theme}>
             <CssBaseline />
@@ -660,10 +674,8 @@ export default function App() {
                         <Route path="/games/billiards/chinese-eight-ball/:gameId" element={<ChineseEightBallGame />} />
                         <Route path="/games/billiards/chase-score" element={<ChaseScoreHome />} />
                         <Route path="/games/billiards/chase-score/:gameId" element={<ChaseScoreGame />} />
-                        <Route
-                            path="/games/mahjong"
-                            element={<Dashboard userInfo={userInfo} comingSoonFeature="麻将" />}
-                        />
+                        <Route path="/games/mahjong" element={<MahjongHome />} />
+                        <Route path="/games/mahjong/:gameId" element={<MahjongGame />} />
                         <Route path="/games/texas-holdem" element={<TexasHoldemHome />} />
                         <Route path="/games/texas-holdem/:gameId" element={<TexasHoldemGame />} />
                         <Route path="/games/guandan" element={<GuandanHome />} />

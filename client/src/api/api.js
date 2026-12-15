@@ -1,4 +1,5 @@
 import axios from "axios";
+import { mahjongScoreApi } from "./mahjongScoreApi";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "/api";
 
@@ -8,7 +9,8 @@ axios.interceptors.response.use(
     response => response,
     error => {
         const requestUrl = error?.config?.url || "";
-        if (error?.response?.status === 401 && !requestUrl.endsWith("/login") && !requestUrl.endsWith("/register")) {
+        const isPublicRequest = requestUrl.includes("/public/");
+        if (error?.response?.status === 401 && !isPublicRequest && !requestUrl.endsWith("/login") && !requestUrl.endsWith("/register")) {
             window.dispatchEvent(new Event("scorehub:unauthorized"));
         }
         return Promise.reject(error);
@@ -232,4 +234,7 @@ export const api = {
     }),
     joinPublicGuandanOnline: (token, data) => axios.post(`${API_BASE}/public/guandan/online/${token}/join`, data),
     publicGuandanOnlineCommand: (token, data) => axios.post(`${API_BASE}/public/guandan/online/${token}/commands`, data),
+
+    // --- 麻将记分（统一适配层，详见 ./mahjongScoreApi.js） ---
+    mahjong: mahjongScoreApi,
 };
