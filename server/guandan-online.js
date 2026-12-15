@@ -66,14 +66,6 @@ function createHandState({ level = 2, prevFinishOrder = null, leaderSeat = null,
     }
 
     const plan = planTribute(prevFinishOrder, state.hands, level);
-    if (plan.payers.length === 0) {
-        // 头游与末游同队（升 1 级）：不进贡，由上把头游直接首出
-        state.phase = 'playing';
-        state.currentSeat = prevFinishOrder[0];
-        state.tribute = null;
-        return state;
-    }
-
     state.tribute = {
         prevFinishOrder: prevFinishOrder.slice(),
         anti: plan.anti,

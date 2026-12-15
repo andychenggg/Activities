@@ -832,24 +832,63 @@ test('优化-5(AI)：hard 记牌能识别明大同花顺（皇家同花顺无天
 });
 
 /* ============================================================================
- * 14. 补充-1：头游和末游同队（升 1 级）时不进贡，由头游先出
+ * 14. 补充-1（2026-12-16 规则确认修订）：头游与末游同队（升 1 级）由对方三游向头游进贡
  * ========================================================================== */
 
-test('补充-1：头游与末游同队（升 1 级）时不进贡，不置 anti_tribute，由上把头游直接首出', () => {
+test('补充-1（规则确认修订）：头游与末游同队（升 1 级）由对方三游向头游进贡，还贡后对方三游首出；对方三游双大王抗贡则头游首出', () => {
     const empty = [[], [], [], []];
-    // [0, 1, 3, 2]：0(甲)头游、1(乙)二游、3(乙)三游、2(甲)末游 → 甲队升 1 级，不进贡
-    assert.deepEqual(rules.planTribute([0, 1, 3, 2], empty, 3), { anti: false, payers: [], receivers: [] });
-    // [1, 0, 2, 3]：1(乙)头游、0(甲)二游、2(甲)三游、3(乙)末游 → 乙队升 1 级，不进贡
-    assert.deepEqual(rules.planTribute([1, 0, 2, 3], empty, 2), { anti: false, payers: [], receivers: [] });
+    // [0, 1, 3, 2]：0(甲)头游、1(乙)二游、3(乙)三游、2(甲)末游 → 甲队升 1 级，对方三游 3 向头游 0 进贡
+    assert.deepEqual(rules.planTribute([0, 1, 3, 2], empty, 3), { anti: false, payers: [3], receivers: [0] });
+    // [1, 0, 2, 3]：1(乙)头游、0(甲)二游、2(甲)三游、3(乙)末游 → 乙队升 1 级，对方三游 2 向头游 1 进贡
+    assert.deepEqual(rules.planTribute([1, 0, 2, 3], empty, 2), { anti: false, payers: [2], receivers: [1] });
 
-    const st = engine.createHandState({
+    // 1. 常规进贡：对方三游 2 进贡最大牌给头游 1 → 头游 1 还贡 → 对方三游 2 首出
+    const stNormal = engine.createHandState({
         level: 3,
         prevFinishOrder: [1, 0, 2, 3],
-        hands: hands('sA s4', 's3 s5', 'BJ s6', 's7 s8'),
+        hands: hands('sA s4', 'd5 s9', 'BJ s6', 's7 s8'),
     });
-    assert.equal(st.phase, 'playing', '头游+末游同队应直接进入 playing');
-    assert.equal(st.currentSeat, 1, '应由上把头游 1 首出');
-    assert.equal(st.tribute, null, '不应产生 tribute 或 anti_tribute');
+    assert.equal(stNormal.phase, 'tribute', '头游+末游同队常规应进入 tribute 阶段');
+    assert.deepEqual(engine.actingSeats(stNormal), [2], '应由对方三游 2 进贡');
+    assert.equal(stNormal.tribute.anti, false);
+    assert.deepEqual(stNormal.tribute.payers, [2]);
+    assert.deepEqual(stNormal.tribute.receivers, [1]);
+    engine.applyAction(stNormal, 2, { action: 'tribute', card: c('BJ') });
+    assert.equal(stNormal.phase, 'return');
+    assert.deepEqual(engine.actingSeats(stNormal), [1], '应由头游 1 还贡');
+    assert.deepEqual(stNormal.tribute.transfers, [{ from: 2, to: 1, card: c('BJ') }]);
+    engine.applyAction(stNormal, 1, { action: 'return', card: c('d5') });
+    assert.equal(stNormal.phase, 'playing');
+    assert.equal(stNormal.currentSeat, 2, '还贡完成后应由进贡方（对方三游 2）首出');
+
+    // 2. 抗贡：对方三游 2 持双大王 → 免贡、anti = true、上把头游 1 首出
+    const stAnti = engine.createHandState({
+        level: 3,
+        prevFinishOrder: [1, 0, 2, 3],
+        hands: hands('sA s4', 'd5 s9', 'BJ BJ* s6', 's7 s8'),
+    });
+    assert.equal(stAnti.phase, 'playing', '对方三游持双大王应抗贡直接进入 playing');
+    assert.equal(stAnti.currentSeat, 1, '抗贡应由上把头游 1 首出');
+    assert.equal(stAnti.tribute.anti, true);
+    assert.deepEqual(stAnti.tribute.payers, [2]);
+    assert.deepEqual(stAnti.tribute.receivers, [1]);
+    assert.equal(stAnti.tribute.leaderSeat, 1);
+
+    // 3. 非进贡方持双大王或分散持双大王均不抗贡
+    for (const [label, sampleHands] of [
+        ['末游队友 3 持双大王', hands('sA s4', 'd5 s9', 'sK s6', 'BJ BJ* s8')],
+        ['对方二游 0 持双大王', hands('BJ BJ* s4', 'd5 s9', 'sK s6', 's7 s8')],
+        ['对方二游 0 与三游 2 各持一大王', hands('BJ s4', 'd5 s9', 'BJ* s6', 's7 s8')],
+    ]) {
+        const stNoAnti = engine.createHandState({
+            level: 3,
+            prevFinishOrder: [1, 0, 2, 3],
+            hands: sampleHands,
+        });
+        assert.equal(stNoAnti.tribute.anti, false, `${label}不应抗贡`);
+        assert.equal(stNoAnti.phase, 'tribute', `${label}应进入 tribute 阶段`);
+        assert.deepEqual(engine.actingSeats(stNoAnti), [2], `${label}仍由对方三游 2 进贡`);
+    }
 });
 
 /* ============================================================================

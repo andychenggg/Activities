@@ -151,3 +151,9 @@ AI 单步耗时统计（合计 **137,338 次** `bot.decide` 调用）：
 - 全量后端单元测试 `npm test`：**312 / 312 pass, 0 fail**（36.45s）；
 - 前后端 13 级规则同构比对（780 副随机满手、1,560 次 `generatePlays`、1,560 次 `returnCandidates`、780 次 `tributeCandidates`、7,800 组 `beats`/`interpretations`/`resolvePlay`）：**`drifts = 0`**；
 - `hard` vs `normal` 镜像对局抽验（seed `20261216`，150 对 / 300 把，覆盖 13 级）：`hard` 胜率 **55.67%**（167-133）、双下 **71 vs 55**、净升级分 **+59**、总步数 25,085、非法动作 **0**。
+
+---
+
+## 六、后续规则修订注记（2026-12-16，`fix/guandan-upgrade1-first-seat`）
+
+- 上文 **补充-1** 原改动的「头游与末游同队（升 1 级）不进贡」已按主人 2026-12-16 确认的规则在 `fix/guandan-upgrade1-first-seat` 分支修订：头游与末游同队（升 1 级）时，仍由输方最末一人（**对方三游**）向头游进贡；若该三游持两张大王则抗贡并由上把头游首出，否则进贡还贡完成后由对方三游首出。同时修复了 `server/test/guandan-online-api.test.js` 在 `GUANDAN_BOT_DELAY_MS=0` 下因 `ready` 触发 `tick` 同步推进电脑出牌导致的偶发 `0 !== 2` 断言误判，并补充了确定性 HTTP 回归测试。
