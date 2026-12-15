@@ -129,10 +129,25 @@ AI 单步耗时统计（合计 **137,338 次** `bot.decide` 调用）：
   - `server/app.js`
   - `client/src/utils/guandanCards.js`
 - 测试与执行记录：
-  - `server/test/guandan-test-fixes.test.js`（新增，19 项回归测试）
+  - `server/test/guandan-test-fixes.test.js`（新增，19 项 + 复审 3 项共 22 项回归测试）
   - `server/test/guandan-rules.test.js`
   - `server/test/guandan-online-api.test.js`
   - `server/test/guandan-client-parity.test.js`
   - `server/test/big-two-winning-line-acceptance.test.js`
   - `execution/guandan-test-fixes/EXECUTION.md`（新增）
 - 未触碰 `client/src/components/*`、`client/src/pages/*`；`/root/code/Activities` 主目录零改动；无临时进程或临时文件残留。
+
+---
+
+## 五、复审 3 项修订与回归验证（2026-12-16）
+
+| # | 编号 | 复审问题 | 修改文件 | 修复方案 | 回归测试（先红后绿） |
+|---|---|---|---|---|---|
+| 20 | 复审-1 | `resolvePublicGamePath` 透传 `participantToken`，导致同浏览器先以游客入座、再切登录未入座非房主账号打开公开链接时返回会 404 的登录端牌桌路径 | `server/guandan-online-routes.js` | `resolvePublicGamePath(game, user)` 仅按 `{ userId: user.userId }` 调用 `service.resolveIdentity`，不透传 `participantToken`；登录房主、已入座登录玩家与纯游客路径保持不变。 | `guandan-test-fixes.test.js` → `复审-1`（覆盖公开 `GET`、`POST /join`、`POST /commands` 及成员/游客回归）<br>红：`'/games/guandan/online/1' !== '/games/guandan'` → 绿：pass |
+| 21 | 复审-2 | `countCoreBombs` 用逢人配凑级牌炸弹后未扣减 `wilds`，同一张逢人配在后续同花顺统计中被重复计数 | `server/guandan-bot.js` | 凑成级牌炸弹时按 `wildsUsed = Math.max(0, 4 - counts[level])` 从 `wilds` 扣减，避免跨炸弹/同花顺重复计数，并导出 `countCoreBombs` 供单测直验。 | `guandan-test-fixes.test.js` → `复审-2`（覆盖 3+1配、2+2配、3+2配、4+1配、双同花顺候选）<br>红：`2 !== 1` → 绿：pass |
+| 22 | 复审-3 | `evaluateHandHard` / `scoreTail` 将大小王对子计入 `pairs`，误估成可被 2 张逢人配补成 4 炸 | `server/guandan-bot.js` | `scoreTail` 单独统计 `naturalPairs`（`r < RANK_SMALL_JOKER`），仅自然非王对子触发 2 逢人配补 4 炸估算，并导出 `evaluateHandHard` 供单测直验。 | `guandan-test-fixes.test.js` → `复审-3`（覆盖双大王/双小王/三王+2配、88/KK/级牌对+2配、混合牌型与真实天王炸）<br>红：`1 !== 0` → 绿：pass |
+
+最新复验数据（Node `v20.19.6` 容器）：
+- 全量后端单元测试 `npm test`：**312 / 312 pass, 0 fail**（36.45s）；
+- 前后端 13 级规则同构比对（780 副随机满手、1,560 次 `generatePlays`、1,560 次 `returnCandidates`、780 次 `tributeCandidates`、7,800 组 `beats`/`interpretations`/`resolvePlay`）：**`drifts = 0`**；
+- `hard` vs `normal` 镜像对局抽验（seed `20261216`，150 对 / 300 把，覆盖 13 级）：`hard` 胜率 **55.67%**（167-133）、双下 **71 vs 55**、净升级分 **+59**、总步数 25,085、非法动作 **0**。

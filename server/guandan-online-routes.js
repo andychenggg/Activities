@@ -812,9 +812,9 @@ function registerGuandanOnlineRoutes(app, { db, requireLogin }) {
         return value;
     };
 
-    const resolvePublicGamePath = (game, user, identity) => {
+    const resolvePublicGamePath = (game, user) => {
         if (!user) return null;
-        const resolved = service.resolveIdentity(game, identity);
+        const resolved = service.resolveIdentity(game, { userId: user.userId });
         if (resolved.isOwner || resolved.seat) return `/games/guandan/online/${game.id}`;
         return '/games/guandan';
     };
@@ -822,7 +822,7 @@ function registerGuandanOnlineRoutes(app, { db, requireLogin }) {
     const buildPublicSnapshot = (game, user, identity) => ({
         ...service.buildResponse(game.id, identity),
         logged_in: Boolean(user),
-        game_path: resolvePublicGamePath(game, user, identity),
+        game_path: resolvePublicGamePath(game, user),
     });
 
     app.get('/public/guandan/online/:inviteToken', (req, res) => {

@@ -117,6 +117,8 @@ function countCoreBombs(handCards, level) {
     }
     // 级牌（非红桃级牌 + 红桃逢人配）合计 >= 4 张天然可成级牌炸弹
     if (counts[level] + wilds >= 4 && counts[level] >= 2) {
+        const wildsUsed = Math.max(0, 4 - counts[level]);
+        wilds -= wildsUsed;
         counts[level] = 0;
         for (let s = 0; s < 4; s += 1) suitCounts[s][level] = 0;
         bombs += 1;
@@ -404,6 +406,7 @@ function evaluateHandHard(handCards, level, unseen) {
     function scoreTail(cnt, remW, curTurns, curBombs, curBombBonus, curControls) {
         let triples = 0;
         let pairs = 0;
+        let naturalPairs = 0;
         let singles = 0;
         let pen = 0;
         let ctrlBonus = 0;
@@ -419,6 +422,7 @@ function evaluateHandHard(handCards, level, unseen) {
                 else if (val <= 8) pen += 0.6;
             } else if (c === 2) {
                 pairs += 1;
+                if (r < RANK_SMALL_JOKER) naturalPairs += 1;
                 if (unseen && val >= unseen.maxPair) { ctrlBonus += 3.5; ctrls += 0.9; }
                 else if (val >= 16) { ctrlBonus += 3.0; ctrls += 0.8; }
                 else if (val === 15) { ctrlBonus += 2.2; ctrls += 0.5; }
@@ -459,8 +463,8 @@ function evaluateHandHard(handCards, level, unseen) {
             bonus += w * 6.0;
             w = 0;
         }
-        if (w >= 2 && pairs > 0) {
-            pairs -= 1; w -= 2; t += 1; bmb += 1; ctrls += 1; bonus += 11.0;
+        if (w >= 2 && naturalPairs > 0) {
+            pairs -= 1; naturalPairs -= 1; w -= 2; t += 1; bmb += 1; ctrls += 1; bonus += 11.0;
         }
 
         const paired = Math.min(triples, pairs);
@@ -1174,8 +1178,10 @@ module.exports = {
     LEVELS,
     LEVEL_LABELS,
     computeUnseen,
+    countCoreBombs,
     decide,
     evaluateHand,
+    evaluateHandHard,
     isUnbeatableBomb,
     isUnbeatableNonBomb,
 };

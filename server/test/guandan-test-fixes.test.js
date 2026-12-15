@@ -1,5 +1,5 @@
-// 掼蛋全量测试问题 19 项回归测试（先红后绿 TDD）
-// 覆盖：严重-1/2/3/7、一般-1/2/3/4、优化-1/2/3/4/5、补充-1/2/3/4/6（补充-5 见 big-two-winning-line-acceptance.test.js）
+// 掼蛋全量测试问题 19 项 + 复审 3 项回归测试（先红后绿 TDD）
+// 覆盖：严重-1/2/3/7、一般-1/2/3/4、优化-1/2/3/4/5、补充-1/2/3/4/6、复审-1/2/3（补充-5 见 big-two-winning-line-acceptance.test.js）
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -1030,4 +1030,227 @@ test('补充-3：update_settings 反复在 15/60 秒之间切换不能刷新本�
         db.close();
         fs.rmSync(tempDir, { recursive: true, force: true });
     }
+});
+
+/* ============================================================================
+ * 20. 复审-1：resolvePublicGamePath 按 { userId } 解析，不透传 participantToken
+ * ========================================================================== */
+
+test('复审-1：已登录非房主未入座用户携带游客 participantToken 打开公开链接时，game_path 不返回会导致登录端 404 的牌桌路径', async () => {
+    const { tempDir, dbPath, db: setup } = tempDb('scorehub-gd-gpath-guest-');
+    const insertUser = setup.prepare(`INSERT INTO users (username, password, role, nickname) VALUES (?, ?, 'user', ?)`);
+    insertUser.run('alice', bcrypt.hashSync('password123', 4), 'Alice');
+    insertUser.run('bob', bcrypt.hashSync('password123', 4), 'Bob');
+    insertUser.run('carol', bcrypt.hashSync('password123', 4), 'Carol');
+    setup.close();
+
+    process.env.DB_PATH = dbPath;
+    process.env.USERS_SEED_PATH = path.join(tempDir, 'missing-seed.json');
+    process.env.NODE_ENV = 'test';
+    delete require.cache[require.resolve('../db')];
+    delete require.cache[require.resolve('../app')];
+    const app = require('../app');
+    const server = app.listen(0);
+    await new Promise(resolve => server.once('listening', resolve));
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+    try {
+        const login = async (username) => {
+            const res = await fetch(`${baseUrl}/login`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ username, password: 'password123' }),
+            });
+            return cookieFrom(res);
+        };
+        const alice = await login('alice');
+        const bob = await login('bob');
+        const carol = await login('carol');
+
+        // 房主 alice 建局（自动占座位 0）
+        const createRes = await fetch(`${baseUrl}/guandan/online/games`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', cookie: alice },
+            body: JSON.stringify({}),
+        });
+        assert.equal(createRes.status, 201);
+        const { id: gameId, inviteToken } = await createRes.json();
+
+        // 1. 纯游客先坐下座位 1，拿到 participantToken
+        const guestJoinRes = await fetch(`${baseUrl}/public/guandan/online/${inviteToken}/join`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name: '路人游客', seatIndex: 1 }),
+        });
+        assert.equal(guestJoinRes.status, 201);
+        const guestJoin = await guestJoinRes.json();
+        const guestToken = guestJoin.participantToken;
+        assert.ok(typeof guestToken === 'string' && guestToken.length > 0);
+        assert.equal(guestJoin.snapshot.logged_in, false);
+        assert.equal(guestJoin.snapshot.game_path, null);
+        assert.equal(guestJoin.snapshot.viewer.seat_index, 1);
+
+        // 2. carol 以已登录身份坐下座位 2
+        const carolJoinRes = await fetch(`${baseUrl}/public/guandan/online/${inviteToken}/join`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', cookie: carol },
+            body: JSON.stringify({ seatIndex: 2 }),
+        });
+        assert.equal(carolJoinRes.status, 201);
+        const carolJoin = await carolJoinRes.json();
+        assert.equal(carolJoin.snapshot.game_path, `/games/guandan/online/${gameId}`);
+
+        // 3. 同一浏览器切登录为未入座非房主 bob，同时带着本地缓存的游客 participantToken 打开公开链接
+        const bobWithGuestTokenRes = await fetch(
+            `${baseUrl}/public/guandan/online/${inviteToken}?participantToken=${encodeURIComponent(guestToken)}`,
+            { headers: { cookie: bob } },
+        );
+        assert.equal(bobWithGuestTokenRes.status, 200);
+        const bobWithGuestToken = await bobWithGuestTokenRes.json();
+        assert.equal(bobWithGuestToken.logged_in, true);
+        assert.equal(
+            bobWithGuestToken.game_path,
+            '/games/guandan',
+            '未入座非房主登录用户即使携带游客 participantToken，game_path 也必须返回 /games/guandan 而非登录端会 404 的牌桌路径',
+        );
+
+        // 确认登录端牌桌接口对 bob 确实返回 404
+        const bobDirectRes = await fetch(`${baseUrl}/guandan/online/games/${gameId}`, { headers: { cookie: bob } });
+        assert.equal(bobDirectRes.status, 404);
+
+        // bob 带着游客 participantToken 调用公开 join（复用已有座位分支）时，game_path 同样不得返回 404 路径
+        const bobPublicJoinRes = await fetch(`${baseUrl}/public/guandan/online/${inviteToken}/join`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', cookie: bob },
+            body: JSON.stringify({ seatIndex: 3, participantToken: guestToken }),
+        });
+        assert.equal(bobPublicJoinRes.status, 201);
+        const bobPublicJoin = await bobPublicJoinRes.json();
+        assert.equal(bobPublicJoin.snapshot.game_path, '/games/guandan');
+
+        // 4. 回归检查：已登录房主 alice、已登录入座玩家 carol（无论是否携带 guestToken）以及纯游客均不受影响
+        const aliceWithToken = await (await fetch(
+            `${baseUrl}/public/guandan/online/${inviteToken}?participantToken=${encodeURIComponent(guestToken)}`,
+            { headers: { cookie: alice } },
+        )).json();
+        assert.equal(aliceWithToken.game_path, `/games/guandan/online/${gameId}`);
+        assert.equal((await fetch(`${baseUrl}/guandan/online/games/${gameId}`, { headers: { cookie: alice } })).status, 200);
+
+        const carolWithToken = await (await fetch(
+            `${baseUrl}/public/guandan/online/${inviteToken}?participantToken=${encodeURIComponent(guestToken)}`,
+            { headers: { cookie: carol } },
+        )).json();
+        assert.equal(carolWithToken.game_path, `/games/guandan/online/${gameId}`);
+        assert.equal((await fetch(`${baseUrl}/guandan/online/games/${gameId}`, { headers: { cookie: carol } })).status, 200);
+
+        const pureGuest = await (await fetch(
+            `${baseUrl}/public/guandan/online/${inviteToken}?participantToken=${encodeURIComponent(guestToken)}`,
+        )).json();
+        assert.equal(pureGuest.logged_in, false);
+        assert.equal(pureGuest.game_path, null);
+        assert.equal(pureGuest.viewer.seat_index, 1);
+
+        // bob 带着游客 participantToken 调用公开 commands 时，game_path 同样返回 /games/guandan
+        const bobCmdRes = await fetch(`${baseUrl}/public/guandan/online/${inviteToken}/commands`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', cookie: bob },
+            body: JSON.stringify({
+                command: 'leave_seat',
+                participantToken: guestToken,
+                expectedRevision: pureGuest.game.revision,
+            }),
+        });
+        assert.equal(bobCmdRes.status, 200);
+        const bobCmd = await bobCmdRes.json();
+        assert.equal(bobCmd.snapshot.game_path, '/games/guandan');
+    } finally {
+        await new Promise(resolve => server.close(resolve));
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+});
+
+/* ============================================================================
+ * 21. 复审-2：countCoreBombs 用逢人配凑级牌炸弹后扣减剩余 wilds，杜绝重复计数
+ * ========================================================================== */
+
+test('复审-2：countCoreBombs 单张红桃逢人配同时可补级牌炸弹和同花顺时仅计 1 次，不重复计数', () => {
+    // 3 张非红桃级牌 5 + 1 张红桃逢人配 h5 + 4 张同花连牌 ♦6♦7♦8♦9：只有 1 张逢人配，最多凑 1 个炸弹
+    assert.equal(
+        bot.countCoreBombs(hand('s5 d5 c5 h5 d6 d7 d8 d9'), 5),
+        1,
+        '单张逢人配凑级牌炸弹后必须扣减 wilds，不得在同花顺统计中重复计数',
+    );
+
+    // 2 张非红桃级牌 5 + 2 张红桃逢人配 h5 h5* + 4 张同花连牌 ♦6♦7♦8♦9：2 张逢人配全部用于补级牌 4 炸，剩余 0 张
+    assert.equal(
+        bot.countCoreBombs(hand('s5 d5 h5 h5* d6 d7 d8 d9'), 5),
+        1,
+        '两张逢人配全部补给 2 张级牌凑 4 炸后剩余 0 张，不得再补同花顺',
+    );
+
+    // 3 张非红桃级牌 5 + 2 张红桃逢人配 h5 h5* + 4 张同花连牌 ♦6♦7♦8♦9：1 张补级牌 4 炸、另 1 张补同花顺，真实 2 炸
+    assert.equal(
+        bot.countCoreBombs(hand('s5 d5 c5 h5 h5* d6 d7 d8 d9'), 5),
+        2,
+        '两张逢人配 1 张补级牌炸弹、1 张补同花顺应正确计 2 个不重叠炸弹',
+    );
+
+    // 4 张非红桃级牌 5（天然 4 炸，耗 0 张逢人配）+ 1 张红桃逢人配 h5 + 4 张同花连牌 ♦6♦7♦8♦9：真实 2 炸
+    assert.equal(
+        bot.countCoreBombs(hand('s5 s5* d5 c5 h5 d6 d7 d8 d9'), 5),
+        2,
+        '已有 4 张天然非红桃级牌时不消耗逢人配，逢人配可独立补同花顺共 2 炸',
+    );
+
+    // 仅有 1 张逢人配 + 两组 4 张同花连牌（无级牌炸弹）：仅能补 1 个同花顺
+    assert.equal(
+        bot.countCoreBombs(hand('h5 d6 d7 d8 d9 c6 c7 c8 c9'), 5),
+        1,
+        '单张逢人配在同花顺分支中也只能使用一次',
+    );
+});
+
+/* ============================================================================
+ * 22. 复审-3：evaluateHandHard / scoreTail 不把大小王对误估为可被逢人配补成 4 炸
+ * ========================================================================== */
+
+test('复审-3：evaluateHandHard / scoreTail 排除大小王对被逢人配补 4 炸，自然非王对子仍正常估算', () => {
+    // 大王对 + 2 张红桃逢人配：绝不能估算为 4 炸或天王炸
+    const bigJokerPair = bot.evaluateHandHard(hand('BJ BJ* h5 h5*'), 5, null);
+    assert.equal(bigJokerPair.bombs, 0, '大王对 + 2 张逢人配不能组成炸弹，bombs 必须为 0');
+
+    // 小王对 + 2 张红桃逢人配：同样不能估算为 4 炸
+    const smallJokerPair = bot.evaluateHandHard(hand('SJ SJ* h5 h5*'), 5, null);
+    assert.equal(smallJokerPair.bombs, 0, '小王对 + 2 张逢人配不能组成炸弹，bombs 必须为 0');
+
+    // 大王对 + 单张小王 + 2 张红桃逢人配：仍不能补成天王炸或 4 炸
+    const threeJokers = bot.evaluateHandHard(hand('BJ BJ* SJ h5 h5*'), 5, null);
+    assert.equal(threeJokers.bombs, 0, '大小王不能用逢人配补成天王炸或 4 炸');
+
+    // 自然非王对子（普通 88 / KK / 非红桃级牌对 55）+ 2 张红桃逢人配：仍正常估算为 1 个 4 炸
+    const pair88 = bot.evaluateHandHard(hand('s8 d8 h5 h5*'), 5, null);
+    assert.equal(pair88.bombs, 1, '自然对子 88 + 2 张逢人配应正常估算为 1 个 4 炸');
+
+    const pairKK = bot.evaluateHandHard(hand('sK dK h5 h5*'), 5, null);
+    assert.equal(pairKK.bombs, 1, '自然对子 KK + 2 张逢人配应正常估算为 1 个 4 炸');
+
+    const levelPair = bot.evaluateHandHard(hand('s5 d5 h5 h5*'), 5, null);
+    assert.equal(levelPair.bombs, 1, '非红桃级牌对 55 + 2 张逢人配应正常估算为 1 个 4 炸');
+
+    // 混合牌型：大王对 + 自然对子 88 + 2 张逢人配 -> 仅把 88 补成 1 个 4 炸，大王对保留为 1 手对子（总计 2 手 1 炸）
+    const mixed = bot.evaluateHandHard(hand('BJ BJ* s8 d8 h5 h5*'), 5, null);
+    assert.equal(mixed.bombs, 1, '大王对 + 88 + 2 张逢人配应仅估算 1 炸（88 补炸）');
+    assert.equal(mixed.turns, 2, '大王对 + 88 + 2 张逢人配应为 2 手（88 补炸 + 大王对）');
+
+    // 真实天王炸（双大王 + 双小王）不受影响
+    const realJokerBomb = bot.evaluateHandHard(hand('BJ BJ* SJ SJ*'), 5, null);
+    assert.equal(realJokerBomb.bombs, 1, '真实天王炸应正常计为 1 炸');
+
+    // 带真实 unseen 记牌视图时同样不把王对误估为炸弹
+    const st = engine.createHandState({
+        level: 5,
+        leaderSeat: 0,
+        hands: hands('BJ BJ* h5 h5*', 's3 s4', 's6 s7', 's8 s9'),
+    });
+    const unseen = bot.computeUnseen(engine.buildSeatView(st, 0));
+    assert.equal(bot.evaluateHandHard(hand('BJ BJ* h5 h5*'), 5, unseen).bombs, 0);
 });
