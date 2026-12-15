@@ -1,4 +1,5 @@
 import axios from "axios";
+import { createGuandanScoreApi } from "./guandanScoreAdapter";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "/api";
 
@@ -232,4 +233,7 @@ export const api = {
     }),
     joinPublicGuandanOnline: (token, data) => axios.post(`${API_BASE}/public/guandan/online/${token}/join`, data),
     publicGuandanOnlineCommand: (token, data) => axios.post(`${API_BASE}/public/guandan/online/${token}/commands`, data),
+
+    // --- 掼蛋线下记分 ---
+    ...createGuandanScoreApi({ axios, apiBase: API_BASE }),
 };

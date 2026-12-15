@@ -2,9 +2,11 @@ import { useState } from "react";
 import { Box, Button, Collapse, Link, Paper, Stack, Tab, Tabs, Typography } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import AutoStoriesOutlinedIcon from "@mui/icons-material/AutoStoriesOutlined";
+import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import GitHubIcon from "@mui/icons-material/GitHub";
+import PhotoCameraOutlinedIcon from "@mui/icons-material/PhotoCameraOutlined";
 import { useNavigate } from "react-router-dom";
 import { siteInfo } from "../../config/siteInfo";
 import ContactEmail from "../ContactEmail";
@@ -14,7 +16,7 @@ const shot = (name) => `${import.meta.env.BASE_URL}guide/guandan/${name}.jpg`;
 
 const MODE_TABS = [
     { value: "rules", label: "游戏规则", sub: "牌型与升级" },
-    { value: "offline", label: "线下记分", sub: "暂未提供" },
+    { value: "offline", label: "线下记分", sub: "实体牌记级" },
     { value: "online", label: "线上对局", sub: "手机直接打" },
     { value: "faq", label: "常见问题", sub: "FAQ" },
 ];
@@ -33,6 +35,80 @@ const UPGRADE_AND_TRIBUTE = [
     ["过 A 获胜", "本把打 A 时，本队有人拿头游且队友不是末游（即头游 + 二游或头游 + 三游），即成功「过 A」赢下整局；若队友落到末游则不过 A，下一把继续打 A。"],
     ["进贡、还贡与抗贡", "从第二把起，上把末游向头游进贡除红桃级牌外最大的一张牌（双下时三游、末游同时进贡，最大牌归头游、次大牌归二游），收贡方还一张 2–10 的自然牌（不含红桃级牌），随后由进贡最大牌的一方先出。若进贡方抓齐两张大王（单下一人双大王，或双下两人合计两张大王）则自动抗贡，免进贡且由头游先出。"],
     ["接风与限时托管", "某玩家出完最后一手牌后，若其余还在桌上的玩家全部选「不出」，下一轮首出权直接交给他的队友接风。线上默认每步 30 秒（可选 15/60 秒，房主在大厅或局中可点「牌桌设置」随时调整并立即生效），超时由普通电脑代打并进入托管，随时可点「取消托管」收回。"],
+];
+
+/* ---------------- 二、如何开启：线下记分 ---------------- */
+
+const OFFLINE_INTRO = [
+    "围坐在一起打实体纸牌，总忘两队各打到几、这把该打谁的级、打 A 失败几次了？",
+    "打开「线下记分」只记级数和胜局（不记分数不算钱），每人手机实时同步",
+    "快捷点选头游和二游即可出结果，每把全桌确认入账、有错随时可改可作废",
+    "打完一局换搭档再来一局，每人胜局数按人累计，散场自动生成只读战绩页",
+];
+
+// 真实流程截图槽位：Phase 2 前后端联调完成后由 capture-guandan-guide.cjs 跑出真实页面截图，将 imageReady 置为 true 即可自动展示
+const OFFLINE_STEPS = [
+    {
+        title: "点「新建线下记分」，选好打 A 规则",
+        text: "固定 4 人两队。建桌时从两种打 A 规则里选一个：默认是一直打 A 不退回；如果你们平时玩“打 A 三次不过打回 2”，直接勾选第二种就行。",
+        image: "offline-create",
+        slotCaption: "建桌弹窗：桌名与两种打 A 规则选择",
+        imageReady: false,
+    },
+    {
+        title: "面对面扫码或发链接，也能添「线下席位」",
+        text: "大厅会直接在本地生成二维码和邀请链接，牌友扫一下填个昵称就能入座，不用注册；要是长辈没拿手机，房主点空位的「添加线下席位」填上名字，后面提案由房主代确认就行。",
+        image: "offline-lobby",
+        slotCaption: "大厅分队座位、本地二维码与线下席位",
+        imageReady: false,
+    },
+    {
+        title: "点「录一把」：双下只点两个人就能提交",
+        text: "打完一把点「录一把」，顺手点头游和二游就行：如果是同一队拿了头游和二游（双下），系统直接帮你补齐三游和末游；不同队时再补点一个三游，末游自动补齐。提交前会实时预览谁升几级、有没有过 A、下把打谁的几以及进贡方向。",
+        image: "offline-record",
+        slotCaption: "快捷点选名次与提交前实时结果预览",
+        imageReady: false,
+    },
+    {
+        title: "全桌确认入账，房主可代确认线下席位",
+        text: "提案提交后会置顶展示，所有人点「确认无误」才正式改级数；点错名次可以点「驳回」写上原因重填，或者由发起人/房主点「撤销提案」。房主可以代线下席位或临时走开的牌友确认，审计里会醒目标出「房主代确认」，全桌看得一清二楚。",
+        image: "offline-proposal",
+        slotCaption: "置顶待确认提案、四人进度与房主代确认",
+        imageReady: false,
+    },
+    {
+        title: "录错了能改能作废，系统自动从头重算",
+        text: "已经入账的把次发现记错，随时在「本局记录」里点「修改」或「作废」，全桌确认后会从第 1 把按顺序全部重放一遍，把后面的级数、打 A 失败次数和胜负全算准，审计里留好改前改后对比。如果改完后前面某把其实已经过 A 赢了，系统会拦住并提醒你先把后面的把次作废。",
+        image: "offline-history",
+        slotCaption: "本局记录、展开审计详情与改/作废重放预览",
+        imageReady: false,
+    },
+    {
+        title: "一局结束换搭档重打，散场留只读战绩",
+        text: "有队过 A（或全桌确认「结束本局」）后，房主点「再来一局」就能在大厅自由换座换搭档，新局两队从 2 重新打起，每个人的胜局数还是按人头准确累计。整晚打完点「结束整场」，原来的邀请链接自动变成只读战绩页，发群里随时回看。",
+        image: "offline-summary",
+        slotCaption: "个人胜局排行、多局战绩与只读战绩页",
+        imageReady: false,
+    },
+];
+
+const OFFLINE_RULE_NOTES = [
+    [
+        "「打 A 三次不过退回打 2」到底怎么算？",
+        "只有选了这种规则才会生效。某队升到 A 之后，只要这一把打的是他们队的 A、而且这把他们没能过 A，就记 1 次失败——不管是因为对面拿了头游，还是自己拿了头游可队友垫底落了末游，这两种都算失败 1 次；如果这一把打的是对手的级数，不算本队打 A 失败。失败第 1 次、第 2 次时依然留在 A 级，顶部卡片会提示“打 A 失败 1/3、2/3 次”；累计满 3 次时，该队立刻退回打 2、失败次数清零，下一把照常打这一把胜方的级。比如甲队打 A 已经失败 2 次，这把甲队拿了头游但队友末游，那就是第 3 次失败，甲队退回 2 级、下一把因为甲队是本把胜方所以打甲队的 2；要是这把被乙队拿了头游升到 10，那甲队退回 2、下一把就打乙队的 10。",
+    ],
+    [
+        "下把进贡方向提示",
+        "每把记完后，顶部卡片和记录里会自动提示下一把谁给谁进贡：双下时负方两人都要给头游、二游进贡（大牌给头游）；单下时只有输方排名靠后的那位给头游进贡（队友三游时是末游进贡，队友末游时则是三游进贡）。这里只做文字提醒，不记录抗贡也不影响级数。",
+    ],
+    [
+        "游客清缓存找不到座位怎么办？",
+        "点开原来的邀请链接，直接点「认领我的座位」选中自己原来的游客席位发给房主；房主在顶部点「批准」后，你的新设备马上接管座位，旧设备上的旧凭证会自动作废，不怕别人误点。",
+    ],
+    [
+        "全桌同时只留 1 个待确认提案",
+        "不管是录一把、改某把、作废某把还是手动结束本局，全桌同一时间只能有一个待确认提案，没处理完前不能提交新提案，也不能开新局或结束整场，避免大家同时点乱掉。",
+    ],
 ];
 
 /* ---------------- 三、如何开启：线上对局 ---------------- */
@@ -139,6 +215,18 @@ const FAQ_ITEMS = [
         q: "朋友没注册账号能一起打吗？中途有事离开怎么办？",
         a: "能！只要建局时没打开「仅登录用户可坐下」，把大厅里的邀请链接发到群里，朋友点开填个昵称就能直接坐下开打。中途临时接电话可以点顶部「暂停」把倒计时冻住，大家等你回来再点「继续」；或者点底部「托管」让电脑先替你顶一会儿，回来点「取消托管」立刻接着自己打。",
     },
+    {
+        q: "线下记分的「打 A 三次不过退回打 2」具体怎么算？",
+        a: "很简单，只盯着「这把是不是在打你们队的 A」就行！你们升到 A 之后，轮到打你们队的 A 那一把，只要没打过——不管是被对面抢了头游，还是自己拿了头游但队友垫了底——都记一次失败。第 1 次和第 2 次没过都还在 A 级，凑满第 3 次时你们队直接退回打 2、失败次数清零；下一把照老规矩打这一把赢家的级。注意如果中间某把打的是对手的级，输赢都不会算进你们队的打 A 失败次数。",
+    },
+    {
+        q: "线下打牌时有人没拿手机、或者清缓存把游客座位弄丢了怎么办？",
+        a: "没拿手机的牌友，房主在大厅空位点「添加线下席位」写个昵称就行，后面每把确认时系统自动由房主代确认，审计记录里也会清楚标着「房主代确认」。要是游客不小心清了浏览器缓存或换了手机，重新点开邀请链接再点「认领我的座位」，选好自己原来的位子等房主点一下「批准」，新手机马上接管，旧手机的凭证自动失效。",
+    },
+    {
+        q: "线下记分不小心把某一把的名次记错了，后面都打了好几把还能改吗？",
+        a: "能改也能作废！在「本局记录」里找到那一把点「修改」或「作废」，提交前就能预览改完以后两队会变成几级，全桌确认通过后系统会从第 1 把重新顺着算一遍，后面的级数和打 A 失败次数自动全部更正，审计日志里也会保留改前改后记录。唯一要注意的是，如果按新名次算前面某把其实早就过 A 赢了，系统会拦住并提示你先把它后面多打的那几把先作废掉。",
+    },
 ];
 
 const MORE_GAMES = [
@@ -191,8 +279,11 @@ function RulesGuide({ onSwitchTab }) {
                 </Stack>
                 {onSwitchTab && (
                     <Stack direction="row" spacing={1} justifyContent="center" sx={{ mt: 2.5 }} flexWrap="wrap" useFlexGap>
-                        <Button size="small" variant="contained" sx={{ bgcolor: ACCENT, "&:hover": { bgcolor: "#92400e" } }} onClick={() => onSwitchTab("online")}>
-                            查看如何开启线上对局
+                        <Button size="small" variant="contained" sx={{ bgcolor: ACCENT, "&:hover": { bgcolor: "#92400e" } }} onClick={() => onSwitchTab("offline")}>
+                            查看线下记分指南
+                        </Button>
+                        <Button size="small" variant="outlined" sx={{ color: ACCENT, borderColor: ACCENT }} onClick={() => onSwitchTab("online")}>
+                            查看线上对局指南
                         </Button>
                         <Button size="small" variant="outlined" sx={{ color: ACCENT, borderColor: ACCENT }} onClick={() => onSwitchTab("faq")}>
                             查看常见问题
@@ -204,35 +295,126 @@ function RulesGuide({ onSwitchTab }) {
     );
 }
 
-function OfflineGuide({ onSwitchTab }) {
+function OfflineGuide({ onCreateOffline, onSwitchTab }) {
     return (
-        <Box
-            sx={{
-                py: 5,
-                px: 3,
-                textAlign: "center",
-                borderRadius: 2.5,
-                border: "1px dashed #e5cfa6",
-                bgcolor: "#fffdf8",
-            }}
-        >
-            <Typography sx={{ fontWeight: 900, fontSize: 15, color: "#33445a" }}>
-                暂无线下记分
-            </Typography>
-            <Typography sx={{ mt: 0.75, fontSize: 13, color: "#66758a", lineHeight: 1.7 }}>
-                掼蛋目前仅提供线上对局，支持邀请朋友或加电脑补位在手机上直接打，每把名次与升级会自动记录。
-            </Typography>
-            {onSwitchTab && (
-                <Button
-                    size="small"
-                    variant="contained"
-                    onClick={() => onSwitchTab("online")}
-                    sx={{ mt: 2, bgcolor: ACCENT, "&:hover": { bgcolor: "#92400e" } }}
-                >
-                    查看线上对局指南
-                </Button>
-            )}
-        </Box>
+        <>
+            <Stack spacing={0.5} alignItems="center" sx={{ mb: 2, textAlign: "center" }}>
+                {OFFLINE_INTRO.map(line => <Typography key={line} sx={{ fontSize: 14, color: "#33445a" }}>{line}</Typography>)}
+            </Stack>
+
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 1 }}>
+                <Box sx={{ p: 1.25, borderRadius: 2, bgcolor: "#effaf4" }}>
+                    <Typography sx={{ fontWeight: 900, fontSize: 13.5, color: "#197444" }}>适合你，如果……</Typography>
+                    <Typography sx={{ mt: 0.5, fontSize: 13, color: "#33445a", lineHeight: 1.7 }}>
+                        4 个人围坐打实体掼蛋，想省掉口头记级、争论打几或打 A 几次的麻烦，每人手机实时同步、每把确认留档。
+                    </Typography>
+                </Box>
+                <Box sx={{ p: 1.25, borderRadius: 2, bgcolor: "#f7f9fc" }}>
+                    <Typography sx={{ fontWeight: 900, fontSize: 13.5, color: "#66758a" }}>暂时不包含</Typography>
+                    <Typography sx={{ mt: 0.5, fontSize: 13, color: "#66758a", lineHeight: 1.7 }}>
+                        算钱记分、记录具体进贡/抗贡牌张和局中换人；如果没带实体牌想手机直接发牌打，请切到「线上对局」标签页。
+                    </Typography>
+                </Box>
+            </Box>
+
+            <Box sx={{ mt: 4 }}>
+                <SectionTitle>六步上手线下记分</SectionTitle>
+                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 2 }}>
+                    {OFFLINE_STEPS.map((step, index) => (
+                        <Paper key={step.image} variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: "#fff", borderColor: "#e5e7eb" }}>
+                            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
+                                <Box
+                                    sx={{
+                                        width: 22,
+                                        height: 22,
+                                        borderRadius: "50%",
+                                        bgcolor: ACCENT,
+                                        color: "#fff",
+                                        display: "grid",
+                                        placeItems: "center",
+                                        fontSize: 12,
+                                        fontWeight: 900,
+                                        flexShrink: 0,
+                                    }}
+                                >
+                                    {index + 1}
+                                </Box>
+                                <Typography sx={{ fontWeight: 900, fontSize: 14, color: "#102033" }}>{step.title}</Typography>
+                            </Stack>
+                            <Typography sx={{ fontSize: 12.5, color: "#475569", mb: 1.25, lineHeight: 1.65 }}>{step.text}</Typography>
+                            {step.imageReady ? (
+                                <Box
+                                    component="img"
+                                    src={shot(step.image)}
+                                    alt={step.title}
+                                    loading="lazy"
+                                    sx={{
+                                        width: "100%",
+                                        borderRadius: 1.5,
+                                        border: "1px solid #e2e8f0",
+                                        display: "block",
+                                    }}
+                                />
+                            ) : (
+                                <Box
+                                    data-guide-slot={step.image}
+                                    sx={{
+                                        py: 3,
+                                        px: 2,
+                                        borderRadius: 1.5,
+                                        border: "1px dashed #e5cfa6",
+                                        bgcolor: "#fffdf8",
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        textAlign: "center",
+                                        gap: 0.5,
+                                    }}
+                                >
+                                    <PhotoCameraOutlinedIcon sx={{ fontSize: 22, color: "#c28733" }} />
+                                    <Typography sx={{ fontSize: 12, fontWeight: 800, color: "#78350f" }}>
+                                        {step.slotCaption}
+                                    </Typography>
+                                    <Typography sx={{ fontSize: 11, color: "#9a7b4f" }}>
+                                        真实流程截图槽位（待联调脚本自动生成）
+                                    </Typography>
+                                </Box>
+                            )}
+                        </Paper>
+                    ))}
+                </Box>
+                {onCreateOffline && (
+                    <Box sx={{ mt: 2.5, textAlign: "center" }}>
+                        <Button
+                            variant="contained"
+                            startIcon={<EditNoteOutlinedIcon />}
+                            onClick={onCreateOffline}
+                            sx={{ bgcolor: ACCENT, "&:hover": { bgcolor: "#92400e" } }}
+                        >
+                            新建线下记分桌
+                        </Button>
+                    </Box>
+                )}
+            </Box>
+
+            <Box sx={{ mt: 4 }}>
+                <SectionTitle>规则细节与实用说明</SectionTitle>
+                <Stack spacing={1.1}>
+                    {OFFLINE_RULE_NOTES.map(([title, text]) => (
+                        <Typography key={title} sx={{ fontSize: 13.5, color: "#33445a", lineHeight: 1.75 }}>
+                            ·<Box component="b" sx={{ fontWeight: 900, color: "#102033" }}>{title}</Box>：{text}
+                        </Typography>
+                    ))}
+                </Stack>
+                <Note>
+                    基本牌型与升级幅度见
+                    {onSwitchTab ? <Button size="small" onClick={() => onSwitchTab("rules")} sx={{ p: 0, minWidth: 0, ml: 0.5, fontSize: 12.5, fontWeight: 800, color: ACCENT, verticalAlign: "baseline" }}>「游戏规则」</Button> : "「游戏规则」"}
+                    ，更多问答见
+                    {onSwitchTab ? <Button size="small" onClick={() => onSwitchTab("faq")} sx={{ p: 0, minWidth: 0, ml: 0.5, fontSize: 12.5, fontWeight: 800, color: ACCENT, verticalAlign: "baseline" }}>「常见问题」</Button> : "「常见问题」"}。
+                </Note>
+            </Box>
+        </>
     );
 }
 
@@ -250,7 +432,9 @@ function OnlineGuide({ onCreate, onSwitchTab }) {
                 </Box>
                 <Box sx={{ p: 1.25, borderRadius: 2, bgcolor: "#f7f9fc" }}>
                     <Typography sx={{ fontWeight: 900, fontSize: 13.5, color: "#66758a" }}>暂时不适合</Typography>
-                    <Typography sx={{ mt: 0.5, fontSize: 13, color: "#66758a", lineHeight: 1.7 }}>线下实体纸牌手动记分（暂未提供）；全是电脑的单机观战（每桌至少需要一名真人入座）。</Typography>
+                    <Typography sx={{ mt: 0.5, fontSize: 13, color: "#66758a", lineHeight: 1.7 }}>
+                        想围坐打实体牌只用手机记级？直接切到上方「线下记分」标签页；线上暂不支持全是电脑的单机观战（每桌至少需要一名真人入座）。
+                    </Typography>
                 </Box>
             </Box>
 
@@ -342,7 +526,7 @@ function FaqGuide() {
     );
 }
 
-export default function GuandanGuide({ open, onToggle, tab, onTabChange, onCreate }) {
+export default function GuandanGuide({ open, onToggle, tab, onTabChange, onCreate, onCreateOffline }) {
     const navigate = useNavigate();
     const [innerTab, setInnerTab] = useState("rules");
     const rawTab = tab ?? innerTab;
@@ -394,7 +578,7 @@ export default function GuandanGuide({ open, onToggle, tab, onTabChange, onCreat
                 </Tabs>
                 <Box sx={{ px: { xs: 2, md: 3 }, py: { xs: 2.5, md: 3 }, maxWidth: 860, mx: "auto" }}>
                     {activeTab === "rules" && <RulesGuide onSwitchTab={handleTabChange} />}
-                    {activeTab === "offline" && <OfflineGuide onSwitchTab={handleTabChange} />}
+                    {activeTab === "offline" && <OfflineGuide onCreateOffline={onCreateOffline} onSwitchTab={handleTabChange} />}
                     {activeTab === "online" && <OnlineGuide onCreate={onCreate} onSwitchTab={handleTabChange} />}
                     {activeTab === "faq" && <FaqGuide />}
 

@@ -55,6 +55,8 @@ import GuandanGame from "./pages/GuandanGame";
 import GuandanHome from "./pages/GuandanHome";
 import GuandanOnlineGame from "./pages/GuandanOnlineGame";
 import GuandanOnlinePublic from "./pages/GuandanOnlinePublic";
+import GuandanScorePublic from "./pages/GuandanScorePublic";
+import GuandanScoreRoom from "./pages/GuandanScoreRoom";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
 import Notifications from "./pages/Notifications";
@@ -67,6 +69,7 @@ import TexasHoldemHome from "./pages/TexasHoldemHome";
 import TexasHoldemOnlineGame from "./pages/TexasHoldemOnlineGame";
 import TexasHoldemPublic from "./pages/TexasHoldemPublic";
 import { api } from "./api/api";
+import { readGuandanScoreInviteToken } from "./api/guandanScoreAdapter";
 import { siteInfo } from "./config/siteInfo";
 import { isActiveMember, membershipDescription, membershipTitle } from "./utils/membership";
 import { fullViewportHeight } from "./utils/viewport";
@@ -384,9 +387,10 @@ export default function App() {
     const bigTwoInviteToken = new URLSearchParams(location.search).get("bigtwo");
     const douDizhuInviteToken = new URLSearchParams(location.search).get("doudizhu");
     const guandanInviteToken = new URLSearchParams(location.search).get("guandan");
+    const guandanScoreInviteToken = readGuandanScoreInviteToken(location.search);
 
     useEffect(() => {
-        if (shareToken || texasHoldemInviteToken) return undefined;
+        if (shareToken || texasHoldemInviteToken || guandanScoreInviteToken) return undefined;
 
         let active = true;
         api.authStatus()
@@ -412,7 +416,7 @@ export default function App() {
         return () => {
             active = false;
         };
-    }, [shareToken, texasHoldemInviteToken]);
+    }, [shareToken, texasHoldemInviteToken, guandanScoreInviteToken]);
 
     const refreshUnreadCount = useCallback(async () => {
         try {
@@ -532,6 +536,15 @@ export default function App() {
             <ThemeProvider theme={theme}>
                 <CssBaseline />
                 <GuandanOnlinePublic token={guandanInviteToken} />
+            </ThemeProvider>
+        );
+    }
+
+    if (guandanScoreInviteToken) {
+        return (
+            <ThemeProvider theme={theme}>
+                <CssBaseline />
+                <GuandanScorePublic token={guandanScoreInviteToken} />
             </ThemeProvider>
         );
     }
@@ -667,6 +680,7 @@ export default function App() {
                         <Route path="/games/texas-holdem" element={<TexasHoldemHome />} />
                         <Route path="/games/texas-holdem/:gameId" element={<TexasHoldemGame />} />
                         <Route path="/games/guandan" element={<GuandanHome />} />
+                        <Route path="/games/guandan/score/:roomId" element={<GuandanScoreRoom />} />
                         <Route path="/games/guandan/:gameId" element={<GuandanGame />} />
                         <Route path="/investments/stock-cost" element={<StockCostHome />} />
                         <Route path="/investments/stock-cost/:bookId" element={<StockCostBook />} />

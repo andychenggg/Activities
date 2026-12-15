@@ -63,9 +63,9 @@ const SECTIONS = [
             {
                 id: "guandan",
                 name: "掼蛋",
-                description: "4 人两队线上对战，两副牌逢人配、进贡还贡接风，从打 2 升级打过 A。",
+                description: "线下实体牌手机记级与全桌确认；也能 4 人线上对战，逢人配、进贡还贡接风打过 A。",
                 path: "/games/guandan",
-                modes: ["线上对战"],
+                modes: ["线下记分", "线上对战"],
                 accent: "#b45309",
                 tint: "#fef3c7",
                 icon: GuandanIcon,
@@ -143,6 +143,7 @@ const IN_PROGRESS_MODULES = {
     "dou-dizhu": { label: "斗地主", icon: DouDizhuIcon, accent: "#0d9488", tint: "#e7f8f5", path: (id) => `/games/dou-dizhu/${id}` },
     "texas-holdem": { label: "德州扑克", icon: PokerChipIcon, accent: "#2563eb", tint: "#eaf2ff", path: (id) => `/games/texas-holdem/${id}` },
     "guandan": { label: "掼蛋", icon: GuandanIcon, accent: "#b45309", tint: "#fef3c7", path: (id) => `/games/guandan/${id}` },
+    "guandan-score": { label: "掼蛋记分", icon: GuandanIcon, accent: "#b45309", tint: "#fef3c7", path: (id) => `/games/guandan/score/${id}` },
     "chinese-eight-ball": { label: "中式八球", icon: EightBallIcon, accent: "#087463", tint: "#e6f6f0", path: (id) => `/games/billiards/chinese-eight-ball/${id}` },
     "chase-score": { label: "追分", icon: EightBallIcon, accent: "#3155a6", tint: "#eef2fb", path: (id) => `/games/billiards/chase-score/${id}` },
 };
@@ -170,6 +171,11 @@ const relativeTimeText = (value) => {
 };
 
 const progressText = (game) => {
+    if (game.module === "guandan-score") {
+        if (game.status === "lobby") return "等待入座";
+        if (game.round_count > 0) return `第 ${game.round_count} 局进行中`;
+        return "进行中";
+    }
     if (game.module === "texas-holdem" && game.status === "waiting") return "等待开局";
     if (game.round_count > 0) return game.module === "texas-holdem" ? `已打 ${game.round_count} 手` : `已打 ${game.round_count} 把`;
     if (game.round_count === 0) return "还没开打";
