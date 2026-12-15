@@ -22,7 +22,7 @@ ScoreHub 是一个全栈多人活动与牌局记分应用，登录后进入功�
 当前状态（2026-12-16 核对）：
 
 - 开发代码数据库最新 schema 为 v22（`mahjong_scoring`，麻将记分；v21 为 `guandan_online_play`，线上掼蛋；v20 为 `texas_holdem_short_deck`，短牌德州；v19 为 `invite_code_registration`，邀请码注册；v18 为 `big_two_online_play`，线上锄大D；v17 为 `dou_dizhu_online_play`，线上斗地主），以 `server/migrations/index.js` 的 `LATEST_SCHEMA_VERSION` 为准。
-- 生产已完成 release `20261214213421-6f86cac9b131`（commit `6f86cac`），生产数据库为 v21（麻将记分 v22 尚未发布）。禁止用开发数据库覆盖生产。
+- 生产已完成 release `20261215221559-d37460228d34`（commit `d374602`），生产数据库为 v22。禁止用开发数据库覆盖生产。
 - 生产状态以 `bash release-sh/deploy-prod.sh status` 的实时输出为准，不要凭本文件或记忆假设。
 
 ## 技术栈
@@ -206,9 +206,9 @@ bash release-sh/deploy-prod.sh rollback
 - 生产备份：`/var/backups/scorehub/`
 - 生产数据库：`server/db-data/accounting.db`
 
-已完成的最近生产发布：release `20261214213421-6f86cac9b131`，commit `6f86cac9b131`，schema v21 不变、无 migration。上线掼蛋滚动修复与牌桌游戏指南统一四分类、锄大D必胜状态 3 项修复（防截胡/控牌拆法/困难动态逼顶兑子与隐忍分支 Minimax 校验）、线上牌桌等宽自动换行防叠字/局中改思考时长/实时出牌校验/手牌撑满、斗地主困难门板配合与三占二加倍规则，以及德扑线上桌 Chrome 竖屏防高频抖动与横屏矮屏防座位重叠。备份位于 `/var/backups/scorehub/20261214213421-6f86cac9b131/`；维护已解除，完整性 ok、外键问题 0，`activities-server-1` 状态 running（`restarts=0`），首页与 `/api/auth/status` 为 HTTP 200，匿名访问 `/api/activities` 为 HTTP 401，跨站 `POST /api/logout` 为 HTTP 403。
+已完成的最近生产发布：release `20261215221559-d37460228d34`，commit `d37460228d34`，schema v21 → v22（migration `mahjong_scoring`）。上线麻将记分（统一带入额可补码、每把全桌确认、线下席位与房主代确认、流局免确认、结算后可重新打开、只读与邀请链接本地二维码）、用户设置一轮改动、掼蛋进贡规则修复（升 1 级也按规则进贡）与掼蛋指南/用户文档进贡文案修正。备份位于 `/var/backups/scorehub/20261215221559-d37460228d34/`；维护已解除，完整性 ok、外键问题 0，`activities-server-1` 状态 running（`restarts=0`），首页与 `/api/auth/status` 为 HTTP 200，匿名访问 `/api/activities` 与 `/api/mahjong/games` 为 HTTP 401，跨站 `POST /api/logout` 为 HTTP 403。
 
-更早的发布：release `20261213051411-ca0cd2a7cf24`，schema v21 不变，上线线上斗地主/锄大D/德扑手机横竖屏布局优化、新牌面与房主手动开下一局及德州扑克新手规则简介与大白话 FAQ；release `20261212090412-ea9115ffce54`，schema v20 → v21（migration `guandan_online_play`），上线掼蛋线上对局（双 AI 分工开发，见 `docs/AI-COLLABORATION.md`）；release `20261212063143-de094668bdbf`（登录/注册页可滚动修复，首次在 WAL 模式下发布，备份前 checkpoint 正常）；release `20261212054044-c7dd23de58bf`，schema v19 → v20（migration `texas_holdem_short_deck`），上线线上德扑沉浸式牌桌与短牌德州、线上斗地主/锄大D牌桌优化、斗地主地主投降及 SQLite WAL（发布记录由 manifest 补录）。
+更早的发布：release `20261214213421-6f86cac9b131`，schema v21 不变，上线掼蛋滚动修复与牌桌游戏指南统一四分类、锄大D必胜状态 3 项修复、线上牌桌防叠字等优化、斗地主困难门板配合与三占二加倍规则及德扑线上桌布局修复；release `20261213051411-ca0cd2a7cf24`，schema v21 不变，上线线上斗地主/锄大D/德扑手机横竖屏布局优化、新牌面与房主手动开下一局及德州扑克新手规则简介与大白话 FAQ；release `20261212090412-ea9115ffce54`，schema v20 → v21（migration `guandan_online_play`），上线掼蛋线上对局（双 AI 分工开发，见 `docs/AI-COLLABORATION.md`）；release `20261212063143-de094668bdbf`（登录/注册页可滚动修复，首次在 WAL 模式下发布，备份前 checkpoint 正常）；release `20261212054044-c7dd23de58bf`，schema v19 → v20（migration `texas_holdem_short_deck`），上线线上德扑沉浸式牌桌与短牌德州、线上斗地主/锄大D牌桌优化、斗地主地主投降及 SQLite WAL（发布记录由 manifest 补录）。
 
 ## 单人本地开发到生产工作流
 
