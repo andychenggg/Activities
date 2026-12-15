@@ -132,7 +132,9 @@ function AuthenticatedLayout({ userInfo, unreadCount, onLogout }) {
         || location.pathname.startsWith("/games/billiards")
         || location.pathname.startsWith("/games/texas-holdem")
         || location.pathname.startsWith("/games/guandan")
-        || location.pathname.startsWith("/investments/stock-cost");
+        || location.pathname.startsWith("/investments/stock-cost")
+        || location.pathname.startsWith("/settings")
+        || location.pathname.startsWith("/notifications");
     const homePath = userInfo?.role === "admin" ? "/admin" : "/";
     const memberActive = userInfo?.role !== "admin" && isActiveMember(userInfo?.membership);
 
@@ -378,6 +380,7 @@ export default function App() {
     const [loggedIn, setLoggedIn] = useState(false);
     const [userInfo, setUserInfo] = useState(null);
     const [unreadCount, setUnreadCount] = useState(0);
+    const [sessionNotice, setSessionNotice] = useState(null);
     const shareToken = new URLSearchParams(location.search).get("share");
     const bigTwoSummaryToken = location.pathname.match(/^\/games\/big-two\/summary\/([a-f0-9]+)$/i)?.[1];
     const texasHoldemInviteToken = new URLSearchParams(location.search).get("texas");
@@ -386,7 +389,9 @@ export default function App() {
     const guandanInviteToken = new URLSearchParams(location.search).get("guandan");
 
     useEffect(() => {
-        if (shareToken || texasHoldemInviteToken) return undefined;
+        if (shareToken || bigTwoSummaryToken || bigTwoInviteToken || douDizhuInviteToken || guandanInviteToken || texasHoldemInviteToken) {
+            return undefined;
+        }
 
         let active = true;
         api.authStatus()
@@ -412,7 +417,7 @@ export default function App() {
         return () => {
             active = false;
         };
-    }, [shareToken, texasHoldemInviteToken]);
+    }, [shareToken, bigTwoSummaryToken, bigTwoInviteToken, douDizhuInviteToken, guandanInviteToken, texasHoldemInviteToken]);
 
     const refreshUnreadCount = useCallback(async () => {
         try {
@@ -444,6 +449,7 @@ export default function App() {
     const handleLogin = async () => {
         const { data } = await api.authStatus();
         const nextUser = { id: data.id, username: data.username, nickname: data.nickname || data.username, role: data.role, membership: data.membership };
+        setSessionNotice(null);
         setLoggedIn(true);
         setUserInfo(nextUser);
 
@@ -466,12 +472,21 @@ export default function App() {
         try {
             await api.logout();
         } finally {
+            setSessionNotice(null);
             setLoggedIn(false);
             setUserInfo(null);
             setUnreadCount(0);
             navigate("/login", { replace: true });
         }
     };
+
+    const handleSessionEnded = useCallback((notice) => {
+        setSessionNotice(notice || null);
+        setLoggedIn(false);
+        setUserInfo(null);
+        setUnreadCount(0);
+        navigate("/login", { replace: true });
+    }, [navigate]);
 
     const handleLogoutToRegister = async (inviteCode = "") => {
         try {
@@ -552,8 +567,28 @@ export default function App() {
                 <LoadingScreen />
             ) : !loggedIn ? (
                 <Routes>
-                    <Route path="/login" element={<Login initialMode="login" onLogin={handleLogin} />} />
-                    <Route path="/register" element={<Login initialMode="register" onLogin={handleLogin} />} />
+                    <Route
+                        path="/login"
+                        element={(
+                            <Login
+                                initialMode="login"
+                                onLogin={handleLogin}
+                                notice={sessionNotice}
+                                onDismissNotice={() => setSessionNotice(null)}
+                            />
+                        )}
+                    />
+                    <Route
+                        path="/register"
+                        element={(
+                            <Login
+                                initialMode="register"
+                                onLogin={handleLogin}
+                                notice={sessionNotice}
+                                onDismissNotice={() => setSessionNotice(null)}
+                            />
+                        )}
+                    />
                     <Route path="*" element={<Navigate to="/login" replace state={{ from: location }} />} />
                 </Routes>
             ) : userInfo?.role === "admin" ? (
@@ -573,7 +608,17 @@ export default function App() {
                             />
                         )}
                     >
-                        <Route path="/admin" element={<Admin userInfo={userInfo} />} />
+                        <Route
+                            path="/admin"
+                            element={(
+                                <Admin
+                                    userInfo={userInfo}
+                                    onProfileUpdated={(nickname) => setUserInfo(current => (current ? { ...current, nickname } : current))}
+                                    onPasswordChanged={() => handleSessionEnded("密码已修改，请使用新密码重新登录")}
+                                    onCurrentSessionRevoked={() => handleSessionEnded("当前设备已退出登录，请重新登录")}
+                                />
+                            )}
+                        />
                         <Route path="/register" element={<LoggedInInviteNotice userInfo={userInfo} onLogoutToRegister={handleLogoutToRegister} />} />
                         <Route path="*" element={<Navigate to="/admin" replace />} />
                     </Route>
@@ -609,9 +654,10 @@ export default function App() {
                             element={(
                                 <Settings
                                     section="profile"
-                                    onProfileUpdated={(nickname) => setUserInfo(current => ({ ...current, nickname }))}
+                                    onProfileUpdated={(nickname) => setUserInfo(current => (current ? { ...current, nickname } : current))}
                                     onMembershipLoaded={handleMembershipLoaded}
-                                    onPasswordChanged={handleLogout}
+                                    onPasswordChanged={() => handleSessionEnded("密码已修改，请使用新密码重新登录")}
+                                    onCurrentSessionRevoked={() => handleSessionEnded("当前设备已退出登录，请重新登录")}
                                     onNotificationsChanged={refreshUnreadCount}
                                 />
                             )}
@@ -621,8 +667,9 @@ export default function App() {
                             element={(
                                 <Settings
                                     section="friends"
-                                    onProfileUpdated={(nickname) => setUserInfo(current => ({ ...current, nickname }))}
-                                    onPasswordChanged={handleLogout}
+                                    onProfileUpdated={(nickname) => setUserInfo(current => (current ? { ...current, nickname } : current))}
+                                    onPasswordChanged={() => handleSessionEnded("密码已修改，请使用新密码重新登录")}
+                                    onCurrentSessionRevoked={() => handleSessionEnded("当前设备已退出登录，请重新登录")}
                                     onNotificationsChanged={refreshUnreadCount}
                                 />
                             )}
@@ -632,8 +679,9 @@ export default function App() {
                             element={(
                                 <Settings
                                     section="invites"
-                                    onProfileUpdated={(nickname) => setUserInfo(current => ({ ...current, nickname }))}
-                                    onPasswordChanged={handleLogout}
+                                    onProfileUpdated={(nickname) => setUserInfo(current => (current ? { ...current, nickname } : current))}
+                                    onPasswordChanged={() => handleSessionEnded("密码已修改，请使用新密码重新登录")}
+                                    onCurrentSessionRevoked={() => handleSessionEnded("当前设备已退出登录，请重新登录")}
                                     onNotificationsChanged={refreshUnreadCount}
                                 />
                             )}
@@ -643,8 +691,9 @@ export default function App() {
                             element={(
                                 <Settings
                                     section="security"
-                                    onProfileUpdated={(nickname) => setUserInfo(current => ({ ...current, nickname }))}
-                                    onPasswordChanged={handleLogout}
+                                    onProfileUpdated={(nickname) => setUserInfo(current => (current ? { ...current, nickname } : current))}
+                                    onPasswordChanged={() => handleSessionEnded("密码已修改，请使用新密码重新登录")}
+                                    onCurrentSessionRevoked={() => handleSessionEnded("当前设备已退出登录，请重新登录")}
                                     onNotificationsChanged={refreshUnreadCount}
                                 />
                             )}

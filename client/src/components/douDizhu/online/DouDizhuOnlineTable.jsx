@@ -18,6 +18,7 @@ import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import landlordImage from "../../../../../asset/dou-dizhu-online-landlord.webp";
 import farmerImage from "../../../../../asset/dou-dizhu-online-farmer.webp";
 import { fullViewportHeight } from "../../../utils/viewport";
+import { readCounterPref, writeCounterPref } from "../../../utils/tablePref";
 import {
     BOT_LEVEL_LABELS, CARD_RATIO, COUNTER_LABELS, COUNTER_RANKS, SPRING_LABELS, VARIANT_LABELS, areCardImagesReady, cardRank, outstandingCounts, preferCards, preloadCardImages, rankLabel, seatRelation, smartPick, sortCards,
 } from "../../../utils/douDizhuCards";
@@ -26,7 +27,6 @@ import PlayingCard, { CardBack, CardRow } from "./PlayingCard";
 import OnlineLobby from "./OnlineLobby";
 import { BotExplainDialog, ChoiceDialog, HistoryDrawer, SettingsDialog } from "./OnlineDialogs";
 
-const COUNTER_STORAGE_KEY = "scorehub:dou-dizhu-counter";
 // 牌桌界面放大系数（手机 1，大屏最多 1.8），由 DouDizhuOnlineTable 按视口提供；按钮等控件最多放大 1.5 倍
 const UiScale = createContext(1);
 const signed = (value) => `${Number(value) > 0 ? "+" : ""}${Number(value || 0)}`;
@@ -460,12 +460,11 @@ export default function DouDizhuOnlineTable({ snapshot, onCommand, onBack, invit
     const [menuAnchor, setMenuAnchor] = useState(null);
     const [confirmEnd, setConfirmEnd] = useState(false);
     const [confirmSurrender, setConfirmSurrender] = useState(false);
-    const [showCounter, setShowCounter] = useState(() => {
-        try { return window.localStorage.getItem(COUNTER_STORAGE_KEY) !== "off"; } catch { return true; }
-    });
+    const [showCounter, setShowCounter] = useState(() => readCounterPref("douDizhu", true));
     const toggleCounter = () => setShowCounter(current => {
-        try { window.localStorage.setItem(COUNTER_STORAGE_KEY, current ? "off" : "on"); } catch { /* 隐私模式下不保存 */ }
-        return !current;
+        const next = !current;
+        writeCounterPref("douDizhu", next);
+        return next;
     });
 
     const { game, players, viewer, table, hints, summary, hand } = snapshot;

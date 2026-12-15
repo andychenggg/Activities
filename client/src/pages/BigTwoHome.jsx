@@ -41,22 +41,13 @@ import SiteFooter from "../components/SiteFooter";
 import BigTwoGuide from "../components/bigTwo/BigTwoGuide";
 import { PenaltyExampleVisual } from "../components/bigTwo/BigTwoVisuals";
 import { BIG_TWO_DEFAULT_RULES, describeBigTwoRules } from "../utils/bigTwoScoring";
+import { GUIDE_PREF_KEYS, readGuidePref, writeGuidePref } from "../utils/guidePref";
 
 const DEFAULT_RULES = BIG_TWO_DEFAULT_RULES;
-const GUIDE_COLLAPSED_KEY = "scorehub.bigTwo.guideCollapsed";
 const TWO_RULE_HINTS = {
     double: "剩 1 张 2 ×2，剩 2 张 ×4，压着大牌不出会罚得很重。",
     add_multiplier: "剩 1 张 2 ×2，剩 2 张 ×3，比翻倍温和。",
     add_cards: "不乘倍率，每张 2 当作多剩几张牌来算。",
-};
-
-const readGuidePref = () => {
-    try {
-        const value = window.localStorage.getItem(GUIDE_COLLAPSED_KEY);
-        return value === null ? null : value === "0";
-    } catch {
-        return null;
-    }
 };
 
 const sameRules = (scoreMode, rules) => scoreMode === "rules"
@@ -79,7 +70,7 @@ export default function BigTwoHome() {
     const [createOpen, setCreateOpen] = useState(false);
     const [creating, setCreating] = useState(false);
     const [advancedOpen, setAdvancedOpen] = useState(false);
-    const [guidePref, setGuidePref] = useState(readGuidePref);
+    const [guidePref, setGuidePref] = useState(() => readGuidePref(GUIDE_PREF_KEYS.bigTwo));
     const [createMode, setCreateMode] = useState("offline");
     const [guideTab, setGuideTab] = useState("rules");
     const [onlineForm, setOnlineForm] = useState({ turnSeconds: 30, allowGuests: true });
@@ -170,11 +161,7 @@ export default function BigTwoHome() {
     const toggleGuide = () => {
         const next = !guideOpen;
         setGuidePref(next);
-        try {
-            window.localStorage.setItem(GUIDE_COLLAPSED_KEY, next ? "0" : "1");
-        } catch {
-            // 隐私模式下忽略
-        }
+        writeGuidePref(GUIDE_PREF_KEYS.bigTwo, next);
     };
     const rulesAreDefault = sameRules(form.scoreMode, form.rules);
     const resetRules = () => setForm(current => ({

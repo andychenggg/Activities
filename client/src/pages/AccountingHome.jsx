@@ -32,20 +32,7 @@ import { api } from "../api/api";
 import AccountingGuide from "../components/accounting/AccountingGuide";
 import SiteFooter from "../components/SiteFooter";
 import { createSampleActivity } from "../utils/accountingSample";
-
-const GUIDE_COLLAPSED_KEY = "scorehub.accounting.guideCollapsed";
-
-// 返回用户上次的选择；没选过时返回 null，由"是否已有活动"决定默认展开与否。
-const readGuidePref = () => {
-    try {
-        const value = window.localStorage.getItem(GUIDE_COLLAPSED_KEY);
-        if (value === "1") return false;
-        if (value === "0") return true;
-        return null;
-    } catch {
-        return null;
-    }
-};
+import { GUIDE_PREF_KEYS, readGuidePref, writeGuidePref } from "../utils/guidePref";
 
 const formatDate = (value) => {
     if (!value) return "暂无记录";
@@ -70,17 +57,13 @@ export default function AccountingHome() {
     const [createError, setCreateError] = useState("");
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [deleteLoading, setDeleteLoading] = useState(false);
-    const [guidePref, setGuidePref] = useState(readGuidePref);
+    const [guidePref, setGuidePref] = useState(() => readGuidePref(GUIDE_PREF_KEYS.accounting));
     const [sampleLoading, setSampleLoading] = useState(false);
 
     const toggleGuide = () => {
         const next = !guideOpen;
         setGuidePref(next);
-        try {
-            window.localStorage.setItem(GUIDE_COLLAPSED_KEY, next ? "0" : "1");
-        } catch {
-            // 存储不可用时只影响"记住折叠状态"
-        }
+        writeGuidePref(GUIDE_PREF_KEYS.accounting, next);
     };
 
     const createSample = async () => {

@@ -31,6 +31,7 @@ import {
     tributeCandidates,
 } from "../../../utils/guandanCards";
 import { fullViewportHeight } from "../../../utils/viewport";
+import { readCounterPref, writeCounterPref } from "../../../utils/tablePref";
 import CardCounter from "./CardCounter";
 import { BotGuideDialog, ChooseComboDialog, HistoryDialog, SettingsDialog } from "./GuandanDialogs";
 import GuandanLobby from "./GuandanLobby";
@@ -120,7 +121,7 @@ export default function GuandanOnlineTable({
     // 乐观显示：前端校验通过后点“出牌”或“不出”立刻更新牌桌，不等网络往返；服务端拒绝时自动撤回
     const [pending, setPending] = useState(null);
     const [actionError, setActionError] = useState("");
-    const [showCounter, setShowCounter] = useState(true);
+    const [showCounter, setShowCounter] = useState(() => readCounterPref("guandan", true));
     const [historyOpen, setHistoryOpen] = useState(false);
     const [guideOpen, setGuideOpen] = useState(false);
     const [settingsOpen, setSettingsOpen] = useState(false);
@@ -455,7 +456,7 @@ export default function GuandanOnlineTable({
                     size="small"
                     variant="text"
                     aria-label="记牌器"
-                    onClick={() => setShowCounter(v => !v)}
+                    onClick={() => setShowCounter(v => { const next = !v; writeCounterPref("guandan", next); return next; })}
                     sx={{ color: "#fff", minWidth: 32, px: { xs: 0.5, sm: 1 }, fontSize: 12, whiteSpace: "nowrap", flexShrink: 0 }}
                 >
                     {showCounter ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
