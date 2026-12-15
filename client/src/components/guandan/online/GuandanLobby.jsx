@@ -29,6 +29,8 @@ export default function GuandanLobby({
     snapshot,
     busy,
     error,
+    connectionWarning = "",
+    notice = "",
     inviteUrl,
     onCommand,
     onSit,
@@ -79,6 +81,16 @@ export default function GuandanLobby({
                     />
                 </Stack>
 
+                {connectionWarning && (
+                    <Alert severity="warning" data-testid="connection-banner" sx={{ mb: 1.5, py: 0.25 }}>
+                        {connectionWarning}
+                    </Alert>
+                )}
+                {notice && (
+                    <Alert severity="info" data-testid="lobby-notice" sx={{ mb: 1.5, py: 0.25, fontSize: 12.5 }}>
+                        {notice}
+                    </Alert>
+                )}
                 {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
                 <Paper sx={{ p: 2, mb: 2, borderRadius: 2.5, bgcolor: "rgba(255,255,255,.97)", color: "#102033" }}>
@@ -117,7 +129,7 @@ export default function GuandanLobby({
                                                     <Chip size="small" label={`电脑·${BOT_LEVEL_LABELS[player.bot_level] || "普通"}`} variant="outlined" />
                                                 )}
                                             </Stack>
-                                            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                                            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                                                 {isOwner && player.is_bot && (
                                                     <Select
                                                         size="small"

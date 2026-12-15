@@ -152,7 +152,7 @@ export default function GuandanHome() {
                                 }}
                             >
                                 <Box sx={{ minWidth: 0, cursor: "pointer" }} onClick={() => navigate(`/games/guandan/${game.id}`)}>
-                                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                                         <Typography sx={{ fontWeight: 900, fontSize: 16, color: "#102033" }}>{game.name}</Typography>
                                         <Chip size="small" label={meta.label} color={meta.color} sx={{ fontWeight: 700 }} />
                                         {!game.is_owner && <Chip size="small" label="参与" variant="outlined" />}

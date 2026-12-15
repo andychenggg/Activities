@@ -29,7 +29,7 @@ export default function GuandanOnlinePublic({ token }) {
     const [joining, setJoining] = useState(false);
 
     const fetcher = useCallback(() => api.getPublicGuandanOnline(token, participantToken), [token, participantToken]);
-    const { snapshot, error, loading, reload, accept, revisionRef } = useOnlinePolling(fetcher);
+    const { snapshot, error, loading, reload, accept, revisionRef, connectionWarning } = useOnlinePolling(fetcher);
 
     const command = async (commandName, payload = {}) => {
         const { data } = await api.publicGuandanOnlineCommand(token, {
@@ -76,22 +76,25 @@ export default function GuandanOnlinePublic({ token }) {
     const canSit = snapshot.game.status === "lobby"
         && snapshot.viewer.seat_index === null
         && (snapshot.logged_in || snapshot.game.allow_guests);
+    const lobbyNotice = !canSit && snapshot.viewer.seat_index === null && snapshot.game.status === "lobby" && !snapshot.logged_in && !snapshot.game.allow_guests
+        ? "创建者设置了仅登录用户可坐下。登录 ScoreHub 后再打开这个链接即可坐下，现在可以观战。"
+        : "";
+    const backPath = typeof snapshot.game_path === "string" && snapshot.game_path
+        ? snapshot.game_path
+        : "/games/guandan";
 
     return (
         <>
-            {!canSit && snapshot.viewer.seat_index === null && snapshot.game.status === "lobby" && !snapshot.logged_in && !snapshot.game.allow_guests && (
-                <Alert severity="info" sx={{ position: "fixed", bottom: 12, left: 12, right: 12, zIndex: 40 }}>
-                    创建者设置了仅登录用户可坐下。登录 ScoreHub 后再打开这个链接即可坐下，现在可以观战。
-                </Alert>
-            )}
             <GuandanOnlineTable
                 snapshot={snapshot}
+                connectionWarning={connectionWarning}
+                lobbyNotice={lobbyNotice}
                 onCommand={command}
                 onRefresh={reload}
                 onSit={canSit ? sit : null}
                 detailPath={null}
                 onNavigate={(path) => { window.location.href = path; }}
-                onBack={snapshot.game_path ? () => { window.location.href = snapshot.game_path; } : null}
+                onBack={snapshot.logged_in || snapshot.game_path ? () => { window.location.href = backPath; } : null}
             />
             <Dialog open={seatTarget !== null} onClose={() => !joining && setSeatTarget(null)} fullWidth maxWidth="xs">
                 <DialogTitle sx={{ fontWeight: 900 }}>坐到 {seatTarget !== null ? seatTarget + 1 : ""} 号位</DialogTitle>

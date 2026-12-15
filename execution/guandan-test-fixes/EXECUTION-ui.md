@@ -1,0 +1,157 @@
+# 掼蛋问题全量修复（前端 UI 线）执行记录
+
+- **日期**：2026-12-16
+- **工作区**：`/root/code/Activities-fix-guandan-ui`（独立 Git Worktree，主工作区 `/root/code/Activities` 零改动）
+- **分支与基线**：`fix/guandan-ui`，已变基（`git rebase master`）到最新本地 `master`（`5c1a33b`，含后端线 `634fa84` 与 `682ea5f`，未合并 `master`、未 push）
+- **文件边界核查**：`git diff --name-only master..HEAD` 严格仅含允许范围内的前端 UI 文件、指南截图、`docs/USER.md`、本执行文档，以及经协调方明确授权的 `client/index.html`（UI-05 WebKit 移动端视口最小缩放根因修复）；零触碰 `server/*`、`client/src/utils/guandanCards.js` 及 `client/scripts/*`。
+
+---
+
+## 一、前后端字段契约对齐（已与后端线 `fix/guandan-backend` 确认）
+
+1. **严重-3 中途结束牌局（`abandoned`）结算快照**
+   - 约定字段：`snapshot.hand.abandoned === true`、`table.hand.phase === "abandoned"`、`table.seats[i]` 统一包含 `{ seat_index, card_count, finished, finish_rank }`（`finished === (card_count === 0)`），`abandoned` 时不返回 `remaining_cards`。
+   - 前端实现（`GuandanOnlineTable.jsx`）：结算浮层先判断 `isAbandonedHand = Boolean(snapshot.hand?.abandoned || hand?.phase === "abandoned")`，单座是否已出完按 `sv?.finished === true || sv?.card_count === 0 || finishOrder.includes(seatIndex)` 兜底；中途结束时标题提示「本把中途结束，未计入升级」，已出完座位显示「已出完」及名次，未出完座位显示「未完」徽章与「中途结束 · 剩 N 张」，不再把剩 26–27 张的玩家误标为「已出完」。
+2. **还贡 `returnCandidates(hand, level)`**
+   - 约定签名：后端线（`682ea5f` / `634fa84`）已同步更新 `server/guandan-rules.js` 与 `client/src/utils/guandanCards.js` 为 `returnCandidates(hand, level)`（打 2–10 时排除红桃逢人配及全部花色级牌）。
+   - 前端实现（`GuandanOnlineTable.jsx`）：在 `useMemo` 中按 `returnCandidates(myCards, level)` 调用并把 `level` 列入依赖；点选非候选牌时给出结合当前级数的原地原因提示（如点击红桃 5 提示「当前打 5 级，红桃级牌（逢人配）不能还贡，请选金色标记的 2–10 非级牌」，点击黑桃 5 提示「当前打 5 级，本把级牌不能还贡，请选金色标记的 2–10 非级牌」）。
+   - **真实联调确认**：变基到 `master`（含 `634fa84`）后，已直接对接真实新后端与新版 `client/src/utils/guandanCards.js` 完成端到端验证：打 5 还贡时 `♥5`（逢人配）、`♠5`/`♣5`/`♦5`（级牌）及 `J/Q/K/A/王` 均已变暗无金色高亮，点击均弹出精准原因提示且「还贡」按钮保持禁用，点选 `♦3` 后真实提交还贡成功；`client/public/guide/guandan/return.jpg` 亦已同步刷新为真实新规则画面。
+3. **一般-10 接风生效提示（`wind_pickup`）**
+   - 约定字段：`table.hand.wind_pickup` 未触发为 `null`，触发时返回 `{ from_seat, to_seat, seq }`，下一手 `play` 或进入 `finished`/`abandoned` 时重置为 `null`。
+   - 前端实现（`GuandanOnlineTable.jsx`）：优先读取 `hand.wind_pickup` 在牌桌中央渲染醒目的翡翠绿「队友接风」徽章与金色文案「`XX出完 · 轮到 YY 接风首出`」，同时保留基于 `history` 与 `finish_order` 的兜底推导以兼容旧响应。
+4. **一般-10 过 A 结算与打 A 未过文案**
+   - 约定字段：`game.status === "completed"` 且 `game.winner_team !== null` 表示整局过 A 获胜；逐把记录 `record.game_winner !== null` 表示该把过 A 获胜，`record.level === 14 && record.winner_team === record.playing_team && record.game_winner === null` 表示打 A 队友末游未过（继续打 A）。
+   - 前端实现（`GuandanOnlineTable.jsx`、`GuandanGame.jsx`）：过 A 获胜时不再写「升 3 级」，牌桌结算浮层显示「整局结束 · 甲队过 A 获胜！」与「过 A 成功 · 甲队赢得整局胜利」，详情页 Chip 显示「甲队过 A 获胜」；打 A 队友末游未过时牌桌与详情页均清晰提示「打 A 未过（队友末游），继续打 A」。
+5. **补充：`GuandanOnlinePublic.jsx` 返回按钮兜底（`game_path`）**
+   - 约定字段：公开接口顶层 `game_path` 对已登录成员/房主返回 `/games/guandan/online/${id}`，已登录未入座观战者返回 `/games/guandan`，未登录游客返回 `null`。
+   - 前端实现（`GuandanOnlinePublic.jsx`）：只要 `snapshot.logged_in || snapshot.game_path` 即提供返回按钮，跳转目标统一为 `snapshot.game_path || "/games/guandan"`，不会拼出无效路径或死链。
+
+---
+
+## 二、全量修复清单与代码变更说明
+
+### 修改文件列表
+- `client/index.html`：viewport 增加 `minimum-scale=1.0`，根治 WebKit 移动端开弹窗旋转时视口缩小膨胀至 `4046×1870`（UI-05）。
+- `client/src/components/guandan/online/PlayingCard.jsx`：
+  - 严重-5 / UI-07：红色「配」角标（`data-wild-badge="true"`）移至左下可见条（`left: width <= 40 ? 1 : 1.5, bottom: 2`，自适应字号 8–11px，`zIndex: 2`），27/28 张满手牌下全视口 100% 露出且不挡左上点数花色。
+  - 一般-8：候选牌高亮（`data-card-highlight="true"`）改为纯内部边框与上下内阴影（`inset: 0; border: 1.5px solid #f59e0b; boxShadow: inset 0 2px 0 #f59e0b, inset 0 -2px 0 #f59e0b`），不再向右溢出包裹邻牌；同时为 `PlayingCard` 根元素增加 `isolation: "isolate"`，避免变暗蒙层（`dimmed`）跨堆叠上下文渗透到相邻高亮牌。
+  - 一般-10 / UI-15：新增 `interactive` / `disabled` 属性，手牌渲染为原生 `<button type="button" aria-pressed={selected} disabled={disabled}>`，带 `cursor: pointer` 与 `focus-visible` 焦点环。
+- `client/src/components/guandan/online/CardCounter.jsx`：
+  - 严重-6 / UI-02：展开的各花色余量面板（`data-counter-overlay="true"`）改为绝对定位浮层覆盖在牌桌顶部（`top: calc(100% + 4px); zIndex: 25`），点击面板或桌布空白处均可收起，所有视口展开时牌桌主体高度变化均为 `0px`。
+  - 一般-10：内容面板无障碍标签改为 `aria-label="剩余牌统计面板"` 并附 `aria-expanded`，与顶栏按钮去重。
+- `client/src/components/guandan/online/useOnlinePolling.js`：
+  - 一般-5：监听浏览器 `offline`/`online` 事件并统计连续轮询失败次数（`consecutiveErrors >= 2`），输出 `connectionWarning`（「网络已断开，正在等待重连…」/「连接中断，正在尝试重连…」），网络及轮询恢复后自动清除。
+- `client/src/components/guandan/online/GuandanDialogs.jsx`：
+  - UI-13：`SettingsDialog` 的 `<DialogContent dividers sx={{ pt: 2 }}>` 补足顶距，Chromium 与 WebKit 下「每步思考时长」浮动标签顶部留白 8px、不再削顶。
+- `client/src/components/guandan/online/GuandanLobby.jsx`：
+  - 一般-5 / 一般-9：在大厅内容流内顶部展示 `connectionWarning` 与 `notice`（`data-testid="lobby-notice"`），不再使用固定底栏遮挡座位卡。
+  - UI-14：可折行 `<Stack>` 补齐 `useFlexGap`。
+- `client/src/components/guandan/online/GuandanOnlineTable.jsx`：
+  - **严重-3**：接入 `abandoned` 契约，区分「已出完」与「中途结束 · 剩 N 张」。
+  - **严重-4 / UI-03**：观战视角在牌桌主体底部完整渲染 `baseSeat`（1 号位）玩家卡片（昵称、甲/乙队标识、剩牌张数、当前行动高亮、名次、上一手动作），底部观战提示仅保留说明与工具按钮。
+  - **严重-6 / UI-01 / UI-06 / UI-11**：
+    - `shortLandscape` 下 `singleRowLimit = 30`（覆盖还贡 28 张单排不折行），牌宽恒定 `38px`（18 张以下不反向放大），牌桌主体 `overflow: "hidden"`；对家/1 号位启用单行 `inline` 胶囊、左右座采用紧凑 `dense` 卡片、中央 `CardRow` 设为 `size={32} maxPerRow={10}`，14 组牌型（含单张至 8 炸、同花顺、天王炸与长昵称）及 28 张还贡全部零重叠零越界。
+    - 结算浮层（`data-testid="result-overlay"`）移至牌桌与底栏外层容器全覆盖（`inset: 6/8; zIndex: 30`），标题与底部操作栏（「准备」/「取消托管」或「查看战绩」「返回列表」）固定首屏可见，残牌列表在中间区域内部滚动（矮横屏 2 列网格、竖屏单列）。
+  - **一般-5**：顶部浮层展示 `connectionWarning`（`data-testid="connection-banner"`）。
+  - **一般-6**：手机竖屏（`isNarrowPortrait`）操作栏锁定双行固定高度 `70px`（第一行 36px：己方回合展示「不出 / 重选 / 提示 / 出牌」或「进贡 / 还贡」，等待回合展示「等待 XX 出牌…」；第二行 30px 固定为「托管 / 出牌记录 / 电脑怎么出牌？」），回合切换与请求 pending 期间抖动 `0px`。
+  - **一般-7 / UI-10**：抗贡提示改为支持自然折行的胶囊样式，窄竖屏（`375×667` / `390×664` / `390×600`）完整展示「本把抗贡（免进贡，头游首出）」，零截断。
+  - **一般-8**：进贡/还贡点击非候选牌显示精准原地原因提示；`returnCandidates(myCards, level)` 传入 `level`。
+  - **一般-10**：接入 `wind_pickup` 接风提示；顶栏记牌器按钮 `aria-label` 为「展开记牌器 / 收起记牌器」；过 A 胜利与打 A 未过文案精准化；`SeatBadge` 补 `useFlexGap`。
+  - **UI-05（WebKit 旋转根因修复）**：结合 `client/index.html` 的 `minimum-scale=1.0`，同时监听 `resize`、`orientationchange`、`visualViewport.resize`、`matchMedia` 及容器 `ResizeObserver` 在横竖屏切换时立即关闭菜单、全部弹窗与记牌器浮层，并将 `<Menu disableScrollLock>` 与全部 `<Dialog>` 改为条件挂载，彻底消除 WebKit 移动端旋转后视口锁死在 `4046×1870` 黑屏错位的问题。
+  - **UI-08**：暂停态渲染覆盖牌桌+底栏的磨砂防误触遮罩（`data-testid="paused-overlay"`，内含「继续打牌」按钮），同时禁用「托管」（`disabled={busy || game.paused}`）与全部手牌交互，杜绝 409 误触。
+  - **UI-09**：`shortLandscape` 下 `[role="alert"]` 原因提示浮层贴顶（记牌器上方，底边 `64.4px` < 对家顶边 `71.3px` < 桌心顶边 `150.7px`），完全避让桌心文案与座位卡。
+  - **UI-12**：`setPointerCapture` 加 `try/catch` 避免 WebKit 抛 `NotFoundError`，补齐 `window` 级 `pointerup`/`pointercancel` 监听；再次滑过与当前已选中牌集合完全一致的组合时执行反选清空。
+  - **UI-15**：操作栏增加「重选」按钮；手牌支持键盘 `Enter`/`Space` 选牌与取消；点击牌桌空白处取消选牌并收起展开的记牌器浮层。
+  - **UI-16**：顶栏倒计时按 `Math.min(maxSec, ...)` 钳制至不超过 `game.turn_seconds`（不再出现 `61s`）。
+- `client/src/pages/GuandanOnlineGame.jsx`：将 `connectionWarning` 传入 `GuandanOnlineTable`。
+- `client/src/pages/GuandanOnlinePublic.jsx`：将 `connectionWarning` 与文档流内 `lobbyNotice`（移除固定定位遮挡 Alert）传入 `GuandanOnlineTable`；`onBack` 在已登录或存在 `game_path` 时兜底跳转 `snapshot.game_path || "/games/guandan"`。
+- `client/src/pages/GuandanGame.jsx`：已完赛（`game.status === "completed"`）隐藏「进入牌桌」按钮；更新过 A 获胜与打 A 未过逐把 Chip 文案；全部可折行 `<Stack>` 补 `useFlexGap`。
+- `client/src/pages/GuandanHome.jsx`：可折行 `<Stack>` 补 `useFlexGap`。
+- `client/src/components/guandan/GuandanGuide.jsx`、`docs/USER.md`、`client/public/guide/guandan/*.jpg`：同步指南文案、FAQ、用户文档并重跑 `capture-guandan-guide.cjs` 更新全部 10 张指南截图。
+
+---
+
+## 三、WebKit UI-05 根因定位说明
+
+通过最小化 Playwright WebKit 18.2 移动端（`isMobile: true, hasTouch: true`）复现验证：
+1. 在 WebKit 移动端视口由 `390×844` 动态旋转为 `844×390` 时，只要页面存在任何 `position: fixed` 全屏浮层（如 MUI `<Menu>` / `<Dialog>` / `<Modal>`），WebKit 的 shrink-to-fit 视口缩放算法会将页面缩小至 `visualViewport.scale ≈ 0.457`、`window.innerWidth = 4046`、`innerHeight = 1870`，且在弹窗关闭后不自动重置缩放，导致整屏黑屏及永久左上角裁切错位。
+2. 根治方案为两层协同：
+   - 在 `client/index.html` 的 `<meta name="viewport">` 增加 `minimum-scale=1.0`（阻止浏览器在旋转时将视口缩至 `< 1.0`，同时不限制用户双指放大）；
+   - 在 `GuandanOnlineTable.jsx` 中监听方向与容器尺寸变化及时关闭并条件卸载 `<Menu disableScrollLock>` / `<Dialog>`，避免 WebKit 退出过渡残留。
+3. 实测验证：WebKit 移动端开着「更多菜单」或「牌桌设置」从 `390×844` 旋转至 `844×390` 后，视口稳定为 `844×390`、`scale === 1`、弹窗立即关闭且画面无黑屏、无裁切、可正常操作。
+
+---
+
+## 四、每项修复前后截图对照表（绝对路径）
+
+- 修复前截图来源 A（全视口压测报告）：`/root/.orca/agy-sessions/3966b832d2ee64efa11808d401fcb6c0/brain/8a8e4358-c447-4d05-9c4c-a05cb5f17ba7/scratch/guandan-stress-shots/`
+- 修复前截图来源 B（双引擎 UI 报告）：`/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/`
+- 修复后截图目录（全部已逐张 `read_file` 肉眼复核）：`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/`
+
+| 编号 | 问题项 | 修复前截图 | 修复后截图 | 验收结果 |
+|---|---|---|---|---|
+| 严重-3 | 中途结束牌局误标「已出完」 | `/root/.orca/agy-sessions/3966b832d2ee64efa11808d401fcb6c0/brain/8a8e4358-c447-4d05-9c4c-a05cb5f17ba7/scratch/guandan-stress-shots/s3_manual_end_game_390x664.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_manual_end_game_390x664.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_manual_end_game_730x335.png` | 已出完座位示「已出完」，未出完座位示「未完」+「中途结束 · 剩 26/27 张」 |
+| 严重-4 / UI-03 | 观战视角缺失 1 号位 | `/root/.orca/agy-sessions/3966b832d2ee64efa11808d401fcb6c0/brain/8a8e4358-c447-4d05-9c4c-a05cb5f17ba7/scratch/guandan-stress-shots/s4_spectator_390x664.png`<br>`/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/interactions/screenshots/m5_cr_spectator_390x844.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_spectator_chromium_390x664.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_spectator_chromium_730x335.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_spectator_webkit_730x335.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_spectator_chromium_1280x800.png` | 双引擎全视口完整显示 4 家（含底部 1 号位昵称/队标/张数/轮次高亮） |
+| 严重-5 / UI-07 | 逢人配「配」角标被遮挡 | `/root/.orca/agy-sessions/3966b832d2ee64efa11808d401fcb6c0/brain/8a8e4358-c447-4d05-9c4c-a05cb5f17ba7/scratch/guandan-stress-shots/s2_jitter_390x600.png`<br>`/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/matrix/screenshots/s3_chromium_375x667_03_playing_base.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_wild_badge_390x664.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_wild_badge_390x600.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_wild_badge_730x335.png` | 7 视口 × 双引擎全部清晰露出（距右邻牌留白 3.5–5.0px，不挡花色点数） |
+| 严重-6(1) | 矮横屏中央 13 牌型+长昵称撞对家/越底栏 | `/root/.orca/agy-sessions/3966b832d2ee64efa11808d401fcb6c0/brain/8a8e4358-c447-4d05-9c4c-a05cb5f17ba7/scratch/guandan-stress-shots/s3_combo_bomb8_730x335.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_combo_bomb8_730x335.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_combo_straight_flush_730x335.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_combo_joker_bomb_730x335.png` | 全部 14 组牌型（含单张至 8 炸/同花顺/天王炸）上距对家 32.3px、下距底栏 35.1px |
+| 严重-6(2) / UI-02 | 展开记牌器砸穿底栏 | `/root/.orca/agy-sessions/3966b832d2ee64efa11808d401fcb6c0/brain/8a8e4358-c447-4d05-9c4c-a05cb5f17ba7/scratch/guandan-stress-shots/s2_counter_expanded_730x335.png`<br>`/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/matrix/screenshots/s3_chromium_730x335_03b_playing_counter_expanded_issue.png`<br>`/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/matrix/screenshots/edge_chromium_390x600_counter_expanded.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_counter_expanded_730x335.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_webkit_counter_expanded_730x335.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_counter_expanded_667x375.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_counter_expanded_844x390.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_counter_expanded_390x600.png` | 浮层覆盖，双引擎全视口展开前后牌桌高度变化均为 `0.0px` |
+| 严重-6(3) / UI-11 | 矮横屏结算浮层截断、「准备」不可见 | `/root/.orca/agy-sessions/3966b832d2ee64efa11808d401fcb6c0/brain/8a8e4358-c447-4d05-9c4c-a05cb5f17ba7/scratch/guandan-stress-shots/s3_result_27cards_730x335.png`<br>`/root/.orca/agy-sessions/3966b832d2ee64efa11808d401fcb6c0/brain/8a8e4358-c447-4d05-9c4c-a05cb5f17ba7/scratch/guandan-stress-shots/s3_result_27cards_844x390.png`<br>`/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/matrix/screenshots/s3_chromium_730x335_09_upgrade_settled_issue.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_result_27cards_730x335.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_result_27cards_667x375.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_result_27cards_844x390.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_result_27cards_390x664.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_result_27cards_390x600.png` | 覆罩牌桌+底栏，标题、四家残牌（可滚）与「准备」按钮首屏完整可见 |
+| 一般-5 | 断网 / 轮询失败无离线提示 | `/root/.orca/agy-sessions/3966b832d2ee64efa11808d401fcb6c0/brain/8a8e4358-c447-4d05-9c4c-a05cb5f17ba7/scratch/guandan-stress-shots/s4_guest_while_offline_no_warning_390x664.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_offline_banner_390x664.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_online_recovered_390x664.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_offline_banner_public_390x664.png` | 登录页与公开页断网/连续轮询失败均显示轻提示，恢复在线后自动消失 |
+| 一般-6 | 手机竖屏回合切换操作栏跳动 35px | `/root/.orca/agy-sessions/3966b832d2ee64efa11808d401fcb6c0/brain/8a8e4358-c447-4d05-9c4c-a05cb5f17ba7/scratch/guandan-stress-shots/s2_turn_transition_jump_390x664.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_turn_my_390x664.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_turn_waiting_390x664.png` | 固定 `70px` 双行区，双引擎 9 组竖屏与回合切换高度跳动 `0.00px` |
+| 一般-7 / UI-10 | 窄竖屏抗贡提示截断省略号 | `/root/.orca/agy-sessions/3966b832d2ee64efa11808d401fcb6c0/brain/8a8e4358-c447-4d05-9c4c-a05cb5f17ba7/scratch/guandan-stress-shots/s3_anti_tribute_390x664.png`<br>`/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/matrix/screenshots/s3_chromium_375x667_06_anti_tribute_issue.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_anti_tribute_375x667.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_anti_tribute_390x664.png` | 居中自然换行展示「本把抗贡（免进贡，头游首出）」，`scrollW === clientW` 零截断 |
+| 一般-8 / UI-04 | 进贡/还贡误选无提示、高亮外溢、`returnCandidates` 传 `level` | `/root/.orca/agy-sessions/3966b832d2ee64efa11808d401fcb6c0/brain/8a8e4358-c447-4d05-9c4c-a05cb5f17ba7/scratch/guandan-stress-shots/s3_tribute_payer_730x335.png`<br>`/root/.orca/agy-sessions/3966b832d2ee64efa11808d401fcb6c0/brain/8a8e4358-c447-4d05-9c4c-a05cb5f17ba7/scratch/guandan-stress-shots/s3_return_wild_heart5_allowed_390x664.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_tribute_payer_390x664.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_tribute_payer_730x335.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_return_invalid_toast_390x664.png` | 进贡/还贡误选弹出精准原因提示；纯内边框高亮+`isolation` 零外溢零串色；已传 `level` |
+| 一般-9 | 仅登录邀请页矮横屏遮挡 2/4 号位 | `/root/.orca/agy-sessions/3966b832d2ee64efa11808d401fcb6c0/brain/8a8e4358-c447-4d05-9c4c-a05cb5f17ba7/scratch/guandan-stress-shots/s4_guest_login_only_730x335.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_guest_login_only_730x335.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_guest_login_only_667x375.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_guest_login_only_844x390.png` | 提示条归位文档流顶部，`730×335`/`667×375`/`844×390` 与 4 座碰撞数均为 `0` |
+| 一般-10(1) | 接风缺显性提示 | （压测文字报告记录） | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_jiefeng_390x664.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_jiefeng_730x335.png` | 桌面清晰展示「队友接风」徽章与「测试玩家甲出完 · 轮到 电脑乙 接风首出」 |
+| 一般-10(2/3/4) | `aria-label` 去重、完赛去「进入牌桌」、过 A 文案去「升 3 级」 | `/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/matrix/screenshots/s1_chromium_375x667_detail_records_base.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_ace_over_win_375x667.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_detail_ace_over_375x667.png` | `aria-label` 零重复；完赛详情「进入牌桌」按钮数 `0`；过 A 与打 A 未过文案准确无「升 3 级」 |
+| 补充 | `GuandanOnlinePublic` 未入座观战者返回兜底 | （契约新增） | `verify-report.json` (`publicSpectatorBackFallback: true`) | `game_path: null` 或 `/games/guandan` 时点击返回均正确跳 `/games/guandan` |
+| UI-01 [阻断] | 矮横屏还贡 28 张折两排塌陷到 37px | `/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/matrix/screenshots/s3_chromium_730x335_05_return_issue.png`<br>`/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/matrix/screenshots/s3_webkit_730x335_05_return_issue.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_ui01_return28_chromium_730x335.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_ui01_return28_webkit_730x335.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_ui01_return28_chromium_667x375.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_ui01_return28_chromium_844x390.png` | 双引擎 `730×335`/`667×375`/`844×390` 全单排（`handRowCount=1`），`730×335` 主体高 `158.3px`、零重叠 |
+| UI-05 | WebKit 移动端开菜单/设置旋转视口膨胀 4046×1870 黑屏 | `/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/interactions/screenshots/verify_wk_fresh_menu_rot_844x390.png`<br>`/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/interactions/screenshots/verify_wk_fresh_settings_rot_844x390.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_ui05_webkit_menu_rotate_844x390.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_ui05_webkit_settings_rotate_844x390.png` | 旋转后稳定 `844×390`、`scale=1`、弹窗自动收起、画面清晰可点 |
+| UI-06 | 矮横屏 18 张以下反向放大牌宽 | `/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/matrix/screenshots/s3_chromium_667x375_03c_playing_18cards_issue.png`<br>`/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/matrix/screenshots/s3_chromium_730x335_03_playing_issue.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_ui06_18cards_730x335.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_ui06_18cards_667x375.png` | 18 张手牌牌宽锁定 `38px`，`730×335` 上下间距 32.3/35.1px、`667×375` 52.3/55.1px |
+| UI-08 | 暂停态无遮罩且点托管报 409 | `/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/interactions/screenshots/m7_cr_paused_state.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_ui08_paused_overlay_390x664.png` | 全域磨砂遮罩+「继续打牌」、托管与手牌均 `disabled`、零 409 |
+| UI-09 | `730×335` 非法牌型提示压桌心文案 | `/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/interactions/screenshots/m3_cr_lead_illegal_prompt.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_ui09_illegal_alert_730x335.png` | 浮层底边 `64.4px` < 对家顶 `71.3px` < 桌心顶 `150.7px`，完全避让 |
+| UI-12 | 滑动提牌 WebKit `NotFoundError` & 重复滑不反选 | `/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/interactions/screenshots/m2_wk_mobile_390x844_swipe_lr.png` | `verify-report.json` (`ui12_swipe_webkit` & `ui12_swipe_chromium`) | WebKit 触控滑动 0 异常；首滑选中 `[29, 28]`，再滑同一组反选清空为 `[]` |
+| UI-13 | 牌桌设置「每步思考时长」标签削顶 | `/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/matrix/screenshots/s3_chromium_730x335_12_settings_dialog_base.png`<br>`/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/matrix/screenshots/s3_webkit_730x335_12_settings_dialog_base.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_ui13_settings_chromium_730x335.png`<br>`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_ui13_settings_webkit_730x335.png` | 双引擎标签顶距内容上沿均为 `+8.0px`，完整不削顶 |
+| UI-14 | 可折行 `<Stack>` 缺 `useFlexGap` | `/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/matrix/screenshots/s1_chromium_375x667_detail_records_base.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_detail_ace_over_375x667.png` | 折行后左对齐 `titleX === winChipX === 35px`，行距 `8px` |
+| UI-15 | 手牌语义化 +「重选」+ 点空白区取消/收起 | `/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/interactions/screenshots/m1_cr_390x844_selected.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_turn_my_390x664.png`<br>`verify-report.json` (`tagName: BUTTON`, `cursor: pointer`, `blankClickClearOk: true`) | 全部 7 视口 × 双引擎均为 `<button aria-pressed>` + `cursor: pointer`，点空白区同时取消选牌并收起记牌器 |
+| UI-16 | 顶栏倒计时偶现 `61s` | `/root/.orca/agy-sessions/f92809be8c4ead7fb9e7c12728f4ad7e/brain/6071c377-c8de-4111-9205-80fb97ba3899/scratch/guandan-ui-test/interactions/screenshots/m7_wk_hand2_return.png` | `/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/after_turn_my_390x664.png` | 注入 +2500ms 未来偏移后仍严格钳制在 `60s`（`<= turn_seconds`） |
+
+---
+
+## 五、基于 `master`（含 `634fa84`）Rebase 与真实新后端双引擎全视口复跑结果
+
+验证环境：变基到最新本地 `master`（`5c1a33b`，含后端 `634fa84` 与 `682ea5f`）后，直接基于本 worktree 真实后端代码在独立进程内启动 Express（监听随机临时端口 `0`）+ 独立临时 SQLite 库（跑完自动清理，零触碰共享 `3002` / `5173` / `server/db-data-dev/` 与生产 `3001`）+ 真实构建产物 `client/dist`，使用 Playwright **Chromium 131 + WebKit 18.2**（含 WebKit 移动端 `isMobile: true, hasTouch: true`）双引擎全量复跑（原始 JSON：`/root/.orca/agy-sessions/54df68d822340b315170e70f481baaae/brain/488cea3d-b77b-4100-b5cd-94a5a9892edf/scratch/guandan-ui-after-shots/verify-report.json`）。
+
+- **控制台与页面报错**：`console.error = 0`、`pageerror = 0`、`errors = []`。
+- **5 处后端契约 + 规则真实联调结果（全部 0 route mock，直接走真实 `634fa84` 后端）**：
+  1. **严重-3 `abandoned`**：1 号位真实出完大王拿头游后，房主发真实 `end_game` 命令；后端返回 `hand.abandoned = true`、`table.hand.phase = "abandoned"`、`seats = [{0,0,true,1}, {1,27,false,null}, {2,26,false,null}, {3,27,false,null}]` 且无 `remaining_cards`；`390×664` 与 `730×335` 界面准确渲染「本把中途结束，未计入升级」「已出完」「中途结束 · 剩 27 张」「中途结束 · 剩 26 张」。
+  2. **还贡 `returnCandidates(hand, level)` + UI-01 真实 28 张还贡**：真实打完第 1 把甲队双下升至打 5，第 2 把电脑真实进贡后 1 号位持有 28 张手牌进入真实还贡态；双引擎 × `730×335`/`667×375`/`844×390` 全 6 组 `handRowCount = 1`、`cardCount = 28`、`overflowX = 0`、`wildHighlighted = false`、`levelHighlighted = false`、`tenHighlighted = true`（`730×335` 主体高 `158.3 / 158.6px`、上距 `42.1 / 42.6px`、下距 `44.9 / 45.4px`）；`390×664` 点击 `♥5` 与 `♠5` 分别弹出对应级牌/逢人配原因提示且按钮保持禁用，点选 `♦3` 真实提交还贡成功。
+  3. **接风 `table.hand.wind_pickup`**：真实 1 号位出完大王、其余三家依次过牌，真实新后端返回 `wind_pickup = { from_seat: 0, to_seat: 2, seq: 4 }`；`390×664` 与 `730×335` 桌面准确显示「队友接风 · 测试玩家甲出完 · 轮到 登录观战乙 接风首出」。
+  4. **过 A 获胜 / 打 A 未过 / 升 1 级不进贡 + UI-14**：真实打 A 第 1 把队友末游写入 `level=14, game_winner=null`（打 A 未过），第 2 把验证头游与末游同队升 1 级不进贡（`tribute = null`）并真实头游+二游过 A 获胜（`status = "completed", winner_team = 0, game_winner = 0`）；`375×667` 结算浮层与详情页均准确展示「过 A 成功」「打 A 未过」，无「升 3 级」、完赛详情「进入牌桌」按钮数 `0`、`titleX === winChipX === 35px`、`winChipGapY = 8px`。
+  5. **补充 `GuandanOnlinePublic.jsx` `game_path`**：真实后端对已登录未入座观战者返回 `game_path = "/games/guandan"`、已登录房主返回 `"/games/guandan/online/:id"`、匿名游客返回 `null`；页面点击「返回」真实跳回 `/games/guandan`（另保留 `game_path: null` 防御兜底验证亦通过）。
+  6. **真实抗贡 / 真实进贡 / 真实 27 张摊牌结算**：均在真实新后端双把流转下验证通过（`antiTribute` `scrollW === clientW` 零截断；`tribute` 纯内框高亮零外溢零串色；`result27` 双方输家均真剩 27 张，5 视口首屏可见「准备」）。
+- **7 组常规/极端视口 × 双引擎（14 组全通过）**：
+  - 视口：`390×844`、`390×664`、`375×667`、`667×375`、`844×390`、`730×335`、`1280×800`
+  - 全部 14 组：`wildVisible = true`（距右邻牌留白 3.5–5.0px）、`tagName = "BUTTON"`、`ariaPressed = "false"`、`cursor = "pointer"`、`toggleAria = "收起记牌器"`、`counterAria = "剩余牌统计面板"`、`dupCounter = 0`、`countdownText = "60s"`、`overflowX = 0`、`counterFeltDelta = 0`、`blankClickClearOk = true`。
+- **9 组竖屏扫描 × 双引擎（`390×600`~`390×760` 步进 20px，共 18 组全通过）**：
+  - Chromium 9/9：`dockJitter = 0px`、`actJitter = 0px`、`handJitter = 0px`、`actH = 70px`。
+  - WebKit 9/9：`dockJitter = 0px`、`actJitter = 0px`、`handJitter = 0px`、`actH = 70px`。
+  - 回合切换（己方回合 ↔ 等待回合）实测：`390×664` 与 `375×667` 在 Chromium / WebKit 下 `dockDelta = 0px`、`actH = 70px`。
+- **其余专项回归数值摘要**：
+  - 14 组牌型（单张至 8 炸、同花顺、天王炸 + 长昵称，`730×335`）：全部 `topGap = 32.3px`、`bottomGap = 35.1px`、`leftGap = 6px`、`rightGap = 6px`。
+  - UI-06 18 张手牌：`730×335` 与 `667×375` 牌宽均锁定 `38px`，零重叠。
+  - UI-05 WebKit 旋转：菜单与设置弹窗旋转至 `844×390` 后均 `vw = 844, vh = 390, scale = 1`，浮层自动关闭。
+  - UI-08 暂停遮罩与禁用、UI-09 `730×335` 提示避让（`alertBottom=64.4 < topSeatTop=71.3 < centerTop=150.7`）、UI-12 双引擎滑动反选且 WebKit 零 `NotFoundError`、UI-13 双引擎设置标签顶距 `+8.0px` 全部通过。
+
+---
+
+## 六、指南截图、`docs/USER.md` 与 Lint / Build 结果
+
+1. **指南截图刷新（基于真实 `634fa84` 后端）**：在临时端口 `GUIDE_PORT=5192` + 临时 SQLite 库下重跑指南截图并更新 `client/public/guide/guandan/*.jpg`（全部 10 张生成、`errors []`），已通过 `read_file` 逐张核验：
+   - `table.jpg` / `turn.jpg` / `wild-choice.jpg`：左下角红色「配」角标清晰露出、双行固定操作栏含「重选」。
+   - `result.jpg` / `tribute.jpg` / `detail.jpg`：全域结算浮层首屏露「准备」、进贡纯内框高亮且无蒙层串色。
+   - `return.jpg`：在新版 `634fa84` 后端与 `guandanCards.js` 下，打 5 还贡时 `♠5`/`♣5`/`♦5` 级牌及大牌均准确变暗无高亮，仅 2–10 非级牌带金色内框高亮。
+   - **附注**：因 `682ea5f` 优化了电脑 AI 策略并修复了「头游与末游同队（升 1 级）不进贡」，原 `client/scripts/capture-guandan-guide.cjs` 中硬编码的 `seeded(20261212)` 在新后端下会打出乙队升 1 级（免进贡）导致无法进入 `tribute.jpg`；为严守本次文件边界，本分支未修改 `client/scripts/capture-guandan-guide.cjs`，仅在 scratch 副本中将种子调整为 `20261215`（真实乙队双下）以生成新版指南截图；后续如需脚本直接可重跑，可将脚本内 `seeded(20261212)` 更新为 `seeded(20261215)`。
+2. **文档与引导同步**：已更新 `client/src/components/guandan/GuandanGuide.jsx` 与 `docs/USER.md`（rebase 冲突已干净保留主分支新增的麻将记分条目及本次掼蛋新文案），补充头游和末游同队（升 1 级）免进贡、还贡不含红桃逢人配及级牌、左下红「配」角标、重选/反选/点空白区收起/浮层记牌器/暂停遮罩/断线重连轻提示/观战全四家等最新规则与交互说明。
+3. **构建与检查**：
+   - `cd client && npm run lint`：**0 errors**（仅 1 条非本任务文件 `PersonTable.jsx` 既有 warning）。
+   - `cd client && npm run build`：**通过**（`dist/assets/index-*.js` 正常产出，仅已知 chunk 体积提示）。
