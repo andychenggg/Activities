@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const LATEST_SCHEMA_VERSION = 21;
+const LATEST_SCHEMA_VERSION = 23;
 
 function tableExists(db, tableName) {
     return Boolean(db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(tableName));
@@ -533,6 +533,170 @@ const migrations = [
             `);
         },
     },
+    {
+        // v22 由麻将记分预占（合并顺序麻将在前）；此处不加占位 v22，仅登记 v23 guandan_score。
+        version: 23,
+        name: 'guandan_score',
+        up(db) {
+            db.exec(`
+                CREATE TABLE IF NOT EXISTS guandan_score_rooms (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    owner_id INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'lobby' CHECK (status IN ('lobby', 'playing', 'finished')),
+                    invite_code TEXT UNIQUE NOT NULL,
+                    fail_a_rule TEXT NOT NULL DEFAULT 'keep_a' CHECK (fail_a_rule IN ('keep_a', 'reset_to_2')),
+                    revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    finished_at DATETIME,
+                    FOREIGN KEY(owner_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS guandan_score_players (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    room_id INTEGER NOT NULL,
+                    seat_index INTEGER CHECK (seat_index IS NULL OR (seat_index >= 0 AND seat_index <= 3)),
+                    player_type TEXT NOT NULL CHECK (player_type IN ('user', 'guest', 'offline')),
+                    user_id INTEGER,
+                    display_name TEXT NOT NULL,
+                    guest_token_hash TEXT,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(room_id) REFERENCES guandan_score_rooms(id) ON DELETE CASCADE,
+                    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL
+                );
+                CREATE TABLE IF NOT EXISTS guandan_score_claim_requests (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    room_id INTEGER NOT NULL,
+                    seat_index INTEGER NOT NULL CHECK (seat_index >= 0 AND seat_index <= 3),
+                    target_player_id INTEGER NOT NULL,
+                    claim_secret_hash TEXT NOT NULL,
+                    note TEXT,
+                    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+                    issued_guest_token TEXT,
+                    claimed_at DATETIME,
+                    reject_reason TEXT,
+                    resolved_by_user_id INTEGER,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    resolved_at DATETIME,
+                    FOREIGN KEY(room_id) REFERENCES guandan_score_rooms(id) ON DELETE CASCADE,
+                    FOREIGN KEY(target_player_id) REFERENCES guandan_score_players(id) ON DELETE CASCADE,
+                    FOREIGN KEY(resolved_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+                );
+                CREATE TABLE IF NOT EXISTS guandan_score_rounds (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    room_id INTEGER NOT NULL,
+                    round_number INTEGER NOT NULL CHECK (round_number >= 1),
+                    status TEXT NOT NULL DEFAULT 'playing' CHECK (status IN ('playing', 'finished')),
+                    winner_team INTEGER CHECK (winner_team IS NULL OR winner_team IN (0, 1)),
+                    finish_reason TEXT CHECK (finish_reason IS NULL OR finish_reason IN ('passed_a', 'manual')),
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    finished_at DATETIME,
+                    FOREIGN KEY(room_id) REFERENCES guandan_score_rooms(id) ON DELETE CASCADE,
+                    UNIQUE(room_id, round_number)
+                );
+                CREATE TABLE IF NOT EXISTS guandan_score_round_seats (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    round_id INTEGER NOT NULL,
+                    seat_index INTEGER NOT NULL CHECK (seat_index >= 0 AND seat_index <= 3),
+                    team_index INTEGER NOT NULL CHECK (team_index IN (0, 1)),
+                    player_id INTEGER NOT NULL,
+                    display_name TEXT NOT NULL,
+                    FOREIGN KEY(round_id) REFERENCES guandan_score_rounds(id) ON DELETE CASCADE,
+                    FOREIGN KEY(player_id) REFERENCES guandan_score_players(id) ON DELETE CASCADE,
+                    UNIQUE(round_id, seat_index)
+                );
+                CREATE TABLE IF NOT EXISTS guandan_score_hands (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    round_id INTEGER NOT NULL,
+                    hand_number INTEGER NOT NULL CHECK (hand_number >= 1),
+                    rankings_json TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'voided')),
+                    created_by_player_id INTEGER,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    voided_at DATETIME,
+                    FOREIGN KEY(round_id) REFERENCES guandan_score_rounds(id) ON DELETE CASCADE,
+                    FOREIGN KEY(created_by_player_id) REFERENCES guandan_score_players(id) ON DELETE SET NULL,
+                    UNIQUE(round_id, hand_number)
+                );
+                CREATE TABLE IF NOT EXISTS guandan_score_proposals (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    room_id INTEGER NOT NULL,
+                    round_id INTEGER NOT NULL,
+                    type TEXT NOT NULL CHECK (type IN ('record_hand', 'edit_hand', 'void_hand', 'finish_round')),
+                    target_hand_id INTEGER,
+                    payload_json TEXT NOT NULL,
+                    preview_json TEXT NOT NULL,
+                    version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+                    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
+                    proposed_by_seat INTEGER NOT NULL CHECK (proposed_by_seat >= 0 AND proposed_by_seat <= 3),
+                    proposed_by_player_id INTEGER NOT NULL,
+                    reject_reason TEXT,
+                    resolved_by_player_id INTEGER,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    resolved_at DATETIME,
+                    FOREIGN KEY(room_id) REFERENCES guandan_score_rooms(id) ON DELETE CASCADE,
+                    FOREIGN KEY(round_id) REFERENCES guandan_score_rounds(id) ON DELETE CASCADE,
+                    FOREIGN KEY(target_hand_id) REFERENCES guandan_score_hands(id) ON DELETE SET NULL,
+                    FOREIGN KEY(proposed_by_player_id) REFERENCES guandan_score_players(id) ON DELETE CASCADE,
+                    FOREIGN KEY(resolved_by_player_id) REFERENCES guandan_score_players(id) ON DELETE SET NULL
+                );
+                CREATE TABLE IF NOT EXISTS guandan_score_proposal_confirmations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    proposal_id INTEGER NOT NULL,
+                    proposal_version INTEGER NOT NULL CHECK (proposal_version >= 1),
+                    seat_index INTEGER NOT NULL CHECK (seat_index >= 0 AND seat_index <= 3),
+                    player_id INTEGER NOT NULL,
+                    is_proxy INTEGER NOT NULL DEFAULT 0 CHECK (is_proxy IN (0, 1)),
+                    proxy_by_player_id INTEGER,
+                    confirmed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(proposal_id) REFERENCES guandan_score_proposals(id) ON DELETE CASCADE,
+                    FOREIGN KEY(player_id) REFERENCES guandan_score_players(id) ON DELETE CASCADE,
+                    FOREIGN KEY(proxy_by_player_id) REFERENCES guandan_score_players(id) ON DELETE SET NULL,
+                    UNIQUE(proposal_id, proposal_version, seat_index)
+                );
+                CREATE TABLE IF NOT EXISTS guandan_score_audit_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    room_id INTEGER NOT NULL,
+                    round_id INTEGER,
+                    proposal_id INTEGER,
+                    target_hand_id INTEGER,
+                    action TEXT NOT NULL,
+                    actor_seat_index INTEGER CHECK (actor_seat_index IS NULL OR (actor_seat_index >= 0 AND actor_seat_index <= 3)),
+                    actor_player_id INTEGER,
+                    actor_name TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    details_json TEXT NOT NULL DEFAULT '{}',
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(room_id) REFERENCES guandan_score_rooms(id) ON DELETE CASCADE,
+                    FOREIGN KEY(round_id) REFERENCES guandan_score_rounds(id) ON DELETE SET NULL,
+                    FOREIGN KEY(proposal_id) REFERENCES guandan_score_proposals(id) ON DELETE SET NULL,
+                    FOREIGN KEY(target_hand_id) REFERENCES guandan_score_hands(id) ON DELETE SET NULL,
+                    FOREIGN KEY(actor_player_id) REFERENCES guandan_score_players(id) ON DELETE SET NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_guandan_score_rooms_owner_updated ON guandan_score_rooms(owner_id, updated_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_guandan_score_players_room ON guandan_score_players(room_id);
+                CREATE INDEX IF NOT EXISTS idx_guandan_score_players_user ON guandan_score_players(user_id);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_guandan_score_players_active_seat
+                    ON guandan_score_players(room_id, seat_index)
+                    WHERE seat_index IS NOT NULL;
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_guandan_score_players_room_user
+                    ON guandan_score_players(room_id, user_id)
+                    WHERE user_id IS NOT NULL;
+                CREATE INDEX IF NOT EXISTS idx_guandan_score_claim_requests_room_status ON guandan_score_claim_requests(room_id, status, id DESC);
+                CREATE INDEX IF NOT EXISTS idx_guandan_score_rounds_room ON guandan_score_rounds(room_id, round_number ASC);
+                CREATE INDEX IF NOT EXISTS idx_guandan_score_round_seats_player ON guandan_score_round_seats(player_id);
+                CREATE INDEX IF NOT EXISTS idx_guandan_score_hands_round ON guandan_score_hands(round_id, hand_number ASC);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_guandan_score_proposals_pending_room
+                    ON guandan_score_proposals(room_id)
+                    WHERE status = 'pending';
+                CREATE INDEX IF NOT EXISTS idx_guandan_score_proposals_room ON guandan_score_proposals(room_id, id DESC);
+                CREATE INDEX IF NOT EXISTS idx_guandan_score_audit_logs_room ON guandan_score_audit_logs(room_id, id DESC);
+            `);
+        },
+    },
 ];
 
 function initializeFreshDatabase(db) {
@@ -581,6 +745,9 @@ function getTableCounts(db) {
         'texas_holdem_online_hands', 'texas_holdem_actions', 'texas_holdem_rebuy_approvals',
         'invite_codes', 'invite_code_uses',
         'guandan_games', 'guandan_players', 'guandan_online_invites', 'guandan_online_hands', 'guandan_hand_records',
+        'guandan_score_rooms', 'guandan_score_players', 'guandan_score_claim_requests',
+        'guandan_score_rounds', 'guandan_score_round_seats', 'guandan_score_hands',
+        'guandan_score_proposals', 'guandan_score_proposal_confirmations', 'guandan_score_audit_logs',
     ];
     return Object.fromEntries(tables.map(table => {
         const count = tableExists(db, table) ? db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count : 0;
