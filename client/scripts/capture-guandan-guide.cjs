@@ -32,7 +32,9 @@ const VIEWPORT = { width: 390, height: 664 };
 const ONLY_ARG = process.argv.find(arg => arg.startsWith("--only="));
 const ONLY_MODE = ONLY_ARG ? ONLY_ARG.slice("--only=".length) : "all";
 const RUN_ONLINE = ONLY_MODE === "all" || ONLY_MODE === "online";
+const RUN_ONLINE_ENTRY = ONLY_MODE === "online-entry";
 const RUN_OFFLINE = ONLY_MODE === "all" || ONLY_MODE === "offline";
+const CHROMIUM_EXECUTABLE_PATH = (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || "").trim();
 
 const EXTERNAL_API_BASE = (process.env.GUIDE_API_BASE || "").trim().replace(/\/+$/, "");
 const DEMO_USER = process.env.GUIDE_USER || "demo";
@@ -235,7 +237,7 @@ async function apiJson(apiBase, endpoint, { method = "GET", cookie = "", headers
     return json;
 }
 
-async function captureOnlineFlow(page) {
+async function captureOnlineEntryShots(page) {
     // 1. 功能中心：掼蛋卡片
     await page.goto(`${BASE_URL}/`, { timeout: 120000 });
     const guandanCard = page.getByText("掼蛋", { exact: true }).first();
@@ -253,6 +255,10 @@ async function captureOnlineFlow(page) {
     await sleep(300);
     await highlight(page.getByRole("button", { name: "创建并进入牌桌" }), "直接创建");
     await shot(page, "create");
+}
+
+async function captureOnlineFlow(page) {
+    await captureOnlineEntryShots(page);
     await page.getByRole("button", { name: "创建并进入牌桌" }).click();
 
     // 3. 大厅：加电脑、复制邀请链接、开局
@@ -386,7 +392,16 @@ async function captureOfflineFlow(browser, page, { apiBase, hostCookie }) {
     // 2. offline-lobby：大厅分队座位 + 线下席位 + 本地二维码
     await page.getByRole("button", { name: "刷新" }).click();
     await page.getByText("小美").first().waitFor({ timeout: 10000 });
-    await sleep(300);
+    const qrImg = page.locator('img[alt="掼蛋记分桌邀请二维码"]').first();
+    await qrImg.waitFor({ state: "visible", timeout: 10000 });
+    await page.waitForFunction(
+        () => {
+            const img = document.querySelector('img[alt="掼蛋记分桌邀请二维码"]');
+            return Boolean(img && img.complete && img.naturalWidth > 0);
+        },
+        { timeout: 10000 },
+    );
+    await sleep(250);
     const startBtn = page.getByRole("button", { name: /开始第 1 局/ });
     await startBtn.scrollIntoViewIfNeeded();
     await sleep(250);
@@ -516,7 +531,10 @@ async function captureOfflineFlow(browser, page, { apiBase, hostCookie }) {
     fs.mkdirSync(OUT_DIR, { recursive: true });
     const { server, tempDir, apiBase } = await startBackend();
     const vite = await startVite(apiBase);
-    const browser = await chromium.launch({ args: ["--disable-dev-shm-usage"] });
+    const browser = await chromium.launch({
+        ...(CHROMIUM_EXECUTABLE_PATH ? { executablePath: CHROMIUM_EXECUTABLE_PATH } : {}),
+        args: ["--disable-dev-shm-usage"],
+    });
     try {
         const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "zh-CN" });
         const login = await fetch(`${apiBase}/login`, {
@@ -536,6 +554,8 @@ async function captureOfflineFlow(browser, page, { apiBase, hostCookie }) {
 
         if (RUN_ONLINE) {
             await captureOnlineFlow(page);
+        } else if (RUN_ONLINE_ENTRY) {
+            await captureOnlineEntryShots(page);
         }
         if (RUN_OFFLINE) {
             await captureOfflineFlow(browser, page, { apiBase, hostCookie: rawCookie });

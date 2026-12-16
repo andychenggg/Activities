@@ -21,7 +21,7 @@ import QrCode2Icon from "@mui/icons-material/QrCode2";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
 import VerifiedUserOutlinedIcon from "@mui/icons-material/VerifiedUserOutlined";
-import LocalQrCode from "./LocalQrCode";
+import LocalQrCode from "../LocalQrCode";
 
 const TEAM_STYLES = {
     0: { name: "甲队", sub: "1 号位 / 3 号位", accent: "#0f766e", bg: "#f0fdfa", border: "#99f6e4", chipBg: "#ccfbf1" },

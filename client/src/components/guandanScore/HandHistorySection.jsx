@@ -26,6 +26,7 @@ import {
     levelLabel,
     normalizeAceRule,
     previewMutationReplay,
+    resolveTributeHint,
     seatDisplayName,
     teamName,
 } from "../../utils/guandanScoreRules";
@@ -94,6 +95,13 @@ export default function HandHistorySection({
                     const isExpanded = expandedAuditId === hand.id;
                     const levelsAfter = hand.teamLevelsAfter || [];
                     const failAfter = hand.failACountsAfter || [];
+                    const handTributeHint = !isVoided && !hand.passedA
+                        ? resolveTributeHint({
+                            rankings: hand.rankings,
+                            seats,
+                            serverHint: hand.nextTributeHint,
+                        })
+                        : null;
 
                     return (
                         <Paper
@@ -173,11 +181,18 @@ export default function HandHistorySection({
                                 </Stack>
                             )}
 
-                            {/* 进贡方向文字提示 */}
-                            {!isVoided && hand.nextTributeHint?.text && !hand.passedA && (
-                                <Typography sx={{ fontSize: 12, color: "#64748b", mb: 0.75 }}>
-                                    {hand.nextTributeHint.text}
-                                </Typography>
+                            {/* 进贡、抗贡与先出文字提示 */}
+                            {handTributeHint?.text && (
+                                <Stack spacing={0.2} sx={{ mb: 0.75 }}>
+                                    <Typography sx={{ fontSize: 12, color: "#475569", fontWeight: 700, lineHeight: 1.5 }}>
+                                        {handTributeHint.text}
+                                    </Typography>
+                                    {handTributeHint.antiTributeText && (
+                                        <Typography sx={{ fontSize: 11.5, color: "#64748b", lineHeight: 1.5 }}>
+                                            {handTributeHint.antiTributeText}
+                                        </Typography>
+                                    )}
+                                </Stack>
                             )}
 
                             {/* 底部操作与审计展开 */}

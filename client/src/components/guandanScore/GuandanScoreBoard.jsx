@@ -37,10 +37,11 @@ import {
     aceRuleMeta,
     levelLabel,
     normalizeAceRule,
+    resolveTributeHint,
     teamName,
 } from "../../utils/guandanScoreRules";
 import HandHistorySection from "./HandHistorySection";
-import LocalQrCode from "./LocalQrCode";
+import LocalQrCode from "../LocalQrCode";
 import PendingProposalCard from "./PendingProposalCard";
 import RecordHandDrawer from "./RecordHandDrawer";
 import ScoreLobbyPanel from "./ScoreLobbyPanel";
@@ -141,7 +142,17 @@ export default function GuandanScoreBoard({
     const isSeated = me?.seatIndex !== null && me?.seatIndex !== undefined;
     const guestSeats = seats.filter(s => s.type === "guest");
     const pendingClaims = claimRequests.filter(c => c.status === "pending");
-    const activeHandsCount = currentRound ? (currentRound.hands || []).filter(h => h.status === "active").length : 0;
+    const activeHands = currentRound ? (currentRound.hands || []).filter(h => h.status === "active") : [];
+    const activeHandsCount = activeHands.length;
+    const lastActiveHand = activeHands.length > 0 ? activeHands[activeHands.length - 1] : null;
+    const activeTributeHint = currentRound && !isRoundEnded
+        ? resolveTributeHint({
+            rankings: lastActiveHand?.rankings || null,
+            seats: currentRound.seats?.length ? currentRound.seats : seats,
+            serverHint: currentRound.nextTributeHint,
+            gameWinner: isRoundEnded ? currentRound.winnerTeam : null,
+        })
+        : null;
 
     const handleCopyInvite = async () => {
         if (!inviteUrl) return;
@@ -526,8 +537,8 @@ export default function GuandanScoreBoard({
                                     })}
                                 </Box>
 
-                                {/* 上一把的下把进贡方向文字提示条 */}
-                                {!isRoundEnded && currentRound.nextTributeHint?.type && currentRound.nextTributeHint.type !== "none" && currentRound.nextTributeHint.text && (
+                                {/* 上一把的下把进贡、抗贡与先出文字提示条 */}
+                                {!isRoundEnded && activeTributeHint?.type && activeTributeHint.type !== "none" && activeTributeHint.text && (
                                     <Box
                                         sx={{
                                             mt: 1.25,
@@ -539,8 +550,13 @@ export default function GuandanScoreBoard({
                                         }}
                                     >
                                         <Typography sx={{ fontSize: 12.5, fontWeight: 800, color: "#9a3412", lineHeight: 1.5 }}>
-                                            {currentRound.nextTributeHint.text}
+                                            {activeTributeHint.text}
                                         </Typography>
+                                        {activeTributeHint.antiTributeText && (
+                                            <Typography sx={{ mt: 0.35, fontSize: 11.5, color: "#b45309", lineHeight: 1.5 }}>
+                                                {activeTributeHint.antiTributeText}
+                                            </Typography>
+                                        )}
                                     </Box>
                                 )}
                             </Paper>

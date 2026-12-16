@@ -26,6 +26,8 @@ import {
     RANK_TITLES,
     levelLabel,
     normalizeAceRule,
+    previewMutationReplay,
+    resolveTributeHint,
     seatDisplayName,
     teamName,
 } from "../../utils/guandanScoreRules";
@@ -70,6 +72,32 @@ export default function PendingProposalCard({
     const roundSeats = currentRound?.seats?.length ? currentRound.seats : seats;
     const preview = proposal.preview;
     const pendingSeats = (proposal.requiredSeats || [0, 1, 2, 3]).filter(idx => !confirmBySeat.has(idx));
+    const proposalTributeHint = (() => {
+        if (!preview || preview.after?.roundStatus === "finished") return null;
+        if (proposal.type === "record_hand" && Array.isArray(proposal.payload?.rankings)) {
+            return resolveTributeHint({
+                rankings: proposal.payload.rankings,
+                seats: roundSeats,
+                serverHint: preview.nextTributeHint,
+            });
+        }
+        if ((proposal.type === "edit_hand" || proposal.type === "void_hand") && Array.isArray(currentRound?.hands)) {
+            const sim = previewMutationReplay(
+                currentRound.hands,
+                {
+                    type: proposal.type,
+                    targetHandId: proposal.targetHandId,
+                    rankings: proposal.payload?.rankings,
+                },
+                rule,
+                roundSeats,
+            );
+            if (sim.valid && sim.after?.finalState?.lastTributeHint?.text) {
+                return sim.after.finalState.lastTributeHint;
+            }
+        }
+        return resolveTributeHint({ serverHint: preview.nextTributeHint });
+    })();
 
     const handleSubmitReject = () => {
         const text = rejectReason.trim();
@@ -163,10 +191,17 @@ export default function PendingProposalCard({
                                 {preview.handDelta?.resetTo2 && <> · 满 {ACE_FAIL_RESET_THRESHOLD} 次未过退回打 2</>}
                             </Typography>
                         </Stack>
-                        {preview.nextTributeHint?.text && preview.after?.roundStatus !== "finished" && (
-                            <Typography sx={{ mt: 0.5, fontSize: 12, color: "#64748b" }}>
-                                {preview.nextTributeHint.text}
-                            </Typography>
+                        {proposalTributeHint?.text && preview.after?.roundStatus !== "finished" && (
+                            <Stack spacing={0.25} sx={{ mt: 0.5 }}>
+                                <Typography sx={{ fontSize: 12, color: "#475569", fontWeight: 700, lineHeight: 1.5 }}>
+                                    {proposalTributeHint.text}
+                                </Typography>
+                                {proposalTributeHint.antiTributeText && (
+                                    <Typography sx={{ fontSize: 11.5, color: "#64748b", lineHeight: 1.5 }}>
+                                        {proposalTributeHint.antiTributeText}
+                                    </Typography>
+                                )}
+                            </Stack>
                         )}
                     </Box>
                 )}

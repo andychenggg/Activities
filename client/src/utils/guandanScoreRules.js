@@ -245,71 +245,135 @@ export function handOutcome(order4) {
     return { winnerTeam, upgrade: 1, doubleDown: false, partnerRankIndex: 3 };
 }
 
-// 进贡方向文字提示（与 server/guandan-rules.js planTribute 及后端契约 nextTributeHint 口径一致，纯文字提示、不记录抗贡）
+// 进贡、抗贡与先出文字提示（与 server/guandan-rules.js planTribute/assignTribute 及 master 权威规则 100% 一致，纯文字提示、不记录抗贡）
 export function buildTributeHint(order4, seatsOrNames = null, { gameWinner = null } = {}) {
     if (gameWinner !== null && gameWinner !== undefined) {
         return {
             type: "none",
             ended: true,
             doubleDown: false,
+            upgrade: 0,
+            payerRule: "none",
             payers: [],
             receivers: [],
+            payerSeats: [],
+            receiverSeats: [],
+            firstLeadSeat: null,
+            antiLeadSeat: null,
             text: `本局已由${teamName(gameWinner)}过 A 结束，无下把进贡`,
+            antiTributeText: "",
         };
     }
     const check = validateFinishOrder(order4);
     if (!check.valid) {
-        return { type: "none", ended: false, doubleDown: false, payers: [], receivers: [], text: "" };
+        return {
+            type: "none",
+            ended: false,
+            doubleDown: false,
+            upgrade: 0,
+            payerRule: "none",
+            payers: [],
+            receivers: [],
+            payerSeats: [],
+            receiverSeats: [],
+            firstLeadSeat: null,
+            antiLeadSeat: null,
+            text: "",
+            antiTributeText: "",
+        };
     }
     const order = check.order;
-    const { winnerTeam, doubleDown } = handOutcome(order);
+    const { winnerTeam, upgrade, doubleDown } = handOutcome(order);
     const losers = order.filter(seat => teamOf(seat) !== winnerTeam);
 
     if (doubleDown) {
-        const thirdSeat = order[2];
-        const fourthSeat = order[3];
         const firstSeat = order[0];
         const secondSeat = order[1];
-        const thirdName = seatDisplayName(thirdSeat, seatsOrNames);
-        const fourthName = seatDisplayName(fourthSeat, seatsOrNames);
+        const thirdSeat = order[2];
+        const fourthSeat = order[3];
         const firstName = seatDisplayName(firstSeat, seatsOrNames);
         const secondName = seatDisplayName(secondSeat, seatsOrNames);
+        const thirdName = seatDisplayName(thirdSeat, seatsOrNames);
+        const fourthName = seatDisplayName(fourthSeat, seatsOrNames);
         return {
             type: "double",
             ended: false,
             doubleDown: true,
+            upgrade: 3,
+            payerRule: "double_down",
             payers: [
-                { seatIndex: fourthSeat, displayName: fourthName },
                 { seatIndex: thirdSeat, displayName: thirdName },
+                { seatIndex: fourthSeat, displayName: fourthName },
             ],
             receivers: [
                 { seatIndex: firstSeat, displayName: firstName },
                 { seatIndex: secondSeat, displayName: secondName },
             ],
-            payerSeats: [fourthSeat, thirdSeat],
+            payerSeats: [thirdSeat, fourthSeat],
             receiverSeats: [firstSeat, secondSeat],
-            text: `下把双贡：末游 ${fourthName}、三游 ${thirdName} → 头游 ${firstName}（大牌）、二游 ${secondName}（小牌）（仅作提示，不记抗贡）`,
+            firstLeadSeat: null,
+            antiLeadSeat: firstSeat,
+            text: `下把双贡：三游 ${thirdName}、末游 ${fourthName} → 头游 ${firstName}（最大牌）、二游 ${secondName}（次大牌）；还贡后由进贡最大牌的一方先出`,
+            antiTributeText: `抗贡：三游 ${thirdName} 与末游 ${fourthName} 合计持两张大王即抗贡免进贡，改由上把头游 ${firstName} 先出（仅作提示，不记抗贡）`,
         };
     }
 
-    // 单贡：输方最末一人向头游进贡（队友三游时为末游；队友末游时输方最末为三游）
+    // 单贡：输方最末一人向头游进贡
+    // - 队友三游（升 2 级）：由末游向头游单贡，仅末游本人持两张大王抗贡；
+    // - 头游和末游同队（升 1 级）：由对方三游（输方最末一人）向头游单贡，仅对方三游本人持两张大王抗贡。
     const payerSeat = losers[losers.length - 1];
     const payerRankIdx = order.indexOf(payerSeat);
     const receiverSeat = order[0];
     const payerName = seatDisplayName(payerSeat, seatsOrNames);
     const receiverName = seatDisplayName(receiverSeat, seatsOrNames);
-    const payerRoleLabel = payerRankIdx === 3
-        ? `末游 ${payerName}`
-        : `${RANK_TITLES[payerRankIdx]} ${payerName}（负方最末）`;
+    const isOpponentThird = payerRankIdx === 2;
+    const payerRoleLabel = isOpponentThird
+        ? `对方三游 ${payerName}（输方最末）`
+        : `末游 ${payerName}`;
+    const payerShortRole = isOpponentThird ? `对方三游 ${payerName}` : `末游 ${payerName}`;
+
     return {
         type: "single",
         ended: false,
         doubleDown: false,
+        upgrade,
+        payerRule: isOpponentThird ? "opponent_third_to_first" : "fourth_to_first",
         payers: [{ seatIndex: payerSeat, displayName: payerName }],
         receivers: [{ seatIndex: receiverSeat, displayName: receiverName }],
         payerSeats: [payerSeat],
         receiverSeats: [receiverSeat],
-        text: `下把单贡：${payerRoleLabel} → 头游 ${receiverName}（仅作提示，不记抗贡）`,
+        firstLeadSeat: payerSeat,
+        antiLeadSeat: receiverSeat,
+        text: `下把单贡：${payerRoleLabel} → 头游 ${receiverName}；还贡后由${payerShortRole} 先出`,
+        antiTributeText: `抗贡：仅${payerShortRole} 本人持两张大王时抗贡免进贡，改由上把头游 ${receiverName} 先出（仅作提示，不记抗贡）`,
+    };
+}
+
+// 统一解析展示用的进贡/抗贡提示：只要有名次顺序就按权威纯规则计算完整文案，否则回退服务端提示
+export function resolveTributeHint({ rankings = null, seats = null, serverHint = null, gameWinner = null } = {}) {
+    if (gameWinner !== null && gameWinner !== undefined) {
+        return buildTributeHint(rankings, seats, { gameWinner });
+    }
+    if (Array.isArray(rankings) && validateFinishOrder(rankings).valid) {
+        return buildTributeHint(rankings, seats, { gameWinner: null });
+    }
+    if (serverHint && typeof serverHint === "object") {
+        return serverHint;
+    }
+    return {
+        type: "none",
+        ended: false,
+        doubleDown: false,
+        upgrade: 0,
+        payerRule: "none",
+        payers: [],
+        receivers: [],
+        payerSeats: [],
+        receiverSeats: [],
+        firstLeadSeat: null,
+        antiLeadSeat: null,
+        text: "",
+        antiTributeText: "",
     };
 }
 
@@ -321,7 +385,21 @@ export function createInitialRoundState() {
         aceFailCounts: [0, 0],
         gameWinner: null,
         activeHandCount: 0,
-        lastTributeHint: { type: "none", ended: false, doubleDown: false, payers: [], receivers: [], text: "" },
+        lastTributeHint: {
+            type: "none",
+            ended: false,
+            doubleDown: false,
+            upgrade: 0,
+            payerRule: "none",
+            payers: [],
+            receivers: [],
+            payerSeats: [],
+            receiverSeats: [],
+            firstLeadSeat: null,
+            antiLeadSeat: null,
+            text: "",
+            antiTributeText: "",
+        },
     };
 }
 

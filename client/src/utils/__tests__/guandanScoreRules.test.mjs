@@ -15,12 +15,14 @@ import {
     normalizeAceRule,
     previewMutationReplay,
     replayHands,
+    resolveTributeHint,
     validateFinishOrder,
 } from "../guandanScoreRules.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const serverRules = require(path.resolve(__dirname, "../../../../server/guandan-rules.js"));
+const serverCards = require(path.resolve(__dirname, "../../../../server/guandan-cards.js"));
 
 const MOCK_SEATS = [
     { seatIndex: 0, displayName: "小明" },
@@ -337,35 +339,94 @@ test("从头重放、改/作废中间把与过 A 冲突拦截（HANDS_AFTER_GAME
     assert.match(conflictEdit.conflict?.message || "", /第 5 把已过 A 结束本局/);
 });
 
-test("下把进贡方向文字提示：双下、单贡（末游与队友末游时三游）、已结束及 planTribute 全排列对拍", () => {
+test("下把进贡、抗贡与先出提示：双下、队友三游单下、头游末游同队（对方三游单贡）及服务端全排列对拍", () => {
+    // 1. 双下（1+2 vs 3+4，升 3 级）：三游小红、末游小美 → 头游小明（最大牌）、二游小刚（次大牌）
     const doubleHint = buildTributeHint([0, 2, 1, 3], MOCK_SEATS);
     assert.equal(doubleHint.type, "double");
-    assert.deepEqual(doubleHint.payerSeats, [3, 1]);
+    assert.equal(doubleHint.upgrade, 3);
+    assert.equal(doubleHint.payerRule, "double_down");
+    assert.deepEqual(doubleHint.payerSeats, [1, 3]);
     assert.deepEqual(doubleHint.receiverSeats, [0, 2]);
-    assert.match(doubleHint.text, /双贡/);
-    assert.match(doubleHint.text, /小美/);
-    assert.match(doubleHint.text, /小红/);
+    assert.equal(doubleHint.firstLeadSeat, null);
+    assert.equal(doubleHint.antiLeadSeat, 0);
+    assert.match(doubleHint.text, /下把双贡：三游 小红、末游 小美 → 头游 小明（最大牌）、二游 小刚（次大牌）/);
+    assert.match(doubleHint.text, /还贡后由进贡最大牌的一方先出/);
+    assert.match(doubleHint.antiTributeText, /三游 小红 与末游 小美 合计持两张大王即抗贡免进贡/);
+    assert.match(doubleHint.antiTributeText, /改由上把头游 小明 先出/);
 
+    // 2. 队友三游（1+3 vs 2+4，升 2 级）：末游小美向头游小明单贡
     const single2 = buildTributeHint([0, 1, 2, 3], MOCK_SEATS);
     assert.equal(single2.type, "single");
+    assert.equal(single2.upgrade, 2);
+    assert.equal(single2.payerRule, "fourth_to_first");
     assert.deepEqual(single2.payerSeats, [3]);
     assert.deepEqual(single2.receiverSeats, [0]);
-    assert.match(single2.text, /末游 小美/);
-    assert.match(single2.text, /头游 小明/);
+    assert.equal(single2.firstLeadSeat, 3);
+    assert.equal(single2.antiLeadSeat, 0);
+    assert.match(single2.text, /下把单贡：末游 小美 → 头游 小明；还贡后由末游 小美 先出/);
+    assert.match(single2.antiTributeText, /仅末游 小美 本人持两张大王时抗贡免进贡，改由上把头游 小明 先出/);
 
-    const single1 = buildTributeHint([0, 1, 3, 2], MOCK_SEATS);
-    assert.equal(single1.type, "single");
-    assert.deepEqual(single1.payerSeats, [3]);
-    assert.deepEqual(single1.receiverSeats, [0]);
-    assert.match(single1.text, /三游 小美/);
-    assert.match(single1.text, /头游 小明/);
+    // 3. 头游和末游同队（1+4 vs 2+3，升 1 级）：由对方三游（输方最末）向头游单贡，仅对方三游本人两张大王抗贡
+    const single1Team0 = buildTributeHint([0, 1, 3, 2], MOCK_SEATS);
+    assert.equal(single1Team0.type, "single");
+    assert.equal(single1Team0.upgrade, 1);
+    assert.equal(single1Team0.payerRule, "opponent_third_to_first");
+    assert.deepEqual(single1Team0.payerSeats, [3]);
+    assert.deepEqual(single1Team0.receiverSeats, [0]);
+    assert.equal(single1Team0.firstLeadSeat, 3);
+    assert.equal(single1Team0.antiLeadSeat, 0);
+    assert.match(single1Team0.text, /下把单贡：对方三游 小美（输方最末） → 头游 小明；还贡后由对方三游 小美 先出/);
+    assert.match(single1Team0.antiTributeText, /仅对方三游 小美 本人持两张大王时抗贡免进贡，改由上把头游 小明 先出/);
 
+    // 乙队头游+末游同队（升 1 级）：[1, 0, 2, 3] → 对方三游为 2 号位（小刚），向头游 1 号位（小红）单贡
+    const single1Team1 = buildTributeHint([1, 0, 2, 3], MOCK_SEATS);
+    assert.equal(single1Team1.type, "single");
+    assert.equal(single1Team1.upgrade, 1);
+    assert.equal(single1Team1.payerRule, "opponent_third_to_first");
+    assert.deepEqual(single1Team1.payerSeats, [2]);
+    assert.deepEqual(single1Team1.receiverSeats, [1]);
+    assert.equal(single1Team1.firstLeadSeat, 2);
+    assert.equal(single1Team1.antiLeadSeat, 1);
+    assert.match(single1Team1.text, /对方三游 小刚（输方最末） → 头游 小红/);
+    assert.match(single1Team1.text, /还贡后由对方三游 小刚 先出/);
+    assert.match(single1Team1.antiTributeText, /仅对方三游 小刚 本人持两张大王时抗贡免进贡/);
+    assert.match(single1Team1.antiTributeText, /改由上把头游 小红 先出/);
+
+    // 验证头游+末游同队抗贡判定与服务端 planTribute 100% 一致：
+    const bigJoker0 = serverCards.cardId(serverCards.RANK_BIG_JOKER, 0, 0);
+    const bigJoker1 = serverCards.cardId(serverCards.RANK_BIG_JOKER, 0, 1);
+    const onlyOpponentThird = serverRules.planTribute([0, 1, 3, 2], [[], [], [], [bigJoker0, bigJoker1]], 2);
+    assert.equal(onlyOpponentThird.anti, true);
+    assert.deepEqual(onlyOpponentThird.payers, [3]);
+    const splitLosers = serverRules.planTribute([0, 1, 3, 2], [[], [bigJoker0], [], [bigJoker1]], 2);
+    assert.equal(splitLosers.anti, false);
+    const winnerPartnerLast = serverRules.planTribute([0, 1, 3, 2], [[], [], [bigJoker0, bigJoker1], []], 2);
+    assert.equal(winnerPartnerLast.anti, false);
+
+    // 全部 24 种名次排列与服务端 planTribute 精确对拍（含顺序）
     for (const order of allPermutations([0, 1, 2, 3])) {
         const fe = buildTributeHint(order, MOCK_SEATS);
         const be = serverRules.planTribute(order, [[], [], [], []], 2);
-        assert.deepEqual([...fe.payerSeats].sort(), [...be.payers].sort());
-        assert.deepEqual([...fe.receiverSeats].sort(), [...be.receivers].sort());
+        assert.deepEqual(fe.payerSeats, be.payers);
+        assert.deepEqual(fe.receiverSeats, be.receivers);
     }
+
+    // resolveTributeHint 优先按合法名次计算完整提示，无名次时回退服务端提示
+    const resolvedFromRankings = resolveTributeHint({
+        rankings: [0, 1, 3, 2],
+        seats: MOCK_SEATS,
+        serverHint: { type: "single", text: "旧简略文案" },
+    });
+    assert.equal(resolvedFromRankings.payerRule, "opponent_third_to_first");
+    assert.match(resolvedFromRankings.text, /对方三游 小美/);
+    assert.match(resolvedFromRankings.antiTributeText, /仅对方三游 小美 本人持两张大王/);
+
+    const resolvedFallback = resolveTributeHint({
+        rankings: null,
+        seats: MOCK_SEATS,
+        serverHint: { type: "single", text: "服务端兜底文案" },
+    });
+    assert.equal(resolvedFallback.text, "服务端兜底文案");
 
     const ended = buildTributeHint([0, 2, 1, 3], MOCK_SEATS, { gameWinner: 0 });
     assert.equal(ended.type, "none");

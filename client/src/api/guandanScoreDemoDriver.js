@@ -377,7 +377,7 @@ function computeRoundDetail(round, failARule) {
         finishReason: round.finishReason || (fs.gameWinner !== null ? "passed_a" : null),
         seats: round.seats,
         nextTributeHint: isFinished
-            ? { type: "none", payers: [], receivers: [], text: "" }
+            ? { type: "none", payers: [], receivers: [], text: "", antiTributeText: "" }
             : fs.lastTributeHint,
         hands,
         createdAt: round.createdAt,
@@ -407,7 +407,7 @@ function buildPreview(rec, { type, rankings, targetHandId }) {
             before,
             after: { ...before, roundStatus: "finished", winnerTeam: null, finishReason: "manual" },
             handDelta: null,
-            nextTributeHint: { type: "none", payers: [], receivers: [], text: "" },
+            nextTributeHint: { type: "none", payers: [], receivers: [], text: "", antiTributeText: "" },
             affectedHandCount: 0,
         };
     }

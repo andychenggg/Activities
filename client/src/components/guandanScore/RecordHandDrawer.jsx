@@ -439,6 +439,11 @@ export default function RecordHandDrawer({
                                                     {previewInfo.afterState.lastTributeHint.text}
                                                 </Typography>
                                             )}
+                                            {previewInfo.afterState.lastTributeHint?.antiTributeText && (
+                                                <Typography sx={{ fontSize: 11.5, color: "#64748b", lineHeight: 1.5 }}>
+                                                    {previewInfo.afterState.lastTributeHint.antiTributeText}
+                                                </Typography>
+                                            )}
                                         </Stack>
                                     )}
                                 </Stack>
