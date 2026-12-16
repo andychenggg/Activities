@@ -1,3 +1,5 @@
+import { parseDbDate } from "./dateTime";
+
 export const isActiveMember = membership => Boolean(membership?.is_member && membership?.status === "active");
 
 export const membershipTitle = membership => {
@@ -5,9 +7,10 @@ export const membershipTitle = membership => {
     return membership.kind === "lifetime" ? "永久会员" : "限时会员";
 };
 
-export const formatMembershipTime = value => (
-    value ? new Date(value).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" }) : "—"
-);
+export const formatMembershipTime = value => {
+    const date = parseDbDate(value);
+    return date ? date.toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" }) : "—";
+};
 
 export const membershipDescription = membership => {
     if (isActiveMember(membership)) {

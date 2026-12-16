@@ -93,19 +93,33 @@ function tributeCandidates(hand, level) {
     return pool.filter(id => orderValue(cardRank(id), level) === maxVal);
 }
 
-// 还贡候选：自然点数 2-10 的牌（不含王）；没有时可还任意非王牌
-function returnCandidates(hand) {
+// 还贡候选：自然点数 2-10 且非级牌/非红桃逢人配；无合法牌时按 非王非级牌 → 非王非逢人配 → 非王 → 全手 分级兜底
+function returnCandidates(hand, level = null) {
     if (!Array.isArray(hand) || hand.length === 0) return [];
+    const hasLevel = Number.isInteger(level) && level >= 2 && level <= RANK_ACE;
     const low = hand.filter(id => {
         const r = cardRank(id);
-        return r >= 2 && r <= 10;
+        return r >= 2 && r <= 10 && (!hasLevel || r !== level);
     });
     if (low.length > 0) return low;
+    if (hasLevel) {
+        const nonLevelNonJoker = hand.filter(id => {
+            const r = cardRank(id);
+            return r < RANK_SMALL_JOKER && r !== level;
+        });
+        if (nonLevelNonJoker.length > 0) return nonLevelNonJoker;
+        const nonWildNonJoker = hand.filter(id => cardRank(id) < RANK_SMALL_JOKER && !isWild(id, level));
+        if (nonWildNonJoker.length > 0) return nonWildNonJoker;
+    }
     const nonJokers = hand.filter(id => cardRank(id) < RANK_SMALL_JOKER);
     return nonJokers.length > 0 ? nonJokers : hand.slice();
 }
 
-// 进贡计划：单贡输方最末一人给头游；双下输方两人给头游/二游；payers 合计两张大王抗贡
+// 进贡计划：
+// - 双下（升 3 级）：输方两人（三游、末游）向头游、二游进贡；
+// - 队友三游（升 2 级）：输方末游向头游进贡；
+// - 头游与末游同队（升 1 级）：由对方三游（输方最后出完者）向头游进贡；
+// - 抗贡：仅检查本次进贡方（payers）手牌合计是否持有两张大王（单贡只看唯一进贡人，双下看两人合计）。
 function planTribute(prevOrder4, hands, level) { // eslint-disable-line no-unused-vars
     const { winnerTeam, doubleDown } = handOutcome(prevOrder4);
     const losers = prevOrder4.filter(seat => teamOf(seat) !== winnerTeam);

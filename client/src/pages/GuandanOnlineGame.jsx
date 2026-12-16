@@ -29,7 +29,7 @@ export default function GuandanOnlineGame() {
     }, [searchParams, setSearchParams]);
 
     const fetcher = useCallback(() => api.getGuandanOnlineGame(gameId), [gameId]);
-    const { snapshot, error, loading, reload, accept, revisionRef } = useOnlinePolling(fetcher);
+    const { snapshot, error, loading, reload, accept, revisionRef, connectionWarning } = useOnlinePolling(fetcher);
 
     const command = async (name, payload = {}) => {
         const { data } = await api.guandanOnlineCommand(gameId, { command: name, expectedRevision: revisionRef.current, ...payload });
@@ -61,6 +61,7 @@ export default function GuandanOnlineGame() {
     return (
         <GuandanOnlineTable
             snapshot={snapshot}
+            connectionWarning={connectionWarning}
             onCommand={command}
             onRefresh={reload}
             onBack={() => navigate("/games/guandan")}

@@ -30,6 +30,7 @@ import GuandanGuide from "../components/guandan/GuandanGuide";
 import CreateScoreRoomDialog from "../components/guandanScore/CreateScoreRoomDialog";
 import { rankLabel } from "../utils/guandanCards";
 import { aceRuleMeta, levelLabel } from "../utils/guandanScoreRules";
+import { GUIDE_PREF_KEYS, readGuidePref, writeGuidePref } from "../utils/guidePref";
 
 const STATUS_META = {
     lobby: { label: "等待开局", color: "warning" },
@@ -58,7 +59,6 @@ export default function GuandanHome() {
     const [loginOnly, setLoginOnly] = useState(false);
     const [creating, setCreating] = useState(false);
     const [createError, setCreateError] = useState("");
-
     // 线下记分状态
     const [scoreRooms, setScoreRooms] = useState([]);
     const [scoreLoading, setScoreLoading] = useState(true);
@@ -67,17 +67,14 @@ export default function GuandanHome() {
     const [scoreCreating, setScoreCreating] = useState(false);
     const [scoreCreateError, setScoreCreateError] = useState("");
 
-    const [guideOpen, setGuideOpen] = useState(() => {
-        try { return window.localStorage.getItem("scorehub.guandan.guideCollapsed") !== "1"; } catch { return true; }
-    });
+    const [guidePref, setGuidePref] = useState(() => readGuidePref(GUIDE_PREF_KEYS.guandan));
     const [guideTab, setGuideTab] = useState("rules");
+    const guideOpen = guidePref ?? (!loading && !scoreLoading && !error && !scoreError && games.length === 0 && scoreRooms.length === 0);
 
     const toggleGuide = () => {
-        setGuideOpen(prev => {
-            const next = !prev;
-            try { window.localStorage.setItem("scorehub.guandan.guideCollapsed", next ? "0" : "1"); } catch { /* 忽略 */ }
-            return next;
-        });
+        const next = !guideOpen;
+        setGuidePref(next);
+        writeGuidePref(GUIDE_PREF_KEYS.guandan, next);
     };
 
     const loadGames = useCallback(async () => {

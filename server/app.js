@@ -12,13 +12,26 @@ const {
     getAuthenticatedSession,
     setSessionCookie,
 } = require('./auth');
-const { insertAudit, registerUserSystemRoutes, validatePassword } = require('./user-system');
-const { getInvitedBySummary, getUserInviteQuota, registerInviteCodeRoutes } = require('./invite-codes');
+const {
+    MAX_NICKNAME_LENGTH,
+    insertAudit,
+    insertNotification,
+    normalizeNickname,
+    registerUserSystemRoutes,
+    validatePassword,
+} = require('./user-system');
+const {
+    getInvitedBySummary,
+    getUserInviteQuota,
+    registerInviteCodeRoutes,
+    validateRegistrationUsername,
+} = require('./invite-codes');
 const { buildSummary, normalizeRules, parseRules } = require('./big-two');
 const { registerDouDizhuRoutes } = require('./dou-dizhu-routes');
 const { registerBigTwoOnlineRoutes } = require('./big-two-online-routes');
 const { registerDouDizhuOnlineRoutes } = require('./dou-dizhu-online-routes');
 const { registerGuandanOnlineRoutes } = require('./guandan-online-routes');
+const { registerMahjongRoutes } = require('./mahjong-routes');
 const { registerChineseEightBallRoutes } = require('./chinese-eight-ball-routes');
 const { registerChaseScoreRoutes } = require('./chase-score-routes');
 const { registerDashboardRoutes } = require('./dashboard-routes');
@@ -64,6 +77,10 @@ app.post('/login', (req, res) => {
     }
 
     const session = db.transaction(() => {
+        const existingSession = getAuthenticatedSession(db, req);
+        if (existingSession) {
+            db.prepare(`DELETE FROM sessions WHERE id = ?`).run(existingSession.session_id);
+        }
         db.prepare(`UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?`).run(user.id);
         db.prepare(`DELETE FROM sessions WHERE julianday(expires_at) <= julianday('now')`).run();
         return createSession(db, user.id, req);
@@ -107,15 +124,23 @@ app.get('/auth/status', (req, res) => {
 
 // 重置用户密码（管理员）
 app.post('/admin/users/reset-password', requireLogin, requireAdmin, (req, res) => {
-    const { username, newPassword, newPasswordConfirm } = req.body;
-    if (!username || !newPassword || !newPasswordConfirm) {
+    const { username, newPassword, newPasswordConfirm } = req.body || {};
+    if (
+        typeof username !== 'string'
+        || typeof newPassword !== 'string'
+        || typeof newPasswordConfirm !== 'string'
+    ) {
+        return res.status(400).json({ error: '缺少用户名或两次新密码' });
+    }
+    const normalizedUsername = username.trim();
+    if (!normalizedUsername || !newPassword || !newPasswordConfirm) {
         return res.status(400).json({ error: '缺少用户名或两次新密码' });
     }
     if (newPassword !== newPasswordConfirm) return res.status(400).json({ error: '两次输入的新密码不一致' });
     const passwordError = validatePassword(newPassword);
     if (passwordError) return res.status(400).json({ error: passwordError });
 
-    const user = db.prepare(`SELECT id FROM users WHERE username = ?`).get(username);
+    const user = db.prepare(`SELECT id, role FROM users WHERE username = ?`).get(normalizedUsername);
     if (!user) {
         return res.status(404).json({ error: "用户不存在" });
     }
@@ -129,6 +154,11 @@ app.post('/admin/users/reset-password', requireLogin, requireAdmin, (req, res) =
             targetUserId: user.id,
             action: 'admin.password_reset',
         });
+        insertNotification(db, {
+            recipientId: user.id,
+            actorId: req.userId,
+            type: 'admin_password_reset',
+        });
     })();
     if (Number(user.id) === req.userId) clearSessionCookies(res);
     res.json({ success: true });
@@ -136,22 +166,53 @@ app.post('/admin/users/reset-password', requireLogin, requireAdmin, (req, res) =
 
 // 创建普通用户（管理员）
 app.post('/admin/users', requireLogin, requireAdmin, (req, res) => {
-    const { username, password, passwordConfirm, nickname } = req.body;
-    if (!username || !password || !passwordConfirm) {
+    const { username, password, passwordConfirm, nickname } = req.body || {};
+    if (
+        typeof username !== 'string'
+        || typeof password !== 'string'
+        || typeof passwordConfirm !== 'string'
+        || !username.trim()
+        || !password
+        || !passwordConfirm
+    ) {
         return res.status(400).json({ error: '缺少用户名或两次密码' });
     }
     if (password !== passwordConfirm) return res.status(400).json({ error: '两次输入的密码不一致' });
     const passwordError = validatePassword(password);
     if (passwordError) return res.status(400).json({ error: passwordError });
 
-    const normalizedUsername = String(username).trim();
-    const normalizedNickname = typeof nickname === 'string' && nickname.trim() ? nickname.trim() : normalizedUsername;
-    if (!normalizedUsername) return res.status(400).json({ error: '用户名不能为空' });
-    if (Array.from(normalizedNickname).length > 30) return res.status(400).json({ error: '昵称不能超过 30 个字符' });
+    const usernameCheck = validateRegistrationUsername(username);
+    if (usernameCheck.error) {
+        return res.status(400).json({ error: usernameCheck.error });
+    }
+    const normalizedUsername = usernameCheck.username;
+
+    let normalizedNickname = normalizedUsername;
+    if (nickname !== undefined && nickname !== null) {
+        if (typeof nickname !== 'string') {
+            return res.status(400).json({ error: `昵称长度需为 1-${MAX_NICKNAME_LENGTH} 个字符` });
+        }
+        if (nickname.trim() !== '') {
+            const parsedNickname = normalizeNickname(nickname);
+            if (!parsedNickname) {
+                return res.status(400).json({ error: `昵称长度需为 1-${MAX_NICKNAME_LENGTH} 个字符` });
+            }
+            normalizedNickname = parsedNickname;
+        }
+    }
+
+    const existingPreCheck = db.prepare(`SELECT 1 FROM users WHERE LOWER(username) = LOWER(?)`).get(normalizedUsername);
+    if (existingPreCheck) {
+        return res.status(409).json({ error: '用户名已存在' });
+    }
 
     const hashed = bcrypt.hashSync(password, 10);
     try {
         const result = db.transaction(() => {
+            const existing = db.prepare(`SELECT 1 FROM users WHERE LOWER(username) = LOWER(?)`).get(normalizedUsername);
+            if (existing) {
+                return { conflict: true };
+            }
             const insertion = db.prepare(`
                 INSERT INTO users (username, password, role, nickname, created_at, updated_at)
                 VALUES (?, ?, 'user', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
@@ -161,9 +222,12 @@ app.post('/admin/users', requireLogin, requireAdmin, (req, res) => {
                 targetUserId: insertion.lastInsertRowid,
                 action: 'admin.user_created',
             });
-            return insertion;
+            return { conflict: false, id: insertion.lastInsertRowid };
         })();
-        res.json({ success: true, id: result.lastInsertRowid, role: 'user' });
+        if (result.conflict) {
+            return res.status(409).json({ error: "用户名已存在" });
+        }
+        res.json({ success: true, id: result.id, role: 'user' });
     } catch (err) {
         if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') {
             return res.status(409).json({ error: "用户名已存在" });
@@ -978,6 +1042,7 @@ registerDouDizhuRoutes(app, { db, requireLogin });
 registerBigTwoOnlineRoutes(app, { db, requireLogin });
 registerDouDizhuOnlineRoutes(app, { db, requireLogin });
 registerGuandanOnlineRoutes(app, { db, requireLogin });
+registerMahjongRoutes(app, { db, requireLogin });
 registerChineseEightBallRoutes(app, { db, requireLogin });
 registerChaseScoreRoutes(app, { db, requireLogin });
 registerDashboardRoutes(app, { db, requireLogin });
@@ -989,6 +1054,18 @@ registerStockPositionCostRoutes(app, { db, requireLogin, requireActiveMember: re
    ====================================================== */
 
 app.get('/', (req, res) => res.send("Accounting API is running."));
+
+// 统一将请求体解析错误（畸形 JSON / 超大请求体）返回为 JSON 格式，避免默认 HTML 错误页
+app.use((err, req, res, next) => {
+    if (!err) return next();
+    if (err.type === 'entity.too.large' || err.status === 413 || err.statusCode === 413) {
+        return res.status(413).json({ error: '请求体过大' });
+    }
+    if (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && (err.status === 400 || err.statusCode === 400))) {
+        return res.status(400).json({ error: '请求体不是合法的 JSON 格式' });
+    }
+    return next(err);
+});
 
 const PORT = process.env.PORT || 3001;
 

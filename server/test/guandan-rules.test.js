@@ -10,8 +10,9 @@
 //   tributeCandidates(hand, level)：除红桃级牌外单张最大的那些牌（同大小的都可以选）
 //   returnCandidates(hand)：自然点数 2-10 的牌（不含王）；没有这样的牌时可以还任意非王牌
 //   planTribute(prevOrder4, hands, level) → { anti, payers, receivers }
-//       单贡 payers [末游] receivers [头游]；双下 payers [三游, 末游] receivers [头游, 二游]；
-//       anti：payers 手里合计有两张大王
+//       单贡（队友三游升 2 级：输方末游→头游；头游与末游同队升 1 级：对方三游→头游）payers [输方最末一人] receivers [头游]；
+//       双下（升 3 级）payers [三游, 末游] receivers [头游, 二游]；
+//       anti：仅检查 payers 手里合计是否有两张大王
 //   assignTribute(prevOrder4, payments: [{ from, card }], level) → { transfers: [{ from, to, card }], leaderSeat }
 //       双下时大的给头游、小的给二游；一样大时从头游下家起按座位顺序先遇到的 payer 给头游；
 //       leaderSeat = 给头游进贡的人
@@ -102,16 +103,28 @@ test('还贡候选：自然点数 2-10，不能还王', () => {
     assert.deepEqual(sorted(rules.returnCandidates(hand('BJ sQ sK'))), sorted(hand('sQ sK')), '没有 10 以下时可还任意非王牌');
 });
 
-test('进贡计划：单贡、双下、抗贡', () => {
+test('进贡计划：单贡、双下、头游末游同队由对方三游进贡、抗贡', () => {
     const empty = [[], [], [], []];
     assert.deepEqual(rules.planTribute([0, 1, 2, 3], empty, 2), { anti: false, payers: [3], receivers: [0] });
-    assert.deepEqual(rules.planTribute([1, 0, 2, 3], empty, 2), { anti: false, payers: [2], receivers: [1] }, '末游是 2');
+    assert.deepEqual(rules.planTribute([1, 0, 2, 3], empty, 2), { anti: false, payers: [2], receivers: [1] }, '头游 1 与末游 3 同队（升 1 级）由对方三游 2 向头游 1 进贡');
+    assert.deepEqual(rules.planTribute([0, 1, 3, 2], empty, 3), { anti: false, payers: [3], receivers: [0] }, '头游 0 与末游 2 同队（升 1 级）由对方三游 3 向头游 0 进贡');
+    assert.deepEqual(rules.planTribute([1, 0, 3, 2], empty, 2), { anti: false, payers: [2], receivers: [1] }, '队友三游升 2 级时输方末游 2 向头游 1 进贡');
     assert.deepEqual(rules.planTribute([0, 2, 1, 3], empty, 2), { anti: false, payers: [1, 3], receivers: [0, 2] });
     const single = [hand('s3'), hand('s4'), hand('s5'), hand('BJ BJ* s6')];
     assert.equal(rules.planTribute([0, 1, 2, 3], single, 2).anti, true, '末游两张大王抗贡');
     const split = [hand('s3'), hand('BJ s4'), hand('s5'), hand('BJ* s6')];
     assert.equal(rules.planTribute([0, 2, 1, 3], split, 2).anti, true, '双下时两人合计两张大王抗贡');
-    assert.equal(rules.planTribute([0, 1, 2, 3], split, 2).anti, false, '单贡只看末游一人');
+    assert.equal(rules.planTribute([0, 1, 2, 3], split, 2).anti, false, '单贡只看进贡方一人');
+
+    // 头游与末游同队（升 1 级，[1, 0, 2, 3]，进贡方为对方三游 2）抗贡边界
+    const thirdHasTwoBJ = [hand('s3'), hand('s4'), hand('BJ BJ* s5'), hand('s6')];
+    assert.deepEqual(rules.planTribute([1, 0, 2, 3], thirdHasTwoBJ, 2), { anti: true, payers: [2], receivers: [1] }, '头游末游同队时对方三游两张大王抗贡');
+    const lastTeammateHasTwoBJ = [hand('s3'), hand('s4'), hand('s5'), hand('BJ BJ* s6')];
+    assert.deepEqual(rules.planTribute([1, 0, 2, 3], lastTeammateHasTwoBJ, 2), { anti: false, payers: [2], receivers: [1] }, '末游队友持双大王不抗贡');
+    const secondOpponentHasTwoBJ = [hand('BJ BJ* s3'), hand('s4'), hand('s5'), hand('s6')];
+    assert.deepEqual(rules.planTribute([1, 0, 2, 3], secondOpponentHasTwoBJ, 2), { anti: false, payers: [2], receivers: [1] }, '对方二游持双大王不抗贡');
+    const opponentsSplitBJ = [hand('BJ s3'), hand('s4'), hand('BJ* s5'), hand('s6')];
+    assert.deepEqual(rules.planTribute([1, 0, 2, 3], opponentsSplitBJ, 2), { anti: false, payers: [2], receivers: [1] }, '单贡时对方二游与三游各持一大王不抗贡');
 });
 
 test('进贡分配：大的给头游，一样大按座位顺序，进贡大的人先出', () => {

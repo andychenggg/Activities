@@ -60,7 +60,7 @@ function buildDemoFirstHands(cards) {
         c(3, 0, 0), c(4, 0, 0), c(5, 0, 0), c(6, 0, 0), // ♦3-6
     ];
     const used = new Set(fixedSeat0);
-    const rest = cards.shuffle(cards.createDeck().filter(id => !used.has(id)), seeded(20261212));
+    const rest = cards.shuffle(cards.createDeck().filter(id => !used.has(id)), seeded(20261215));
     return [
         cards.sortCards([...fixedSeat0, ...rest.slice(0, 22)], 2),
         cards.sortCards(rest.slice(22, 49), 2),

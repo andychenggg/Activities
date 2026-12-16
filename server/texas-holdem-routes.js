@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { getAuthenticatedSession, hashToken } = require('./auth');
+const { MAX_NICKNAME_LENGTH, truncateNickname } = require('./user-system');
 const {
     STREETS,
     allLivePlayersAllIn,
@@ -1035,7 +1036,7 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 `).run(req.userId, name, seatCount, initialStack, smallBlind, bigBlind, playMode, actionTimeout, guestCanSit, gameVariant);
                 const gameId = Number(game.lastInsertRowid);
-                const hostName = req.currentUser.nickname || req.currentUser.username;
+                const hostName = truncateNickname(req.currentUser.nickname || '') || truncateNickname(req.currentUser.username || '') || '房主';
                 const insertSeat = db.prepare(`INSERT INTO texas_holdem_seats (game_id, seat_index, user_id, name, status, current_stack, total_buy_in, joined_at) VALUES (?, ?, ?, ?, 'seated', ?, ?, CURRENT_TIMESTAMP)`);
                 const hostSeat = insertSeat.run(gameId, 0, req.userId, hostName, initialStack, initialStack);
                 const hostParticipant = db.prepare(`INSERT INTO texas_holdem_participants (game_id, user_id, name, status, current_stack, total_buy_in) VALUES (?, ?, ?, 'seated', ?, ?)`)
@@ -1109,6 +1110,20 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
         }
     });
 
+    function buildPublicAuthMeta(game, req, session = getAuthenticatedSession(db, req)) {
+        const loggedInNickname = session
+            ? (truncateNickname(session.nickname || '') || truncateNickname(session.username || ''))
+            : null;
+        const gamePath = session && Number(session.user_id) === Number(game.owner_id)
+            ? (online.isOnline(game) ? `/games/texas-holdem/online/${game.id}` : `/games/texas-holdem/${game.id}`)
+            : null;
+        return {
+            logged_in: Boolean(session),
+            logged_in_nickname: loggedInNickname,
+            game_path: gamePath,
+        };
+    }
+
     app.get('/public/texas-holdem/:inviteToken', (req, res) => {
         try {
             const invite = getInvite(db, req.params.inviteToken);
@@ -1118,8 +1133,10 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
             const actor = getActor(db, game.id, {}, req.query.participantToken);
             if (actor) touchActor(db, actor);
             const snapshot = getSnapshot(db, game, actor?.participant_id ?? null);
+            const authMeta = buildPublicAuthMeta(game, req);
             res.json({
                 ...snapshot,
+                ...authMeta,
                 actor_seat_id: actor?.id || null,
                 actor_status: actor?.status || null,
                 actor_user_linked: Boolean(actor?.user_id),
@@ -1135,17 +1152,28 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
         try {
             const invite = getInvite(db, req.params.inviteToken);
             if (!invite) throw new TexasError(404, '邀请链接不存在或已失效');
-            const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
-            if (!name || Array.from(name).length > 20) throw new TexasError(400, '昵称不能为空且不能超过 20 个字符');
+            const body = req.body || {};
+            const session = getAuthenticatedSession(db, req);
+            const rawName = typeof body.name === 'string' ? body.name.trim() : '';
+            const hasExplicitName = body.name !== undefined && body.name !== null && (typeof body.name !== 'string' || rawName !== '');
+            if (hasExplicitName && typeof body.name !== 'string') {
+                throw new TexasError(400, `昵称不能为空且不能超过 ${MAX_NICKNAME_LENGTH} 个字符`);
+            }
+            const name = hasExplicitName
+                ? rawName
+                : (session ? (truncateNickname(session.nickname || '') || truncateNickname(session.username || '')) : '');
+            if (!name || Array.from(name).length > MAX_NICKNAME_LENGTH) {
+                throw new TexasError(400, `昵称不能为空且不能超过 ${MAX_NICKNAME_LENGTH} 个字符`);
+            }
             const result = db.transaction(() => {
                 const game = getGame(db, invite.game_id);
                 if (!game || game.status === 'settled') throw new TexasError(409, '牌局已经结束，当前链接只读');
-                const existingToken = req.body.participantToken || req.body.participant_token;
+                const existingToken = body.participantToken || body.participant_token;
                 const existing = getActor(db, game.id, {}, existingToken);
                 if (existing) return { participantToken: existingToken, participantId: existing.participant_id, seatId: existing.id, status: existing.status, mode: existing.status === 'spectator' ? 'spectator' : 'player' };
                 const token = randomToken();
                 // 线上对局记录登录身份，用于“仅登录用户可坐下”；同一用户再次加入时换发令牌
-                const sessionUserId = online.isOnline(game) ? Number(getAuthenticatedSession(db, req)?.user_id) || null : null;
+                const sessionUserId = online.isOnline(game) ? Number(session?.user_id) || null : null;
                 if (sessionUserId) {
                     const mine = db.prepare(`SELECT * FROM texas_holdem_participants WHERE game_id = ? AND user_id = ?`).get(game.id, sessionUserId);
                     if (mine) {
@@ -1164,7 +1192,19 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
             })();
             const game = getGame(db, invite.game_id);
             const snapshot = getSnapshot(db, game, result.participantId);
-            res.status(201).json({ ...result, snapshot: { ...snapshot, actor_seat_id: result.seatId, actor_status: result.status, actor_user_linked: Boolean(getActor(db, game.id, {}, result.participantToken)?.user_id), seats: snapshot.seats.map(({ user_id, ...seat }) => seat), mode: result.mode } });
+            const authMeta = buildPublicAuthMeta(game, req, session);
+            res.status(201).json({
+                ...result,
+                snapshot: {
+                    ...snapshot,
+                    ...authMeta,
+                    actor_seat_id: result.seatId,
+                    actor_status: result.status,
+                    actor_user_linked: Boolean(getActor(db, game.id, {}, result.participantToken)?.user_id),
+                    seats: snapshot.seats.map(({ user_id, ...seat }) => seat),
+                    mode: result.mode,
+                },
+            });
         } catch (error) {
             respondError(res, error);
         }
@@ -1177,9 +1217,22 @@ function registerTexasHoldemRoutes(app, { db, requireLogin }) {
             const gameId = invite.game_id;
             online.advanceOnlineGame(db, gameId);
             const result = executeCommand(db, gameId, {}, req.body || {}, null);
+            const game = getGame(db, gameId);
             const actor = getActor(db, gameId, {}, req.body?.participantToken || req.body?.participant_token);
-            const snapshot = getSnapshot(db, getGame(db, gameId), actor?.participant_id ?? null);
-            res.json({ ...result, snapshot: { ...snapshot, actor_seat_id: actor?.id || null, actor_status: actor?.status || null, actor_user_linked: Boolean(actor?.user_id), seats: snapshot.seats.map(({ user_id, ...seat }) => seat), mode: actor?.status === 'spectator' ? 'spectator' : actor ? 'player' : snapshot.game.status === 'settled' ? 'readonly' : 'join' } });
+            const snapshot = getSnapshot(db, game, actor?.participant_id ?? null);
+            const authMeta = buildPublicAuthMeta(game, req);
+            res.json({
+                ...result,
+                snapshot: {
+                    ...snapshot,
+                    ...authMeta,
+                    actor_seat_id: actor?.id || null,
+                    actor_status: actor?.status || null,
+                    actor_user_linked: Boolean(actor?.user_id),
+                    seats: snapshot.seats.map(({ user_id, ...seat }) => seat),
+                    mode: actor?.status === 'spectator' ? 'spectator' : actor ? 'player' : snapshot.game.status === 'settled' ? 'readonly' : 'join',
+                },
+            });
         } catch (error) {
             respondError(res, error);
         }

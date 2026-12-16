@@ -11,6 +11,8 @@ export default function PlayingCard({
     dimmed = false,
     wild = false,
     highlight = false,
+    interactive = false,
+    disabled = false,
     onClick,
     sx,
     ...rest
@@ -18,35 +20,40 @@ export default function PlayingCard({
     const width = cardWidthOf(size);
     const height = Math.round(width * CARD_RATIO);
     const radius = Math.max(3, Math.round(width * 0.07));
+    const isInteractive = Boolean(interactive || onClick || rest.onPointerDown);
+    const wildFont = Math.max(8, Math.min(11, Math.round(width * 0.22)));
     return (
         <Box
             {...rest}
-            component={onClick ? "button" : "div"}
-            type={onClick ? "button" : undefined}
+            component={isInteractive ? "button" : "div"}
+            type={isInteractive ? "button" : undefined}
+            disabled={isInteractive ? disabled : undefined}
             onClick={onClick}
             aria-label={cardLabel(card)}
-            aria-pressed={onClick ? selected : undefined}
+            aria-pressed={isInteractive ? selected : undefined}
             sx={{
                 position: "relative",
+                isolation: "isolate",
                 flex: "0 0 auto",
                 width,
                 height,
                 p: 0,
                 m: 0,
                 border: 0,
+                font: "inherit",
+                appearance: "none",
                 borderRadius: `${radius}px`,
                 bgcolor: "#fff",
                 boxShadow: selected
                     ? "0 8px 16px rgba(245,158,11,.55)"
-                    : highlight
-                        ? "0 0 0 2px #f59e0b, 0 4px 10px rgba(245,158,11,.45)"
-                        : "-1px 0 3px rgba(16,32,51,.3)",
+                    : "-1px 0 3px rgba(16,32,51,.3)",
                 transform: selected ? `translateY(-${Math.round(height * 0.18)}px)` : "none",
                 transition: "transform .12s ease, box-shadow .12s ease",
-                cursor: onClick ? "pointer" : "default",
+                cursor: isInteractive && !disabled ? "pointer" : "default",
                 WebkitTapHighlightColor: "transparent",
                 outline: selected ? "2px solid #f59e0b" : "none",
                 outlineOffset: -1,
+                "&:focus-visible": isInteractive ? { outline: "2px solid #fde68a", outlineOffset: 1 } : undefined,
                 ...sx,
             }}
         >
@@ -67,28 +74,46 @@ export default function PlayingCard({
                     WebkitUserDrag: "none",
                 }}
             />
-            {wild && (
+            {highlight && !selected && (
                 <Box
+                    data-card-highlight="true"
                     sx={{
                         position: "absolute",
-                        right: 2,
-                        bottom: 2,
-                        px: 0.4,
-                        py: 0.1,
-                        borderRadius: "4px",
-                        bgcolor: "rgba(220,38,38,.92)",
-                        color: "#fff",
-                        fontSize: Math.max(9, Math.round(width * 0.2)),
-                        fontWeight: 900,
-                        lineHeight: 1.1,
+                        inset: 0,
+                        borderRadius: "inherit",
+                        boxSizing: "border-box",
+                        border: "1.5px solid #f59e0b",
+                        bgcolor: "rgba(251,191,36,.12)",
+                        boxShadow: "inset 0 2px 0 #f59e0b, inset 0 -2px 0 #f59e0b",
                         pointerEvents: "none",
+                    }}
+                />
+            )}
+            {wild && (
+                <Box
+                    data-wild-badge="true"
+                    sx={{
+                        position: "absolute",
+                        left: width <= 40 ? 1 : 1.5,
+                        bottom: 2,
+                        px: width <= 32 ? "1.5px" : "2px",
+                        py: "1px",
+                        borderRadius: "3px",
+                        bgcolor: "rgba(220,38,38,.95)",
+                        color: "#fff",
+                        fontSize: wildFont,
+                        fontWeight: 900,
+                        lineHeight: 1.05,
+                        boxShadow: "0 0 0 1px rgba(255,255,255,.85)",
+                        pointerEvents: "none",
+                        zIndex: 2,
                     }}
                 >
                     配
                 </Box>
             )}
             {preview && <Box sx={{ position: "absolute", inset: 0, borderRadius: "inherit", bgcolor: "rgba(250,204,21,.35)", pointerEvents: "none" }} />}
-            {dimmed && <Box sx={{ position: "absolute", inset: 0, borderRadius: "inherit", bgcolor: "rgba(15,35,28,.38)", pointerEvents: "none" }} />}
+            {dimmed && <Box sx={{ position: "absolute", inset: 0, borderRadius: "inherit", bgcolor: "rgba(15,35,28,.34)", pointerEvents: "none", zIndex: 1 }} />}
         </Box>
     );
 }

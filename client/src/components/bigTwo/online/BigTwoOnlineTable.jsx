@@ -17,6 +17,7 @@ import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import GridViewIcon from "@mui/icons-material/GridView";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import { fullViewportHeight } from "../../../utils/viewport";
+import { readBigTwoSortMode, readCounterPref, writeBigTwoSortMode, writeCounterPref } from "../../../utils/tablePref";
 import { describeBigTwoRules } from "../../../utils/bigTwoScoring";
 import { BOT_LEVEL_LABELS, CARD_RATIO, areCardImagesReady, cardLabel, cardRank, preloadCardImages, seatRelation, sortCards, withBotFaces } from "../../../utils/bigTwoCards";
 import PlayingCard, { CardRow } from "./PlayingCard";
@@ -26,7 +27,6 @@ import CardCounter from "./CardCounter";
 import { resolvePlay, smartPick } from "../../../utils/bigTwoCombos";
 import { ARRANGE_TYPES, applyArrange, arrangeCandidates, arrangedHints, arrangedOrder, pruneGroups } from "../../../utils/bigTwoArrange";
 
-const COUNTER_STORAGE_KEY = "scorehub:big-two-counter";
 const textShadow = "0 2px 6px rgba(0,0,0,.45)";
 // 牌桌放大系数：min(屏宽/390, 屏高/560)，限制在 1–1.8；手机为 1，横屏矮屏固定 1。头像、名字、气泡、记牌器都乘它
 const UiScale = createContext(1);
@@ -472,16 +472,15 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [menuAnchor, setMenuAnchor] = useState(null);
     const [confirmEnd, setConfirmEnd] = useState(false);
-    const [sortMode, setSortMode] = useState("rank");
+    const [sortMode, setSortMode] = useState(() => readBigTwoSortMode("rank"));
     const [arrange, setArrange] = useState({ groups: [], last: null });
     // 乐观显示：点了出牌/不要，先把结果画到桌上，不等网络往返和下一次轮询；服务端拒绝时撤回
     const [pending, setPending] = useState(null);
-    const [showCounter, setShowCounter] = useState(() => {
-        try { return window.localStorage.getItem(COUNTER_STORAGE_KEY) !== "off"; } catch { return true; }
-    });
+    const [showCounter, setShowCounter] = useState(() => readCounterPref("bigTwo", true));
     const toggleCounter = () => setShowCounter(current => {
-        try { window.localStorage.setItem(COUNTER_STORAGE_KEY, current ? "off" : "on"); } catch { /* 隐私模式下不保存 */ }
-        return !current;
+        const next = !current;
+        writeCounterPref("bigTwo", next);
+        return next;
     });
 
     const { game, viewer, table, hints, summary, hand } = snapshot;
@@ -752,7 +751,7 @@ export default function BigTwoOnlineTable({ snapshot, onCommand, onBack, inviteU
     const leftColH = Math.max(scaled(52, ui), myAvatar + 8) + Math.ceil(scaled(13, ui) * 1.5) + (!landscape && mySeat !== null ? 26 : 0);
     const stageH = Math.max(Math.round(playWidth * CARD_RATIO) + (compact ? 18 : 30), scaled(compact ? 48 : 54, buttonUi), landscape ? clockSize : 0) + promptH + 5;
     const myAreaH = shortLandscape ? 34 : Math.max(stageH, leftColH);
-    const sortButton = mySeat !== null && myCards.length > 1 ? <Button size="small" onClick={() => setSortMode(mode => (mode === "rank" ? "suit" : "rank"))}
+    const sortButton = mySeat !== null && myCards.length > 1 ? <Button size="small" onClick={() => setSortMode(mode => { const next = mode === "rank" ? "suit" : "rank"; writeBigTwoSortMode(next); return next; })}
         sx={{ minWidth: 0, px: 0.5, py: 0, minHeight: shortLandscape ? 18 : 22, color: "#fde68a", fontSize: shortLandscape ? 11 : scaled(12, ui), fontWeight: 800, whiteSpace: "nowrap" }}>{sortMode === "rank" ? "按花色" : "按点数"}</Button> : null;
 
     // 手机矮横屏：把记牌器合并进 34px 顶栏，省出一整行空间给牌桌和大牌堆

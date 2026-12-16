@@ -23,16 +23,7 @@ import SiteFooter from "../components/SiteFooter";
 import DouDizhuGuide from "../components/douDizhu/DouDizhuGuide";
 import { DOU_DIZHU_DEFAULTS, describeDouDizhuRules, previewRound } from "../utils/douDizhuScoring";
 import { VARIANT_HINTS, VARIANT_LABELS } from "../utils/douDizhuCards";
-
-const GUIDE_COLLAPSED_KEY = "scorehub.douDizhu.guideCollapsed";
-const readGuidePref = () => {
-    try {
-        const value = window.localStorage.getItem(GUIDE_COLLAPSED_KEY);
-        return value === null ? null : value === "0";
-    } catch {
-        return null;
-    }
-};
+import { GUIDE_PREF_KEYS, readGuidePref, writeGuidePref } from "../utils/guidePref";
 const SCORE_MODE_HINTS = {
     zero_sum: "最常见的打法：地主赢了两个农民各给一份，输了赔两份，三人总分始终为 0。",
     winner_only: "不想有人扣分时用：赢的人加分，输的人不扣分，只比谁赢得多。",
@@ -100,7 +91,7 @@ export default function DouDizhuHome() {
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const [createMode, setCreateMode] = useState("offline");
     const [onlineForm, setOnlineForm] = useState(defaultOnlineForm);
-    const [guidePref, setGuidePref] = useState(readGuidePref);
+    const [guidePref, setGuidePref] = useState(() => readGuidePref(GUIDE_PREF_KEYS.douDizhu));
     const [guideTab, setGuideTab] = useState("rules");
 
     const loadGames = useCallback(async (search = "") => {
@@ -131,11 +122,7 @@ export default function DouDizhuHome() {
     const toggleGuide = () => {
         const next = !guideOpen;
         setGuidePref(next);
-        try {
-            window.localStorage.setItem(GUIDE_COLLAPSED_KEY, next ? "0" : "1");
-        } catch {
-            // 隐私模式下忽略
-        }
+        writeGuidePref(GUIDE_PREF_KEYS.douDizhu, next);
     };
     const openCreate = () => { setForm(defaultForm()); setOnlineForm(defaultOnlineForm()); setAdvancedOpen(false); setCreateOpen(true); };
     const updateOnline = (key, value) => setOnlineForm(current => ({ ...current, [key]: value }));

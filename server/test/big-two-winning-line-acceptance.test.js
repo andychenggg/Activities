@@ -701,20 +701,38 @@ test('组D-3 [13 张满手性能上限] 复杂 13 张满手（多张 2 / 同花 
         views.push(deepFreeze(engine.buildSeatView(state, 0)));
     }
 
-    let maxSingleMs = 0;
-    const started = performance.now();
+    // 先做少量预热，避免 V8 冷启动 JIT 编译抖动干扰单次耗时测量
+    for (let i = 0; i < 4; i += 1) {
+        bot.decide(views[i], 'normal');
+        bot.decide(views[i], 'hard');
+    }
+
+    // 用进程实际 CPU 耗时（user + system）作为主防回归指标，避免全量 npm test 并发跑满多核时 OS 调度抢占造成偶发抖动；
+    // 同时保留宽松的墙钟时间上限，防止意外阻塞或死循环回归。
+    let maxSingleCpuMs = 0;
+    let maxSingleWallMs = 0;
+    let totalCpuMs = 0;
+    const wallStarted = performance.now();
     let totalCalls = 0;
     for (const view of views) {
         for (const level of ['normal', 'hard']) {
+            const cpuBefore = process.cpuUsage();
             const t0 = performance.now();
             const decision = bot.decide(view, level);
-            const elapsed = performance.now() - t0;
-            if (elapsed > maxSingleMs) maxSingleMs = elapsed;
+            const wallElapsed = performance.now() - t0;
+            const cpuDiff = process.cpuUsage(cpuBefore);
+            const cpuElapsed = (cpuDiff.user + cpuDiff.system) / 1000;
+            totalCpuMs += cpuElapsed;
+            if (cpuElapsed > maxSingleCpuMs) maxSingleCpuMs = cpuElapsed;
+            if (wallElapsed > maxSingleWallMs) maxSingleWallMs = wallElapsed;
             totalCalls += 1;
             assertLegalDecision(view, decision, `perf-${level}`);
         }
     }
-    const avgMs = (performance.now() - started) / totalCalls;
-    assert.ok(avgMs < 5, `13 张满手平均单次耗时应 < 5ms，实际 ${avgMs.toFixed(2)}ms`);
-    assert.ok(maxSingleMs < 50, `13 张满手最大单次耗时应 < 50ms，实际 ${maxSingleMs.toFixed(2)}ms`);
+    const avgCpuMs = totalCpuMs / totalCalls;
+    const avgWallMs = (performance.now() - wallStarted) / totalCalls;
+    assert.ok(avgCpuMs < 5, `13 张满手平均单次 CPU 耗时应 < 5ms，实际 ${avgCpuMs.toFixed(2)}ms`);
+    assert.ok(maxSingleCpuMs < 50, `13 张满手最大单次 CPU 耗时应 < 50ms，实际 ${maxSingleCpuMs.toFixed(2)}ms`);
+    assert.ok(avgWallMs < 100, `13 张满手平均墙钟耗时（含并发调度）应 < 100ms，实际 ${avgWallMs.toFixed(2)}ms`);
+    assert.ok(maxSingleWallMs < 1000, `13 张满手最大墙钟耗时（含并发调度）应 < 1000ms，实际 ${maxSingleWallMs.toFixed(2)}ms`);
 });

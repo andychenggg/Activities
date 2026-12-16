@@ -55,6 +55,7 @@ function createHandState({ level = 2, prevFinishOrder = null, leaderSeat = null,
         passedSeats: [],
         history: [],
         tribute: null,
+        windPickup: null,
     };
 
     if (!prevFinishOrder) {
@@ -87,7 +88,7 @@ function createHandState({ level = 2, prevFinishOrder = null, leaderSeat = null,
 }
 
 function actingSeats(state) {
-    if (state.phase === 'finished') return [];
+    if (state.phase === 'finished' || state.phase === 'abandoned') return [];
     if (state.phase === 'playing') {
         return state.currentSeat !== null && state.currentSeat !== undefined ? [state.currentSeat] : [];
     }
@@ -114,15 +115,15 @@ function removeCard(hand, card) {
 
 function applyAction(state, seat, action, { actor = 'human', reason = null } = {}) {
     if (!SEATS.includes(seat)) throw new GameRuleError('座位无效', 400);
-    if (state.phase === 'finished') throw new GameRuleError('这一把已经结束', 409);
+    if (state.phase === 'finished' || state.phase === 'abandoned') throw new GameRuleError('这一把已经结束', 409);
 
     const type = action?.action;
 
     if (type === 'tribute') {
         if (state.phase !== 'tribute') throw new GameRuleError('当前不在进贡阶段', 409);
         if (!actingSeats(state).includes(seat)) throw new GameRuleError('当前不需要你进贡', 409);
-        const card = Number(action.card);
-        if (!isValidCardId(card) || !state.hands[seat].includes(card)) {
+        const card = action.card;
+        if (typeof card !== 'number' || !isValidCardId(card) || !state.hands[seat].includes(card)) {
             throw new GameRuleError('请选择自己手里的牌进贡', 400);
         }
         const allowed = tributeCandidates(state.hands[seat], state.level);
@@ -149,13 +150,13 @@ function applyAction(state, seat, action, { actor = 'human', reason = null } = {
     if (type === 'return') {
         if (state.phase !== 'return') throw new GameRuleError('当前不在还贡阶段', 409);
         if (!actingSeats(state).includes(seat)) throw new GameRuleError('当前不需要你还贡', 409);
-        const card = Number(action.card);
-        if (!isValidCardId(card) || !state.hands[seat].includes(card)) {
+        const card = action.card;
+        if (typeof card !== 'number' || !isValidCardId(card) || !state.hands[seat].includes(card)) {
             throw new GameRuleError('请选择自己手里的牌还贡', 400);
         }
-        const allowed = returnCandidates(state.hands[seat]);
+        const allowed = returnCandidates(state.hands[seat], state.level);
         if (!allowed.includes(card)) {
-            throw new GameRuleError('还贡必须选择自然点数 2-10 的牌（不能还王）', 400);
+            throw new GameRuleError('还贡必须选择自然点数 2-10 且非级牌/非逢人配的牌', 400);
         }
         const transfer = state.tribute.transfers.find(item => item.to === seat);
         state.hands[seat] = removeCard(state.hands[seat], card);
@@ -179,18 +180,34 @@ function applyAction(state, seat, action, { actor = 'human', reason = null } = {
 
         const finished = new Set(state.finishOrder);
         const leadSeat = state.lead.seat_index;
-        const othersActive = SEATS.filter(s => !finished.has(s) && s !== leadSeat);
-        const allOthersPassed = othersActive.every(s => state.passedSeats.includes(s));
 
-        if (allOthersPassed) {
-            state.lead = null;
-            state.passedSeats = [];
-            if (!finished.has(leadSeat)) {
+        if (!finished.has(leadSeat)) {
+            const othersActive = SEATS.filter(s => !finished.has(s) && s !== leadSeat);
+            const allOthersPassed = othersActive.every(s => state.passedSeats.includes(s));
+            if (allOthersPassed) {
+                state.lead = null;
+                state.passedSeats = [];
+                state.windPickup = null;
                 state.currentSeat = leadSeat;
             } else {
-                // 接风：出完最后一手的人之后其余在手者都不要 → 队友首出
-                const partner = partnerOf(leadSeat);
-                state.currentSeat = !finished.has(partner) ? partner : nextActiveSeat(state, leadSeat);
+                state.currentSeat = nextActiveSeat(state, seat);
+            }
+            return state;
+        }
+
+        // 接风：出完最后一手的人（头游或二游）之后，其余所有在手敌方都不要 → 立即由队友自动接风首出
+        const partner = partnerOf(leadSeat);
+        const activeEnemies = SEATS.filter(s => !finished.has(s) && s !== leadSeat && s !== partner);
+        const allEnemiesPassed = activeEnemies.every(s => state.passedSeats.includes(s));
+        if (allEnemiesPassed) {
+            state.lead = null;
+            state.passedSeats = [];
+            if (!finished.has(partner)) {
+                state.currentSeat = partner;
+                state.windPickup = { from_seat: leadSeat, to_seat: partner, seq: state.history.length };
+            } else {
+                state.currentSeat = nextActiveSeat(state, leadSeat);
+                state.windPickup = null;
             }
         } else {
             state.currentSeat = nextActiveSeat(state, seat);
@@ -202,8 +219,11 @@ function applyAction(state, seat, action, { actor = 'human', reason = null } = {
         if (state.phase !== 'playing') throw new GameRuleError('当前不在出牌阶段', 409);
         if (state.currentSeat !== seat) throw new GameRuleError('还没轮到你', 409);
 
-        const cards = Array.isArray(action.cards) ? action.cards.map(Number) : [];
-        if (!cards.length || !cards.every(isValidCardId) || new Set(cards).size !== cards.length) {
+        if (!Array.isArray(action.cards) || action.cards.length === 0) {
+            throw new GameRuleError('请选择要出的牌', 400);
+        }
+        const cards = action.cards;
+        if (!cards.every(id => typeof id === 'number' && isValidCardId(id)) || new Set(cards).size !== cards.length) {
             throw new GameRuleError('请选择要出的牌', 400);
         }
         const hand = state.hands[seat];
@@ -211,7 +231,13 @@ function applyAction(state, seat, action, { actor = 'human', reason = null } = {
             throw new GameRuleError('只能出自己手里的牌', 400);
         }
         const leadCombo = state.lead && state.lead.seat_index !== seat ? state.lead.combo : null;
-        const chosenKey = action.chosenKey ?? null;
+        let chosenKey = null;
+        if (action.chosenKey !== undefined) {
+            if (typeof action.chosenKey !== 'string' || !action.chosenKey.trim()) {
+                throw new GameRuleError('指定的牌型解释无效', 400);
+            }
+            chosenKey = action.chosenKey;
+        }
         const resolved = resolvePlay(cards, state.level, leadCombo, chosenKey);
         if (resolved.error) throw new GameRuleError(resolved.error, 400);
 
@@ -228,6 +254,7 @@ function applyAction(state, seat, action, { actor = 'human', reason = null } = {
         };
         state.lead = { seat_index: seat, cards: played, combo: slimCombo };
         state.passedSeats = [];
+        state.windPickup = null;
 
         const base = { seat_index: seat, actor, ...(reason ? { reason } : {}) };
         pushHistory(state, { ...base, action: 'play', cards: played, combo: { ...slimCombo } });
@@ -237,6 +264,7 @@ function applyAction(state, seat, action, { actor = 'human', reason = null } = {
             if (isHandOver(state.finishOrder)) {
                 state.phase = 'finished';
                 state.currentSeat = null;
+                state.windPickup = null;
                 return state;
             }
         }
@@ -263,9 +291,11 @@ function buildSeatView(state, viewerSeat = null) {
 
     const seats = SEATS.map(seat => {
         const orderIndex = finished ? fullOrder.indexOf(seat) : state.finishOrder.indexOf(seat);
+        const cardCount = state.hands[seat].length;
         return {
             seat_index: seat,
-            card_count: state.hands[seat].length,
+            card_count: cardCount,
+            finished: cardCount === 0,
             finish_rank: orderIndex >= 0 ? orderIndex + 1 : null,
             ...(finished ? { remaining_cards: sortCards(state.hands[seat], state.level) } : {}),
         };
@@ -304,6 +334,7 @@ function buildSeatView(state, viewerSeat = null) {
             })),
             finish_order: state.finishOrder.slice(),
             tribute: tributeView,
+            wind_pickup: state.windPickup ? { ...state.windPickup } : null,
         },
     };
 }
@@ -315,7 +346,7 @@ function fallbackAction(state, seat) {
         return { action: 'tribute', card: candidates[0] };
     }
     if (state.phase === 'return') {
-        const candidates = returnCandidates(state.hands[seat]);
+        const candidates = returnCandidates(state.hands[seat], state.level);
         const sorted = sortCards(candidates, state.level);
         return { action: 'return', card: sorted[sorted.length - 1] };
     }

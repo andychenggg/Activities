@@ -42,6 +42,7 @@ const bcrypt = require('bcryptjs');
 const Database = require('better-sqlite3');
 const { initializeFreshDatabase, LATEST_SCHEMA_VERSION } = require('../migrations');
 const bot = require('../guandan-bot');
+const cardsLib = require('../guandan-cards');
 const engine = require('../guandan-online');
 const rules = require('../guandan-rules');
 
@@ -89,15 +90,15 @@ function tempDb(prefix) {
 }
 
 test('migration v21：最新版本与掼蛋表', () => {
-    assert.equal(LATEST_SCHEMA_VERSION, 21);
+    assert.ok(LATEST_SCHEMA_VERSION >= 21);
     const { tempDir, db } = tempDb('scorehub-guandan-schema-');
     try {
         const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'guandan_%'`).all().map(row => row.name);
         ['guandan_games', 'guandan_players', 'guandan_online_invites', 'guandan_online_hands', 'guandan_hand_records'].forEach(name => {
             assert.ok(tables.includes(name), `缺少表 ${name}`);
         });
-        const latest = db.prepare(`SELECT version, name FROM schema_migrations ORDER BY version DESC LIMIT 1`).get();
-        assert.deepEqual(latest, { version: 21, name: 'guandan_online_play' });
+        const latest = db.prepare(`SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1`).get();
+        assert.equal(latest.version, LATEST_SCHEMA_VERSION);
         assert.equal(db.pragma('foreign_key_check').length, 0);
     } finally {
         db.close();
@@ -291,12 +292,34 @@ test('线上掼蛋 HTTP：大厅、权限、隐私、出牌、进贡、记录、
         assert.equal(guestReady.data.snapshot.hand.number, 2);
         const secondStart = latestState(gameId);
         assert.equal(secondStart.level, expected.teamLevels[expected.playingTeam]);
-        assert.ok(secondStart.tribute, '第二把应有进贡信息');
+        assert.ok(secondStart.tribute, '第二把应有进贡信息（含头游末游同队由对方三游进贡）');
         assert.deepEqual(secondStart.tribute.prevFinishOrder, firstOrder);
+        const losers = firstOrder.filter(seat => rules.teamOf(seat) !== expected.winnerTeam);
+        const expectedPayers = expected.upgrade === 3 ? losers : [losers[losers.length - 1]];
+        const expectedReceivers = expected.upgrade === 3 ? [firstOrder[0], firstOrder[1]] : [firstOrder[0]];
+        assert.deepEqual(secondStart.tribute.payers, expectedPayers, '第二把进贡方应按名次规则确定');
+        assert.deepEqual(secondStart.tribute.receivers, expectedReceivers, '第二把收贡方应按名次规则确定');
+        if (secondStart.tribute.anti) {
+            assert.equal(secondStart.tribute.leaderSeat, firstOrder[0], '抗贡时应由上把头游先出');
+            assert.equal(secondStart.phase, 'playing');
+        }
+        // 注意：GUANDAN_BOT_DELAY_MS=0 时，ready 内的 tick 可能已同步推进电脑完成进贡/还贡甚至首出，
+        // 故已进入 playing 阶段时应按首条出牌记录（尚无出牌时再看 currentSeat）核对首出座位。
+        if (secondStart.phase === 'playing') {
+            const firstMover = secondStart.history.length > 0 ? secondStart.history[0].seat_index : secondStart.currentSeat;
+            assert.equal(firstMover, secondStart.tribute.leaderSeat, '进入出牌阶段后首出座位应与进贡/抗贡规则一致');
+        }
         const second = await playUntilFinished(2, false);
         assert.equal(second.alice.records.length, 2);
         assert.equal(second.alice.records[1].level, secondStart.level);
-        assert.equal(typeof second.alice.records[1].anti_tribute, 'boolean');
+        assert.equal(second.alice.records[1].anti_tribute, secondStart.tribute.anti);
+        const secondEnd = latestState(gameId);
+        assert.equal(secondEnd.history[0].seat_index, secondEnd.tribute.leaderSeat, '第二把首位出牌者应等于规则决定的先出座位');
+        if (secondEnd.tribute.anti) {
+            assert.equal(secondEnd.tribute.leaderSeat, firstOrder[0], '抗贡应由上把头游首出');
+        } else if (expected.upgrade !== 3) {
+            assert.equal(secondEnd.tribute.leaderSeat, expectedPayers[0], '单贡（含升 1 级对方三游进贡）应由进贡方首出');
+        }
 
         // 托管
         snapshot = second.alice;
@@ -517,21 +540,21 @@ test('服务层：房主可在大厅与局中修改思考时长并立即同步�
         assert.equal(snap.game.turn_seconds, 60);
         assert.equal(snap.hand.deadline_ms, initialDeadline + 45_000);
 
-        // 60→15 秒：封顶到 now + 15 秒
+        // 60→15 秒：以 turn_started_ms + 15 秒封顶（不刷新已消耗的 5 秒）
         service.executeCommand(id, host, { command: 'update_settings', turnSeconds: 15 }, now);
         snap = service.buildResponse(id, host, now);
         assert.equal(snap.game.turn_seconds, 15);
-        assert.equal(snap.hand.deadline_ms, now + 15_000);
+        assert.equal(snap.hand.deadline_ms, initialDeadline);
 
-        // 暂停期间调整，恢复后保持正确剩余时间
-        now += 5_000; // 剩 10 秒
+        // 暂停期间调整，恢复后保持正确剩余时间（暂停前共已消耗 10 秒，切 30 秒恢复后剩 20 秒）
+        now += 5_000; // 剩 5 秒（累计已用 10 秒）
         service.executeCommand(id, host, { command: 'pause' }, now);
         now += 40_000;
         service.executeCommand(id, host, { command: 'update_settings', turnSeconds: 30 }, now);
         service.executeCommand(id, host, { command: 'resume' }, now);
         snap = service.buildResponse(id, host, now);
         assert.equal(snap.game.turn_seconds, 30);
-        assert.equal(snap.hand.deadline_ms, now + 25_000);
+        assert.equal(snap.hand.deadline_ms, now + 20_000);
 
         // 结束后不能修改
         service.executeCommand(id, host, { command: 'end_game', expectedRevision: snap.game.revision }, now);
@@ -540,6 +563,272 @@ test('服务层：房主可在大厅与局中修改思考时长并立即同步�
         delete process.env.GUANDAN_BOT_DELAY_MS;
         delete process.env.GUANDAN_RESULT_DELAY_MS;
         db.close();
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+});
+
+test('线上掼蛋 HTTP（确定性）：头游末游同队（升 1 级）对方三游进贡、双电脑同步推进与抗贡首出', async () => {
+    const SUIT = { d: 0, c: 1, h: 2, s: 3 };
+    const RANK = { 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, J: 11, Q: 12, K: 13, A: 14 };
+    const cardByText = (text) => {
+        const second = text.endsWith('*');
+        const body = second ? text.slice(0, -1) : text;
+        const deck = second ? 1 : 0;
+        if (body === 'SJ') return deck * 54 + 52;
+        if (body === 'BJ') return deck * 54 + 53;
+        return cardsLib.cardId(RANK[body.slice(1)], SUIT[body[0]], deck);
+    };
+    const hand = (text) => text.split(/\s+/).filter(Boolean).map(cardByText);
+    const dealWithForcedCards = (forcedLists) => {
+        const flat = forcedLists.flat();
+        const used = new Set(flat);
+        assert.equal(used.size, flat.length, '固定测试牌不能重复');
+        const rest = cardsLib.createDeck().filter(id => !used.has(id));
+        let cursor = 0;
+        return forcedLists.map(list => {
+            const seatHand = list.slice();
+            while (seatHand.length < 27) seatHand.push(rest[cursor++]);
+            return seatHand;
+        });
+    };
+
+    const { tempDir, dbPath, db: setup } = tempDb('scorehub-guandan-upgrade1-');
+    const insertUser = setup.prepare(`INSERT INTO users (username, password, role, nickname) VALUES (?, ?, 'user', ?)`);
+    insertUser.run('alice', bcrypt.hashSync('password123', 4), 'Alice');
+    setup.close();
+
+    process.env.DB_PATH = dbPath;
+    process.env.USERS_SEED_PATH = path.join(tempDir, 'missing-seed.json');
+    process.env.NODE_ENV = 'test';
+    process.env.GUANDAN_BOT_DELAY_MS = '0';
+    process.env.GUANDAN_RESULT_DELAY_MS = '600000';
+    delete require.cache[require.resolve('../db')];
+    delete require.cache[require.resolve('../app')];
+    const app = require('../app');
+    const server = app.listen(0);
+    await new Promise(resolve => server.once('listening', resolve));
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+    const request = async (route, { method = 'GET', body, cookie } = {}) => {
+        const response = await fetch(`${baseUrl}${route}`, {
+            method,
+            headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
+            body: body ? JSON.stringify(body) : undefined,
+        });
+        const text = await response.text();
+        try { return { response, data: JSON.parse(text) }; } catch { throw new Error(`${method} ${route} -> ${response.status} ${text.slice(0, 80)}`); }
+    };
+    const reader = new Database(dbPath, { readonly: true });
+    const latestState = gameId => JSON.parse(reader.prepare(`SELECT state_json FROM guandan_online_hands WHERE game_id = ? ORDER BY id DESC LIMIT 1`).get(gameId).state_json);
+
+    const originalCreateHandState = engine.createHandState;
+    const queuedDeals = [];
+    engine.createHandState = (opts = {}) => {
+        const next = queuedDeals.shift();
+        if (!next) return originalCreateHandState(opts);
+        return originalCreateHandState({ ...opts, ...next });
+    };
+
+    try {
+        const alice = cookieFrom((await request('/login', { method: 'POST', body: { username: 'alice', password: 'password123' } })).response);
+
+        const setupTable = async () => {
+            const created = await request('/guandan/online/games', { method: 'POST', cookie: alice, body: {} });
+            assert.equal(created.response.status, 201);
+            const { id: gameId, inviteToken: invite } = created.data;
+            const guestJoin = await request(`/public/guandan/online/${invite}/join`, { method: 'POST', body: { name: '小游客', seatIndex: 1 } });
+            assert.equal(guestJoin.response.status, 201);
+            const guestToken = guestJoin.data.participantToken;
+            const aliceCommand = (body) => request(`/guandan/online/games/${gameId}/commands`, { method: 'POST', cookie: alice, body });
+            const guestCommand = (body) => request(`/public/guandan/online/${invite}/commands`, { method: 'POST', body: { ...body, participantToken: guestToken } });
+            const views = {
+                0: () => request(`/guandan/online/games/${gameId}`, { cookie: alice }),
+                1: () => request(`/public/guandan/online/${invite}?participantToken=${encodeURIComponent(guestToken)}`),
+                spec: () => request(`/public/guandan/online/${invite}`),
+            };
+            let rev = guestJoin.data.snapshot.game.revision;
+            rev = (await aliceCommand({ command: 'add_bot', seatIndex: 2, level: 'hard', expectedRevision: rev })).data.revision;
+            rev = (await aliceCommand({ command: 'add_bot', seatIndex: 3, level: 'easy', expectedRevision: rev })).data.revision;
+            return { gameId, invite, aliceCommand, guestCommand, views, rev };
+        };
+
+        // 驱动第一把以 [2, 1, 3, 0] 结束（甲队头游 2 + 末游 0，升 1 级，对方三游为电脑 3）
+        const playFirstHandOrder2130 = async (ctx) => {
+            queuedDeals.push({
+                leaderSeat: 2,
+                hands: [hand('d3 c3'), hand('d5 c5 s5'), hand('d4 c4 s4'), hand('s9')],
+            });
+            const started = await ctx.aliceCommand({ command: 'start', expectedRevision: ctx.rev });
+            assert.equal(started.response.status, 200);
+            // Bot 2 打出 444 头游，Bot 3 单 9 过，轮到 Alice(0)
+            let snap = (await ctx.views[0]()).data;
+            assert.equal(snap.table.hand.current_seat, 0);
+            let res = await ctx.aliceCommand({ command: 'pass', expectedRevision: snap.game.revision });
+            assert.equal(res.response.status, 200);
+            // 轮到 Guest(1) 出 555 二游，Bot 3 过，再轮到 Alice(0)
+            snap = (await ctx.views[1]()).data;
+            res = await ctx.guestCommand({ command: 'play', cards: hand('d5 c5 s5'), expectedRevision: snap.game.revision });
+            assert.equal(res.response.status, 200);
+            snap = (await ctx.views[0]()).data;
+            assert.equal(snap.table.hand.current_seat, 0);
+            // Alice(0) 过 → 接风给 Bot 3 打出单 9 三游，乙队两人出完，第 1 把立即结束
+            res = await ctx.aliceCommand({ command: 'pass', expectedRevision: snap.game.revision });
+            assert.equal(res.response.status, 200);
+            assert.equal(res.data.snapshot.table.hand.phase, 'finished');
+            assert.deepEqual(res.data.snapshot.records[0].finish_order, [2, 1, 3, 0]);
+            assert.equal(res.data.snapshot.records[0].upgrade, 1);
+            assert.deepEqual(res.data.snapshot.game.team_levels, [3, 2]);
+            return res.data.snapshot;
+        };
+
+        // 场景 1：[0, 1, 3, 2]（头游=真人0，末游=电脑2，对方三游=电脑3）常规进贡 → 真人0还贡 → 对方三游3首出
+        {
+            const ctx = await setupTable();
+            queuedDeals.push({
+                leaderSeat: 0,
+                hands: [hand('s3'), hand('s4'), hand('d3 c3'), hand('s5')],
+            });
+            let res = await ctx.aliceCommand({ command: 'start', expectedRevision: ctx.rev });
+            assert.equal(res.response.status, 200);
+            res = await ctx.aliceCommand({ command: 'play', cards: hand('s3'), expectedRevision: res.data.snapshot.game.revision });
+            assert.equal(res.response.status, 200);
+            res = await ctx.guestCommand({ command: 'play', cards: hand('s4'), expectedRevision: res.data.snapshot.game.revision });
+            assert.equal(res.response.status, 200);
+            assert.equal(res.data.snapshot.table.hand.phase, 'finished');
+            assert.deepEqual(res.data.snapshot.records[0].finish_order, [0, 1, 3, 2]);
+            assert.equal(res.data.snapshot.records[0].upgrade, 1);
+
+            queuedDeals.push({ hands: dealWithForcedCards([hand('BJ d4'), [], [], hand('BJ*')]) });
+            const aliceReady = await ctx.aliceCommand({ command: 'ready', expectedRevision: res.data.snapshot.game.revision });
+            assert.equal(aliceReady.response.status, 200);
+            const guestReady = await ctx.guestCommand({ command: 'ready', expectedRevision: aliceReady.data.snapshot.game.revision });
+            assert.equal(guestReady.response.status, 200);
+            assert.equal(guestReady.data.snapshot.hand.number, 2);
+
+            const [aliceView, guestView, specView] = await Promise.all([ctx.views[0](), ctx.views[1](), ctx.views.spec()]);
+            assertNoHiddenCards(aliceView.data.table, 0, 's1-alice');
+            assertNoHiddenCards(guestView.data.table, 1, 's1-guest');
+            assertNoHiddenCards(specView.data.table, null, 's1-spec');
+            assert.equal(aliceView.data.table.hand.level, 3);
+            assert.equal(aliceView.data.table.hand.phase, 'return', '电脑 3 进贡后应停在头游 Alice 还贡');
+            assert.deepEqual(aliceView.data.table.hand.acting_seats, [0]);
+            assert.equal(aliceView.data.table.hand.tribute.anti, false);
+            assert.deepEqual(aliceView.data.table.hand.tribute.payers, [3]);
+            assert.deepEqual(aliceView.data.table.hand.tribute.receivers, [0]);
+            assert.deepEqual(aliceView.data.table.hand.tribute.transfers, [{ from: 3, to: 0, card: cardByText('BJ*') }]);
+
+            // Alice 还贡 d4 → 进入 playing，对方三游 3（电脑）立刻在 tick 中首出，currentSeat 推进到 0
+            const retRes = await ctx.aliceCommand({ command: 'return', card: cardByText('d4'), expectedRevision: aliceView.data.game.revision });
+            assert.equal(retRes.response.status, 200);
+            const state = latestState(ctx.gameId);
+            assert.equal(state.phase, 'playing');
+            assert.equal(state.tribute.leaderSeat, 3, '进贡完成后应由对方三游 3 首出');
+            assert.equal(state.history.length, 1);
+            assert.equal(state.history[0].seat_index, 3, '对方三游 3 应实际打出第一手牌');
+            assert.equal(state.currentSeat, 0);
+            const guestAfter = (await ctx.views[1]()).data;
+            assert.deepEqual(guestAfter.table.hand.tribute.returns, [], '还贡牌不对旁观的 1 号位泄露');
+        }
+
+        // 场景 2：[2, 1, 3, 0]（头游=电脑2，末游=真人0，对方三游=电脑3；末游队友0持双大王不抗贡）
+        // 延时 0ms 下 guestReady 的 tick 会同步完成电脑3进贡、电脑2还贡、电脑3首出，停在真人0
+        {
+            const ctx = await setupTable();
+            const hand1Snap = await playFirstHandOrder2130(ctx);
+            queuedDeals.push({ hands: dealWithForcedCards([hand('BJ BJ*'), hand('SJ*'), hand('d4'), hand('SJ')]) });
+            const aliceReady = await ctx.aliceCommand({ command: 'ready', expectedRevision: hand1Snap.game.revision });
+            const guestReady = await ctx.guestCommand({ command: 'ready', expectedRevision: aliceReady.data.snapshot.game.revision });
+            assert.equal(guestReady.response.status, 200);
+            assert.equal(guestReady.data.snapshot.hand.number, 2);
+
+            const secondStart = latestState(ctx.gameId);
+            assert.equal(secondStart.level, 3);
+            assert.equal(secondStart.phase, 'playing');
+            assert.equal(secondStart.tribute.anti, false, '末游队友持双大王不应抗贡');
+            assert.deepEqual(secondStart.tribute.payers, [3]);
+            assert.deepEqual(secondStart.tribute.receivers, [2]);
+            assert.deepEqual(secondStart.tribute.transfers, [{ from: 3, to: 2, card: cardByText('SJ') }]);
+            assert.equal(secondStart.tribute.returns.length, 1);
+            assert.equal(secondStart.tribute.returns[0].from, 2);
+            assert.equal(secondStart.tribute.returns[0].to, 3);
+            assert.equal(secondStart.tribute.leaderSeat, 3);
+            assert.equal(secondStart.history.length, 1);
+            assert.equal(secondStart.history[0].seat_index, 3, '双方均为电脑时应由对方三游 3 首出');
+            assert.equal(secondStart.currentSeat, 0);
+            const [a, g, s] = await Promise.all([ctx.views[0](), ctx.views[1](), ctx.views.spec()]);
+            assertNoHiddenCards(a.data.table, 0, 's2-alice');
+            assertNoHiddenCards(g.data.table, 1, 's2-guest');
+            assertNoHiddenCards(s.data.table, null, 's2-spec');
+            assert.deepEqual(a.data.table.hand.tribute.returns, []);
+            assert.deepEqual(s.data.table.hand.tribute.returns, []);
+        }
+
+        // 场景 3：[2, 1, 3, 0] 抗贡（对方三游电脑3持双大王，头游电脑2先出，延时 0ms —— 稳定复现原 0 !== 2 轨迹）
+        {
+            const ctx = await setupTable();
+            const hand1Snap = await playFirstHandOrder2130(ctx);
+            queuedDeals.push({ hands: dealWithForcedCards([[], [], [], hand('BJ BJ*')]) });
+            const aliceReady = await ctx.aliceCommand({ command: 'ready', expectedRevision: hand1Snap.game.revision });
+            const guestReady = await ctx.guestCommand({ command: 'ready', expectedRevision: aliceReady.data.snapshot.game.revision });
+            assert.equal(guestReady.response.status, 200);
+            assert.equal(guestReady.data.snapshot.hand.number, 2);
+
+            const secondStart = latestState(ctx.gameId);
+            assert.equal(secondStart.level, 3);
+            assert.equal(secondStart.phase, 'playing');
+            assert.equal(secondStart.tribute.anti, true, '对方三游持双大王应触发抗贡');
+            assert.deepEqual(secondStart.tribute.payers, [3]);
+            assert.deepEqual(secondStart.tribute.receivers, [2]);
+            assert.equal(secondStart.tribute.leaderSeat, 2, '抗贡应由上把头游 2 先出');
+            assert.equal(secondStart.history.length, 2, 'GUANDAN_BOT_DELAY_MS=0 时电脑 2 首出、电脑 3 跟牌/过后停在真人 0');
+            assert.equal(secondStart.history[0].seat_index, 2, '首出座位必须是上把头游 2');
+            assert.equal(secondStart.history[1].seat_index, 3);
+            assert.equal(secondStart.currentSeat, 0, '电脑 2、3 行动完毕后当前行动位推进到 0');
+
+            // 打完第 2 把，确认记录 anti_tribute = true
+            const sends = { 0: ctx.aliceCommand, 1: ctx.guestCommand };
+            for (let step = 0; step < 800; step += 1) {
+                const a = (await ctx.views[0]()).data;
+                if (a.table.hand.phase === 'finished') {
+                    assert.equal(a.records.length, 2);
+                    assert.equal(a.records[1].level, 3);
+                    assert.equal(a.records[1].anti_tribute, true, '抗贡把结束记录 anti_tribute 应为 true');
+                    break;
+                }
+                const acting = a.table.hand.acting_seats.filter(seat => seat === 0 || seat === 1);
+                for (const seat of acting) {
+                    const own = (await ctx.views[seat]()).data;
+                    if (!own.table.hand.acting_seats.includes(seat)) continue;
+                    const { reason, action, ...rest } = bot.decide(own.table, 'normal');
+                    void reason;
+                    const sent = await sends[seat]({ command: action, ...rest, expectedRevision: own.game.revision });
+                    assert.equal(sent.response.status, 200, JSON.stringify(sent.data));
+                }
+            }
+            assert.equal((await ctx.views[0]()).data.records.length, 2, '抗贡第 2 把应正常打完');
+        }
+
+        // 场景 4：[2, 1, 3, 0] 抗贡在非零电脑延时下，刚开第 2 把尚未出牌时 currentSeat 精确等于上把头游 2
+        {
+            const ctx = await setupTable();
+            const hand1Snap = await playFirstHandOrder2130(ctx);
+            queuedDeals.push({ hands: dealWithForcedCards([[], [], [], hand('BJ BJ*')]) });
+            process.env.GUANDAN_BOT_DELAY_MS = '60000';
+            const aliceReady = await ctx.aliceCommand({ command: 'ready', expectedRevision: hand1Snap.game.revision });
+            const guestReady = await ctx.guestCommand({ command: 'ready', expectedRevision: aliceReady.data.snapshot.game.revision });
+            assert.equal(guestReady.response.status, 200);
+            const secondStart = latestState(ctx.gameId);
+            assert.equal(secondStart.phase, 'playing');
+            assert.equal(secondStart.tribute.anti, true);
+            assert.equal(secondStart.tribute.leaderSeat, 2);
+            assert.equal(secondStart.history.length, 0, '非零延时下电脑 2 尚未出牌');
+            assert.equal(secondStart.currentSeat, 2, '初始首出座位应精确等于上把头游 2');
+        }
+    } finally {
+        engine.createHandState = originalCreateHandState;
+        reader.close();
+        await new Promise(resolve => server.close(resolve));
+        delete process.env.GUANDAN_BOT_DELAY_MS;
+        delete process.env.GUANDAN_RESULT_DELAY_MS;
         fs.rmSync(tempDir, { recursive: true, force: true });
     }
 });

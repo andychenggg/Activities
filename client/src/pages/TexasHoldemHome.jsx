@@ -39,8 +39,8 @@ import SiteFooter from "../components/SiteFooter";
 import TexasHoldemGuide from "../components/texasHoldem/TexasHoldemGuide";
 import TexasModeBadge, { TexasModeIcon } from "../components/texasHoldem/TexasModeBadge";
 import { texasMode } from "../components/texasHoldem/texasModes";
+import { GUIDE_PREF_KEYS, TEXAS_HOLDEM_LEGACY_GUIDE_KEY, readGuidePref, writeGuidePref } from "../utils/guidePref";
 
-const GUIDE_STORAGE_KEY = "scorehub:texas-holdem:guide-open";
 // 短牌（gameVariant = short_deck，只限线上）：smallBlind 字段当“前注”、bigBlind 当“按钮盲”，按钮盲默认是前注的 2 倍
 const DEFAULT_FORM = { name: "德州扑克现金桌", seatCount: 6, initialStack: 1000, smallBlind: 10, bigBlind: 20, playMode: "offline", gameVariant: "holdem", actionTimeoutSeconds: 30, guestCanSit: true };
 const SHORT_DECK_MAX_SEATS = 6;
@@ -85,11 +85,11 @@ export default function TexasHoldemHome() {
     const [deleteError, setDeleteError] = useState("");
     const [form, setForm] = useState(DEFAULT_FORM);
     const [advancedOpen, setAdvancedOpen] = useState(false);
-    const [guideOpen, setGuideOpen] = useState(() => {
-        const saved = window.localStorage.getItem(GUIDE_STORAGE_KEY);
-        if (guideParam) return true;
-        return saved === null ? null : saved === "1";
-    });
+    const [guideOpen, setGuideOpen] = useState(() => (
+        guideParam
+            ? true
+            : readGuidePref(GUIDE_PREF_KEYS.texasHoldem, { legacyOpenKey: TEXAS_HOLDEM_LEGACY_GUIDE_KEY })
+    ));
 
     const loadGames = useCallback(async () => {
         setError("");
@@ -121,7 +121,7 @@ export default function TexasHoldemHome() {
     const guideExpanded = guideOpen ?? (!loading && games.length === 0 && !query.trim());
     const toggleGuide = () => {
         const next = !guideExpanded;
-        window.localStorage.setItem(GUIDE_STORAGE_KEY, next ? "1" : "0");
+        writeGuidePref(GUIDE_PREF_KEYS.texasHoldem, next, { legacyOpenKey: TEXAS_HOLDEM_LEGACY_GUIDE_KEY });
         setGuideOpen(next);
     };
     // 指南里的“建一局线上对局”直接选好线上模式；按钮的点击事件不是字符串，按默认线下处理

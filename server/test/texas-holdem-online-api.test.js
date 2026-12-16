@@ -568,3 +568,100 @@ test('the host can rebuy a busted bot alone; it rejoins the next hand and the bu
         await h.close();
     }
 });
+
+test('public invite endpoints expose logged_in/logged_in_nickname/game_path and auto-fill truncated nickname on join', async () => {
+    const legacyEmoji25 = '😀'.repeat(25);
+    const legacyEmoji20 = '😀'.repeat(20);
+    const h = await startHarness([['alice', 'Alice'], ['bob', 'Bob'], ['legacy', legacyEmoji25]]);
+    try {
+        const aliceCookie = await h.login('alice');
+        const bobCookie = await h.login('bob');
+        const legacyCookie = await h.login('legacy');
+
+        // 线上桌
+        const onlineCreated = await h.createGame(aliceCookie, { seatCount: 4, playMode: 'online' });
+        assert.equal(onlineCreated.status, 201);
+        const onlineId = onlineCreated.data.id;
+        const onlineInvite = onlineCreated.data.inviteToken;
+
+        // 匿名访问：logged_in=false, logged_in_nickname=null, game_path=null；省去 name 仍 400
+        const anonGet = await h.request(`/public/texas-holdem/${onlineInvite}`);
+        assert.equal(anonGet.status, 200);
+        assert.equal(anonGet.data.logged_in, false);
+        assert.equal(anonGet.data.logged_in_nickname, null);
+        assert.equal(anonGet.data.game_path, null);
+        assert.equal((await h.request(`/public/texas-holdem/${onlineInvite}/join`, { method: 'POST', body: {} })).status, 400);
+
+        // 非房主已登录访问：game_path=null，POST /join 缺省 name 自动用账号昵称
+        const bobGet = await h.request(`/public/texas-holdem/${onlineInvite}`, { cookie: bobCookie });
+        assert.equal(bobGet.status, 200);
+        assert.equal(bobGet.data.logged_in, true);
+        assert.equal(bobGet.data.logged_in_nickname, 'Bob');
+        assert.equal(bobGet.data.game_path, null);
+
+        const bobJoin = await h.request(`/public/texas-holdem/${onlineInvite}/join`, {
+            method: 'POST',
+            cookie: bobCookie,
+            body: {},
+        });
+        assert.equal(bobJoin.status, 201);
+        assert.equal(bobJoin.data.snapshot.logged_in, true);
+        assert.equal(bobJoin.data.snapshot.logged_in_nickname, 'Bob');
+        assert.equal(bobJoin.data.snapshot.game_path, null);
+        const bobParticipant = h.db.prepare(`SELECT name FROM texas_holdem_participants WHERE id = ?`).get(bobJoin.data.participantId);
+        assert.equal(bobParticipant.name, 'Bob');
+
+        // 公共命令快照同样包含登录态元字段
+        const bobSit = await h.request(`/public/texas-holdem/${onlineInvite}/commands`, {
+            method: 'POST',
+            cookie: bobCookie,
+            body: { command: 'sit_down', seatIndex: 1, participantToken: bobJoin.data.participantToken, expectedRevision: bobJoin.data.snapshot.game.revision },
+        });
+        assert.equal(bobSit.status, 200);
+        assert.equal(bobSit.data.snapshot.logged_in, true);
+        assert.equal(bobSit.data.snapshot.logged_in_nickname, 'Bob');
+        assert.equal(bobSit.data.snapshot.game_path, null);
+
+        // 历史超长 Emoji 昵称已登录访问并免填 name 加入：按 20 Unicode 码点安全截断
+        const legacyGet = await h.request(`/public/texas-holdem/${onlineInvite}`, { cookie: legacyCookie });
+        assert.equal(legacyGet.status, 200);
+        assert.equal(legacyGet.data.logged_in, true);
+        assert.equal(legacyGet.data.logged_in_nickname, legacyEmoji20);
+        assert.equal(legacyGet.data.game_path, null);
+
+        const legacyJoin = await h.request(`/public/texas-holdem/${onlineInvite}/join`, {
+            method: 'POST',
+            cookie: legacyCookie,
+            body: { name: '   ' },
+        });
+        assert.equal(legacyJoin.status, 201);
+        const legacyParticipant = h.db.prepare(`SELECT name FROM texas_holdem_participants WHERE id = ?`).get(legacyJoin.data.participantId);
+        assert.equal(legacyParticipant.name, legacyEmoji20);
+
+        // 房主带登录 Cookie 访问公开 GET：返回线上 game_path，但不越权解析 actor_seat_id
+        const ownerOnlineGet = await h.request(`/public/texas-holdem/${onlineInvite}`, { cookie: aliceCookie });
+        assert.equal(ownerOnlineGet.status, 200);
+        assert.equal(ownerOnlineGet.data.logged_in, true);
+        assert.equal(ownerOnlineGet.data.logged_in_nickname, 'Alice');
+        assert.equal(ownerOnlineGet.data.game_path, `/games/texas-holdem/online/${onlineId}`);
+        assert.equal(ownerOnlineGet.data.actor_seat_id, null);
+
+        // 线下桌：房主 game_path 为线下路径，非房主仍为 null 且免填 name 加入生效
+        const offlineCreated = await h.createGame(aliceCookie, { name: '线下桌', seatCount: 4, playMode: 'offline' });
+        assert.equal(offlineCreated.status, 201);
+        const offlineInvite = offlineCreated.data.inviteToken;
+        const ownerOfflineGet = await h.request(`/public/texas-holdem/${offlineInvite}`, { cookie: aliceCookie });
+        assert.equal(ownerOfflineGet.data.game_path, `/games/texas-holdem/${offlineCreated.data.id}`);
+        const bobOfflineJoin = await h.request(`/public/texas-holdem/${offlineInvite}/join`, {
+            method: 'POST',
+            cookie: bobCookie,
+            body: {},
+        });
+        assert.equal(bobOfflineJoin.status, 201);
+        assert.equal(bobOfflineJoin.data.snapshot.game_path, null);
+        assert.equal(bobOfflineJoin.data.snapshot.logged_in, true);
+        assert.equal(bobOfflineJoin.data.snapshot.logged_in_nickname, 'Bob');
+    } finally {
+        await h.close();
+    }
+});
