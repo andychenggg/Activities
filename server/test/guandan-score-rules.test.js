@@ -11,6 +11,7 @@ const {
     replayRound,
     validateRankings,
 } = require('../guandan-score-rules');
+const { handOutcome, planTribute } = require('../guandan-rules');
 
 const NAMES = { 0: '甲一', 1: '乙一', 2: '甲二', 3: '乙二' };
 
@@ -204,30 +205,80 @@ test('验收 8：改/作废中间把全量重放；过 A 后仍有记录一律�
     assert.equal(edited1.preview.after.team1Level, 6);
 });
 
-test('验收 13：下一把进贡方向提示（双下两人、单贡输方末位→头游、过 A 无进贡）', () => {
-    // 双下 [0,2,1,3]
-    const dbl = buildTributeHint([0, 2, 1, 3], NAMES);
-    assert.equal(dbl.type, 'double');
-    assert.deepEqual(dbl.payers.map(p => p.seatIndex), [1, 3]);
-    assert.deepEqual(dbl.receivers.map(r => r.seatIndex), [0, 2]);
-    assert.match(dbl.text, /双贡/);
+test('验收 13：下一把进贡方向提示与线上 planTribute 完全一致（双下、队友三游、头游末游同队对方三游进贡、结束无进贡）', () => {
+    // 尚未录第一把：空提示
+    assert.deepEqual(buildTributeHint(null, NAMES), { type: 'none', payers: [], receivers: [], text: '' });
 
-    // 单贡 [0,1,2,3]：末游 3 → 头游 0
-    const single1 = buildTributeHint([0, 1, 2, 3], NAMES);
-    assert.equal(single1.type, 'single');
-    assert.deepEqual(single1.payers.map(p => p.seatIndex), [3]);
-    assert.deepEqual(single1.receivers.map(r => r.seatIndex), [0]);
-    assert.match(single1.text, /乙二 → 甲一/);
+    // 双下 [0,2,1,3]（甲队双下）与 [1,3,0,2]（乙队双下）
+    const dbl0 = buildTributeHint([0, 2, 1, 3], NAMES);
+    assert.equal(dbl0.type, 'double');
+    assert.deepEqual(dbl0.payers.map(p => p.seatIndex), [1, 3]);
+    assert.deepEqual(dbl0.receivers.map(r => r.seatIndex), [0, 2]);
+    assert.match(dbl0.text, /下把双贡：乙一、乙二 → 甲一（大牌）、甲二（小牌）/);
 
-    // 单贡 [0,1,3,2]：头游 0 队友 2 是末游，输方最末一人是 3 → 头游 0
-    const single2 = buildTributeHint([0, 1, 3, 2], NAMES);
-    assert.equal(single2.type, 'single');
-    assert.deepEqual(single2.payers.map(p => p.seatIndex), [3]);
-    assert.deepEqual(single2.receivers.map(r => r.seatIndex), [0]);
+    const dbl1 = buildTributeHint([1, 3, 0, 2], NAMES);
+    assert.equal(dbl1.type, 'double');
+    assert.deepEqual(dbl1.payers.map(p => p.seatIndex), [0, 2]);
+    assert.deepEqual(dbl1.receivers.map(r => r.seatIndex), [1, 3]);
+    assert.match(dbl1.text, /下把双贡：甲一、甲二 → 乙一（大牌）、乙二（小牌）/);
 
-    // 过 A 结束：无需进贡
-    const ended = buildTributeHint([0, 2, 1, 3], NAMES, { roundEnded: true, finishReason: 'passed_a' });
-    assert.equal(ended.type, 'none');
-    assert.deepEqual(ended.payers, []);
-    assert.deepEqual(ended.receivers, []);
+    // 队友三游（升 2 级）：输方末游 → 头游
+    const singleUpgrade2A = buildTributeHint([0, 1, 2, 3], NAMES);
+    assert.equal(singleUpgrade2A.type, 'single');
+    assert.deepEqual(singleUpgrade2A.payers.map(p => p.seatIndex), [3]);
+    assert.deepEqual(singleUpgrade2A.receivers.map(r => r.seatIndex), [0]);
+    assert.match(singleUpgrade2A.text, /下把单贡：乙二 → 甲一/);
+
+    const singleUpgrade2B = buildTributeHint([1, 0, 3, 2], NAMES);
+    assert.equal(singleUpgrade2B.type, 'single');
+    assert.deepEqual(singleUpgrade2B.payers.map(p => p.seatIndex), [2]);
+    assert.deepEqual(singleUpgrade2B.receivers.map(r => r.seatIndex), [1]);
+    assert.match(singleUpgrade2B.text, /下把单贡：甲二 → 乙一/);
+
+    // 头游与末游同队（升 1 级）：由对方三游（输方最后出完者）向头游进贡
+    const sameTeamFirstLastCases = [
+        { order: [0, 1, 3, 2], payer: 3, receiver: 0, text: '下把单贡：乙二 → 甲一' },
+        { order: [1, 0, 2, 3], payer: 2, receiver: 1, text: '下把单贡：甲二 → 乙一' },
+        { order: [2, 3, 1, 0], payer: 1, receiver: 2, text: '下把单贡：乙一 → 甲二' },
+        { order: [3, 2, 0, 1], payer: 0, receiver: 3, text: '下把单贡：甲一 → 乙二' },
+    ];
+    for (const c of sameTeamFirstLastCases) {
+        const hint = buildTributeHint(c.order, NAMES);
+        assert.equal(hint.type, 'single', `order ${c.order} 应为单贡`);
+        assert.deepEqual(hint.payers.map(p => p.seatIndex), [c.payer], `order ${c.order} 进贡方应为对方三游 ${c.payer}`);
+        assert.deepEqual(hint.receivers.map(r => r.seatIndex), [c.receiver], `order ${c.order} 收贡方应为头游 ${c.receiver}`);
+        assert.equal(hint.text, c.text);
+    }
+
+    // 穷举全部 24 种四席名次排列，确保线下 buildTributeHint 与线上 guandan-rules.planTribute 100% 一致
+    const perms = [];
+    const permute = (arr, cur = []) => {
+        if (arr.length === 0) { perms.push(cur); return; }
+        for (let i = 0; i < arr.length; i += 1) {
+            permute([...arr.slice(0, i), ...arr.slice(i + 1)], [...cur, arr[i]]);
+        }
+    };
+    permute([0, 1, 2, 3]);
+    assert.equal(perms.length, 24);
+    for (const order4 of perms) {
+        const expectedOutcome = handOutcome(order4);
+        const expectedPlan = planTribute(order4, null, 2);
+        const hint = buildTributeHint(order4, NAMES);
+        assert.equal(hint.type, expectedOutcome.doubleDown ? 'double' : 'single');
+        assert.deepEqual(hint.payers.map(p => p.seatIndex), expectedPlan.payers, `order ${order4} payers mismatch`);
+        assert.deepEqual(hint.receivers.map(r => r.seatIndex), expectedPlan.receivers, `order ${order4} receivers mismatch`);
+    }
+
+    // 过 A 结束 & 手动结束：无需进贡
+    const endedPassedA = buildTributeHint([0, 2, 1, 3], NAMES, { roundEnded: true, finishReason: 'passed_a' });
+    assert.equal(endedPassedA.type, 'none');
+    assert.deepEqual(endedPassedA.payers, []);
+    assert.deepEqual(endedPassedA.receivers, []);
+    assert.match(endedPassedA.text, /过 A/);
+
+    const endedManual = buildTributeHint([0, 1, 3, 2], NAMES, { roundEnded: true, finishReason: 'manual' });
+    assert.equal(endedManual.type, 'none');
+    assert.deepEqual(endedManual.payers, []);
+    assert.deepEqual(endedManual.receivers, []);
+    assert.match(endedManual.text, /手动结束/);
 });

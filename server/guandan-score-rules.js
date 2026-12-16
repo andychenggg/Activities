@@ -51,7 +51,10 @@ function seatDisplayName(seatIndex, seatNameMap) {
     return `${seatIndex + 1}号位`;
 }
 
-// 复用 guandan-rules.js 的 handOutcome / planTribute 生成下一把进贡方向提示（不记录抗贡）
+// 复用 guandan-rules.js 的 handOutcome / planTribute 生成下一把进贡方向提示（不记录抗贡）：
+// - 双下（升 3 级）：输方两人（三游、末游）向头游、二游进贡；
+// - 队友三游（升 2 级）：输方末游向头游进贡；
+// - 头游与末游同队（升 1 级）：由对方三游（输方最后出完者）向头游进贡。
 function buildTributeHint(rankings, seatNameMap = null, { roundEnded = false, finishReason = null } = {}) {
     if (roundEnded) {
         const text = finishReason === 'manual' ? '本局已手动结束，无需进贡' : '本局已过 A 结束，无需进贡';

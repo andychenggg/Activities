@@ -347,6 +347,36 @@ test('验收 1-5 & 13：建桌 4 人限制、名次与非法名次 400、三人�
         assert.equal(afterH2.data.currentRound.nextTributeHint.type, 'single');
         assert.deepEqual(afterH2.data.currentRound.nextTributeHint.payers.map(x => x.seatIndex), [3]);
         assert.deepEqual(afterH2.data.currentRound.nextTributeHint.receivers.map(x => x.seatIndex), [0]);
+
+        // 验收 13 补测：头游与末游同队（升 1 级）由对方三游向头游进贡
+        const previewSameTeam = await ctx.req(`/guandan-score/rooms/${roomId}/preview`, {
+            method: 'POST',
+            cookie: alice,
+            body: { type: 'record_hand', rankings: [1, 0, 2, 3] },
+        });
+        assert.equal(previewSameTeam.status, 200);
+        assert.equal(previewSameTeam.data.preview.handDelta.upgrade, 1);
+        assert.equal(previewSameTeam.data.preview.nextTributeHint.type, 'single');
+        assert.deepEqual(previewSameTeam.data.preview.nextTributeHint.payers.map(x => x.seatIndex), [2]);
+        assert.deepEqual(previewSameTeam.data.preview.nextTributeHint.receivers.map(x => x.seatIndex), [1]);
+
+        // 录第 3 把 [1,0,2,3]（乙队头游 1、末游 3 同队，升 1 到 3，下把由对方三游 2 向头游 1 单贡）
+        const p3 = await ctx.req(`/guandan-score/rooms/${roomId}/proposals`, {
+            method: 'POST',
+            cookie: alice,
+            body: { type: 'record_hand', rankings: [1, 0, 2, 3] },
+        });
+        await Promise.all([
+            ctx.req(`/guandan-score/rooms/${roomId}/proposals/${p3.data.proposal.id}/confirm`, { method: 'POST', cookie: bob, body: { version: 1 } }),
+            ctx.req(`/guandan-score/rooms/${roomId}/proposals/${p3.data.proposal.id}/confirm`, { method: 'POST', guestToken: g2Token, body: { version: 1 } }),
+            ctx.req(`/guandan-score/rooms/${roomId}/proposals/${p3.data.proposal.id}/confirm`, { method: 'POST', guestToken: g3Token, body: { version: 1 } }),
+        ]);
+        const afterH3 = await ctx.req(`/guandan-score/rooms/${roomId}`, { cookie: alice });
+        assert.equal(afterH3.data.currentRound.team1Level, 3);
+        assert.equal(afterH3.data.currentRound.currentPlayTeam, 1);
+        assert.equal(afterH3.data.currentRound.nextTributeHint.type, 'single');
+        assert.deepEqual(afterH3.data.currentRound.nextTributeHint.payers.map(x => x.seatIndex), [2]);
+        assert.deepEqual(afterH3.data.currentRound.nextTributeHint.receivers.map(x => x.seatIndex), [1]);
     } finally {
         await ctx.close();
     }
