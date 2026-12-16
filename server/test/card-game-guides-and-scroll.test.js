@@ -82,5 +82,9 @@ test('四个牌桌游戏指南均严格按顺序包含「游戏规则」「线�
     }
 
     const guandanSource = fs.readFileSync(path.join(CLIENT_SRC, 'components/guandan/GuandanGuide.jsx'), 'utf8');
-    assert.match(guandanSource, /暂无线下记分/, '掼蛋指南「线下记分」应包含空状态说明');
+    assert.doesNotMatch(guandanSource, /暂无线下记分/, '掼蛋线下记分已上线，指南不应再显示「暂无」占位');
+    for (const name of ['offline-create', 'offline-lobby', 'offline-record', 'offline-proposal', 'offline-history', 'offline-summary']) {
+        assert.ok(guandanSource.includes(name), `掼蛋指南「线下记分」应引用截图 ${name}`);
+        assert.ok(fs.existsSync(path.join(CLIENT_PUBLIC, 'guide/guandan', `${name}.jpg`)), `掼蛋指南截图缺失: ${name}.jpg`);
+    }
 });

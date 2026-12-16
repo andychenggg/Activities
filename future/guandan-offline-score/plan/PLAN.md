@@ -2,7 +2,8 @@
 
 > 认领：协调/验收 = Claude 5.5 high；后端 = Neon high；前端 = Neon xhigh。各自独立 worktree：`feat/guandan-score-backend`、`feat/guandan-score-fe`，文件不重叠，不合 master、不 push。
 > Schema：登记 v23 `guandan_score`（v22 已被麻将记分预占；合并顺序麻将在前）。
-> 主人 2026-12-15 已确认方案并批准与麻将记分并行开工。
+> 主人 2026-12-15 已确认方案并批准与麻将记分并行开工；2026-12-16 批准合入 master。
+> 状态：已完成并合入 master，验收通过，尚未发布生产（v22 → v23）。记录见 `execution/guandan-offline-score/EXECUTION.md`。
 
 ## 背景
 现有掼蛋只有线上对局（2026-12-12 当时明确线下先不做，GuandanGuide 里留了空的“线下记分”标签页）。线下打掼蛋时，大家记不清两队各打到几、这把该打谁的级、打 A 打了几次。本功能用手机记级，每把全桌确认。
