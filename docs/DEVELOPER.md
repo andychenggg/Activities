@@ -68,6 +68,8 @@
 - `/games/guandan/:gameId`：掼蛋只读详情与逐把记录页。
 - `/games/guandan/online/:gameId`：掼蛋全屏线上牌桌（登录，不套 AppBar）。
 - `/?guandan=<inviteToken>`：掼蛋邀请链接入口，游客起名坐下或观战，顶层短路入口。
+- `/games/guandan/score/:id`：掼蛋线下记分桌（大厅、录把、确认、逐把记录、战绩与审计）。
+- `/?guandan-score=<inviteCode>`：线下记分邀请链接入口，登录用户或游客入座；整场结束后为只读战绩页。
 - `/games/billiards`：桌球记分首页，展示中式八球和追分记分入口。
 - `/games/billiards/chinese-eight-ball`：中式八球球局列表、搜索与创建页。
 - `/games/billiards/chinese-eight-ball/:gameId`：中式八球详情、设置和全屏记分板。
@@ -249,6 +251,7 @@
 - schema v16 为德扑增加线上对局：`texas_holdem_games.play_mode / action_timeout_seconds / guest_can_sit / online_next_hand_at`、`texas_holdem_participants.is_bot / bot_level`、`texas_holdem_games.online_paused_at`、`texas_holdem_seats.timeout_streak / rebuy_requested_at`，新表 `texas_holdem_rebuy_approvals`（补码同意记录，`UNIQUE(seat_id, voter_participant_id)`）、`texas_holdem_online_hands`（每手完整引擎状态，仅服务端读取）与 `texas_holdem_actions`（行动日志，`UNIQUE(hand_id, seq)`，超时/暂离自动行动记 `auto_reason`）。旧牌局默认 `offline`，行为不变。
 - schema v20 为短牌德州新增 `texas_holdem_games.game_variant`（`holdem` / `short_deck`，默认 `holdem`）。
 - schema v21（`guandan_online_play`）新增掼蛋线上对局 5 张表：`guandan_games`、`guandan_players`、`guandan_online_invites`（邀请令牌哈希）、`guandan_online_hands`（完整单把状态，仅服务端读取）、`guandan_hand_records`（每把名次、升级、级数与抗贡记录）。
+- schema v23（`guandan_score`）新增掼蛋线下记分 9 张 `guandan_score_*` 表（房间、座位、局、每局座位、逐把名次、提案、确认、审计、认领申请），不改线上掼蛋表；级数、打 A 失败次数和胜负由 `server/guandan-score-rules.js` 从第一把重放得出。接口见 `future/guandan-offline-score/plan/PLAN.md`「接口」一节。
 - schema v19 为邀请码注册新增 `users.invite_quota_override` 列及 `invite_codes`、`invite_code_uses` 表（`used_by_user_id UNIQUE`），记录邀请码次数上限、已用次数、有效期、撤销状态与核销归属。
 
 ## 前端要点
