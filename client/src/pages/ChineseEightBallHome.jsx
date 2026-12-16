@@ -31,9 +31,7 @@ import { api } from "../api/api";
 import { createDefaultChineseEightBallForm, validateChineseEightBallForm } from "../utils/chineseEightBallForm";
 import SiteFooter from "../components/SiteFooter";
 import EightBallGuide from "../components/billiards/EightBallGuide";
-import { readGuidePref, writeGuidePref } from "../utils/guidePref";
-
-const GUIDE_COLLAPSED_KEY = "scorehub.chineseEightBall.guideCollapsed";
+import { GUIDE_PREF_KEYS, readGuidePref, writeGuidePref } from "../utils/guidePref";
 
 const dateText = (value) => value ? new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "short", day: "numeric" }).format(new Date(value)) : "刚刚";
 const raceLabel = (target) => `抢 ${target} 分（${Number(target) * 2 - 1}）`;
@@ -51,7 +49,7 @@ export default function ChineseEightBallHome() {
     const [creating, setCreating] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [deleting, setDeleting] = useState(false);
-    const [guidePref, setGuidePref] = useState(() => readGuidePref(GUIDE_COLLAPSED_KEY));
+    const [guidePref, setGuidePref] = useState(() => readGuidePref(GUIDE_PREF_KEYS.chineseEightBall));
 
     const loadGames = useCallback(async (search = "") => {
         try {
@@ -133,7 +131,7 @@ export default function ChineseEightBallHome() {
     const toggleGuide = () => {
         const next = !guideOpen;
         setGuidePref(next);
-        writeGuidePref(GUIDE_COLLAPSED_KEY, next);
+        writeGuidePref(GUIDE_PREF_KEYS.chineseEightBall, next);
     };
     const openCreate = () => { setForm(createDefaultChineseEightBallForm()); setCreateErrors({}); setCreateError(""); setCreateOpen(true); };
 

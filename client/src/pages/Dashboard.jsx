@@ -73,9 +73,9 @@ const SECTIONS = [
             {
                 id: "mahjong",
                 name: "麻将",
-                description: "记录每局得分、番数变化和整场牌局结果。",
+                description: "3–4 人通用麻将筹码记分台，支持房主单机记账看账或每人手机入座核对确认。",
                 path: "/games/mahjong",
-                status: "development",
+                modes: ["单机记分", "多人核对"],
                 accent: "#7c3aed",
                 tint: "#f2edff",
                 icon: MahjongIcon,
@@ -143,6 +143,7 @@ const IN_PROGRESS_MODULES = {
     "dou-dizhu": { label: "斗地主", icon: DouDizhuIcon, accent: "#0d9488", tint: "#e7f8f5", path: (id) => `/games/dou-dizhu/${id}` },
     "texas-holdem": { label: "德州扑克", icon: PokerChipIcon, accent: "#2563eb", tint: "#eaf2ff", path: (id) => `/games/texas-holdem/${id}` },
     "guandan": { label: "掼蛋", icon: GuandanIcon, accent: "#b45309", tint: "#fef3c7", path: (id) => `/games/guandan/${id}` },
+    "mahjong": { label: "麻将", icon: MahjongIcon, accent: "#7c3aed", tint: "#f2edff", path: (id) => `/games/mahjong/${id}` },
     "chinese-eight-ball": { label: "中式八球", icon: EightBallIcon, accent: "#087463", tint: "#e6f6f0", path: (id) => `/games/billiards/chinese-eight-ball/${id}` },
     "chase-score": { label: "追分", icon: EightBallIcon, accent: "#3155a6", tint: "#eef2fb", path: (id) => `/games/billiards/chase-score/${id}` },
 };
@@ -170,7 +171,7 @@ const relativeTimeText = (value) => {
 };
 
 const progressText = (game) => {
-    if (game.module === "texas-holdem" && game.status === "waiting") return "等待开局";
+    if ((game.module === "texas-holdem" || game.module === "mahjong") && game.status === "waiting") return "等待开局";
     if (game.round_count > 0) return game.module === "texas-holdem" ? `已打 ${game.round_count} 手` : `已打 ${game.round_count} 把`;
     if (game.round_count === 0) return "还没开打";
     return "进行中";

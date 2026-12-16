@@ -69,13 +69,15 @@ export default function GuandanGame() {
                 <Button startIcon={<ArrowBackIcon />} onClick={() => navigate("/games/guandan")}>
                     返回列表
                 </Button>
-                <Button variant="contained" startIcon={<PlayArrowIcon />} onClick={() => navigate(`/games/guandan/online/${gameId}`)}>
-                    进入牌桌
-                </Button>
+                {game.status !== "completed" && (
+                    <Button variant="contained" startIcon={<PlayArrowIcon />} onClick={() => navigate(`/games/guandan/online/${gameId}`)}>
+                        进入牌桌
+                    </Button>
+                )}
             </Stack>
 
             <Paper sx={{ p: 2.25, mb: 2.5, borderRadius: 3, border: "1px solid #dfe7f0" }}>
-                <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" sx={{ mb: 1.5 }}>
+                <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
                     <Typography variant="h6" sx={{ fontWeight: 900 }}>{game.name}</Typography>
                     <Chip size="small" label={STATUS_LABELS[game.status] || game.status} color={game.status === "playing" ? "success" : "default"} />
                     {game.winner_team !== null && game.winner_team !== undefined && (
@@ -105,26 +107,34 @@ export default function GuandanGame() {
 
             {records.length === 0 ? (
                 <Paper sx={{ p: 3, textAlign: "center", borderRadius: 2.5, border: "1px dashed #cbd5e1" }}>
-                    <Typography sx={{ color: "#66758a", fontSize: 13.5 }}>还没有已完成的对局记录，进入牌桌开始打牌吧。</Typography>
+                    <Typography sx={{ color: "#66758a", fontSize: 13.5 }}>
+                        {game.status === "completed" ? "本局没有已完成的对局记录。" : "还没有已完成的对局记录，进入牌桌开始打牌吧。"}
+                    </Typography>
                 </Paper>
             ) : (
                 <Stack spacing={1.25}>
-                    {records.map(record => (
+                    {records.map(record => {
+                        const isGameWin = record.game_winner !== null && record.game_winner !== undefined;
+                        const isFailedAce = !isGameWin && record.level === 14 && record.winner_team === record.playing_team;
+                        const winnerLabel = record.winner_team === 0 ? "甲队" : "乙队";
+                        const outcomeLabel = isGameWin
+                            ? `过 A 成功 · ${winnerLabel}赢得整局胜利`
+                            : isFailedAce
+                                ? `${winnerLabel}胜 · 打 A 未过（继续打 A）`
+                                : `${winnerLabel}胜 · 升 ${record.upgrade} 级`;
+                        return (
                         <Paper key={record.hand_number} sx={{ p: 1.75, borderRadius: 2, border: "1px solid #dfe7f0" }}>
                             <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={0.75} sx={{ mb: 1 }}>
-                                <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap">
+                                <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
                                     <Chip size="small" label={`第 ${record.hand_number} 把`} sx={{ fontWeight: 800 }} />
                                     <Chip size="small" label={`本把打 ${rankLabel(record.level)}`} variant="outlined" />
                                     <Chip
                                         size="small"
-                                        label={`${record.winner_team === 0 ? "甲队" : "乙队"}胜 · 升 ${record.upgrade} 级`}
-                                        color="success"
-                                        sx={{ fontWeight: 700 }}
+                                        label={outcomeLabel}
+                                        color={isGameWin ? "warning" : "success"}
+                                        sx={{ fontWeight: isGameWin ? 800 : 700 }}
                                     />
                                     {record.anti_tribute && <Chip size="small" label="抗贡" color="warning" variant="outlined" />}
-                                    {record.game_winner !== null && record.game_winner !== undefined && (
-                                        <Chip size="small" label="过 A 获胜" color="warning" sx={{ fontWeight: 800 }} />
-                                    )}
                                 </Stack>
                                 <Typography sx={{ fontSize: 12.5, color: "#475569", fontWeight: 700 }}>
                                     赛后：甲 {rankLabel(record.team_levels_after[0])} 级 / 乙 {rankLabel(record.team_levels_after[1])} 级
@@ -142,7 +152,8 @@ export default function GuandanGame() {
                                 ))}
                             </Stack>
                         </Paper>
-                    ))}
+                        );
+                    })}
                 </Stack>
             )}
             </Container>

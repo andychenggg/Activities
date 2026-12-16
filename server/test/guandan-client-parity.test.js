@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const cards = require('../guandan-cards');
+const rules = require('../guandan-rules');
 
 const SUIT = { d: 0, c: 1, h: 2, s: 3 };
 const RANK = { 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, J: 11, Q: 12, K: 13, A: 14 };
@@ -52,6 +53,16 @@ test('前端 identify / generatePlays 与服务端一致', { skip }, async () =>
             const browser = client.identify(sample, level);
             assert.equal(browser ? browser.key : null, server ? server.key : null);
         }
+        assert.deepEqual(
+            sorted(client.returnCandidates(subset, level)),
+            sorted(rules.returnCandidates(subset, level)),
+            `level=${level} returnCandidates 前后端一致`,
+        );
+        assert.deepEqual(
+            sorted(client.tributeCandidates(subset, level)),
+            sorted(rules.tributeCandidates(subset, level)),
+            `level=${level} tributeCandidates 前后端一致`,
+        );
     }
 });
 

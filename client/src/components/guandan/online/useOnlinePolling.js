@@ -15,6 +15,8 @@ export function useOnlinePolling(fetcher) {
     const [snapshot, setSnapshot] = useState(null);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(true);
+    const [isOffline, setIsOffline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine === false : false));
+    const [consecutiveErrors, setConsecutiveErrors] = useState(0);
     const revisionRef = useRef(-1);
 
     const accept = useCallback((data) => {
@@ -23,6 +25,8 @@ export function useOnlinePolling(fetcher) {
         revisionRef.current = Number(data.game.revision);
         setSnapshot(data);
         setError("");
+        setConsecutiveErrors(0);
+        setIsOffline(false);
     }, []);
 
     const reload = useCallback(async () => {
@@ -31,6 +35,10 @@ export function useOnlinePolling(fetcher) {
             accept(data);
         } catch (requestError) {
             setError(requestError?.response?.data?.error || "牌桌加载失败，请稍后重试。");
+            setConsecutiveErrors(prev => prev + 1);
+            if (typeof navigator !== "undefined" && navigator.onLine === false) {
+                setIsOffline(true);
+            }
         } finally {
             setLoading(false);
         }
@@ -40,6 +48,20 @@ export function useOnlinePolling(fetcher) {
         revisionRef.current = -1;
         const timer = window.setTimeout(reload, 0);
         return () => window.clearTimeout(timer);
+    }, [reload]);
+
+    useEffect(() => {
+        const onOffline = () => setIsOffline(true);
+        const onOnline = () => {
+            setIsOffline(false);
+            reload();
+        };
+        window.addEventListener("offline", onOffline);
+        window.addEventListener("online", onOnline);
+        return () => {
+            window.removeEventListener("offline", onOffline);
+            window.removeEventListener("online", onOnline);
+        };
     }, [reload]);
 
     const completed = snapshot?.game.status === "completed";
@@ -57,5 +79,9 @@ export function useOnlinePolling(fetcher) {
         };
     }, [reload, interval, completed]);
 
-    return { snapshot, error, loading, reload, accept, revisionRef };
+    const connectionWarning = isOffline
+        ? "网络已断开，正在等待重连…"
+        : (consecutiveErrors >= 2 ? "连接中断，正在尝试重连…" : "");
+
+    return { snapshot, error, loading, reload, accept, revisionRef, isOffline, consecutiveErrors, connectionWarning };
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+    Alert,
     Box,
     Button,
     Container,
@@ -22,13 +23,12 @@ import Visibility from "@mui/icons-material/Visibility";
 import VisibilityOff from "@mui/icons-material/VisibilityOff";
 import { useLocation, useNavigate } from "react-router-dom";
 
-import axios from "axios";
 import { api } from "../api/api";
 import SiteFooter from "../components/SiteFooter";
 import { fullViewportHeight } from "../utils/viewport";
 import useKeyboardAwareScroll from "../utils/useKeyboardAwareScroll";
 
-axios.defaults.withCredentials = true;
+const MAX_NICKNAME_LENGTH = 20;
 
 // 仅 Vite 开发模式且 client/.env.development.local 配置了测试账号时显示一键登录；生产构建中 DEV 为 false，整段被移除。
 const DEV_TEST_ACCOUNT = import.meta.env.DEV
@@ -44,7 +44,26 @@ function extractInviteParam(location) {
     return fromSearch && fromSearch.trim() ? fromSearch.trim() : "";
 }
 
-export default function Login({ initialMode = "login", onLogin }) {
+function normalizeNotice(raw) {
+    if (!raw) return null;
+    if (typeof raw === "string") return { severity: "success", text: raw };
+    if (typeof raw === "object" && raw.text) {
+        return { severity: raw.severity || "success", text: raw.text };
+    }
+    return null;
+}
+
+function formatAuthError(error, fallback) {
+    if (!error?.response) return "无法连接服务器，请检查网络后重试";
+    const { status, data } = error.response;
+    if (status === 429) return data?.error || "尝试过于频繁，请稍后再试";
+    if (status === 503) return data?.error || "服务维护中，请稍后再试";
+    if (status >= 500) return data?.error || "服务器开小差了，请稍后再试";
+    if (status === 403) return data?.error || "请求被拒绝，请刷新页面后重试";
+    return data?.error || fallback;
+}
+
+export default function Login({ initialMode = "login", onLogin, notice: propNotice = null, onDismissNotice }) {
     const location = useLocation();
     const navigate = useNavigate();
     const { scrollRef, keyboardInset } = useKeyboardAwareScroll();
@@ -59,6 +78,7 @@ export default function Login({ initialMode = "login", onLogin }) {
     const [regPassword, setRegPassword] = useState("");
     const [regPasswordConfirm, setRegPasswordConfirm] = useState("");
     const [err, setErr] = useState("");
+    const [stateNotice, setStateNotice] = useState(() => normalizeNotice(location.state?.notice));
     const [submitting, setSubmitting] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
     const [showRegPassword, setShowRegPassword] = useState(false);
@@ -74,9 +94,28 @@ export default function Login({ initialMode = "login", onLogin }) {
         }
     }, [initialMode, urlInvite]);
 
+    useEffect(() => {
+        if (!location.state?.notice) return;
+        setStateNotice(normalizeNotice(location.state.notice));
+        const { notice: _discarded, ...restState } = location.state;
+        const nextState = Object.keys(restState).length > 0 ? restState : null;
+        navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: nextState });
+    }, [location.hash, location.pathname, location.search, location.state, navigate]);
+
+    const notice = normalizeNotice(propNotice) || stateNotice;
+    const clearNotice = () => {
+        setStateNotice(null);
+        onDismissNotice?.();
+    };
+
+    const regNicknameLength = Array.from(regNickname.trim()).length;
+    const regNicknameTooLong = regNicknameLength > MAX_NICKNAME_LENGTH;
+    const regPasswordMismatch = regPasswordConfirm.length > 0 && regPasswordConfirm !== regPassword;
+
     const switchMode = (_, nextMode) => {
         setMode(nextMode);
         setErr("");
+        clearNotice();
         if (nextMode === "register") {
             const target = inviteCode.trim()
                 ? `/register?invite=${encodeURIComponent(inviteCode.trim())}`
@@ -90,16 +129,13 @@ export default function Login({ initialMode = "login", onLogin }) {
     const submitLogin = async (credentials = { username, password }) => {
         if (submitting) return;
         setErr("");
+        clearNotice();
         setSubmitting(true);
         try {
-            const response = await api.login(credentials.username, credentials.password);
-            console.log("登录成功", response.data);
+            await api.login(credentials.username, credentials.password);
             await onLogin();
         } catch (error) {
-            console.error("登录失败", error);
-            setErr(error?.response?.status === 429
-                ? (error.response.data?.error || "尝试过于频繁，请稍后再试")
-                : "用户名或密码错误");
+            setErr(formatAuthError(error, "用户名或密码错误"));
         } finally {
             setSubmitting(false);
         }
@@ -108,12 +144,17 @@ export default function Login({ initialMode = "login", onLogin }) {
     const submitRegister = async () => {
         if (submitting) return;
         setErr("");
+        clearNotice();
         if (!inviteCode.trim()) {
             setErr("请输入邀请码");
             return;
         }
         if (!regUsername.trim()) {
             setErr("请输入用户名");
+            return;
+        }
+        if (regNicknameTooLong) {
+            setErr("昵称长度需为 1-20 个字符");
             return;
         }
         if (regPassword.length < 8) {
@@ -130,12 +171,7 @@ export default function Login({ initialMode = "login", onLogin }) {
             await api.register(inviteCode, regUsername, regPassword, regPasswordConfirm, regNickname);
             await onLogin();
         } catch (error) {
-            console.error("注册失败", error);
-            if (error?.response?.status === 429) {
-                setErr(error.response.data?.error || "尝试过于频繁，请稍后再试");
-            } else {
-                setErr(error?.response?.data?.error || "注册失败，请检查填写信息");
-            }
+            setErr(formatAuthError(error, "注册失败，请检查填写信息"));
         } finally {
             setSubmitting(false);
         }
@@ -200,6 +236,16 @@ export default function Login({ initialMode = "login", onLogin }) {
                         活动算账、牌局记分、多人结算
                     </Typography>
 
+                    {notice && (
+                        <Alert
+                            severity={notice.severity}
+                            onClose={clearNotice}
+                            sx={{ width: "100%", mb: 2 }}
+                        >
+                            {notice.text}
+                        </Alert>
+                    )}
+
                     <Tabs
                         value={mode}
                         onChange={switchMode}
@@ -231,7 +277,15 @@ export default function Login({ initialMode = "login", onLogin }) {
                     </Tabs>
 
                     {mode === "login" ? (
-                        <Box component="div" sx={{ mt: 1, width: "100%" }}>
+                        <Box
+                            component="form"
+                            noValidate
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                submitLogin();
+                            }}
+                            sx={{ mt: 1, width: "100%" }}
+                        >
                             <TextField
                                 margin="normal"
                                 required
@@ -276,7 +330,8 @@ export default function Login({ initialMode = "login", onLogin }) {
                                     endAdornment: (
                                         <InputAdornment position="end">
                                             <IconButton
-                                                aria-label="toggle password visibility"
+                                                type="button"
+                                                aria-label="切换密码可见性"
                                                 onClick={() => setShowPassword(prev => !prev)}
                                                 edge="end"
                                             >
@@ -284,9 +339,6 @@ export default function Login({ initialMode = "login", onLogin }) {
                                             </IconButton>
                                         </InputAdornment>
                                     ),
-                                }}
-                                onKeyDown={(e) => {
-                                    if (e.key === "Enter") submitLogin();
                                 }}
                                 sx={{
                                     "& .MuiOutlinedInput-root": { borderRadius: 2 },
@@ -311,10 +363,10 @@ export default function Login({ initialMode = "login", onLogin }) {
                             )}
 
                             <Button
+                                type="submit"
                                 fullWidth
                                 variant="contained"
                                 disabled={submitting}
-                                onClick={() => submitLogin()}
                                 size="large"
                                 endIcon={<LoginIcon />}
                                 sx={{
@@ -338,6 +390,7 @@ export default function Login({ initialMode = "login", onLogin }) {
 
                             {DEV_TEST_ACCOUNT && (
                                 <Button
+                                    type="button"
                                     fullWidth
                                     variant="outlined"
                                     color="warning"
@@ -350,7 +403,15 @@ export default function Login({ initialMode = "login", onLogin }) {
                             )}
                         </Box>
                     ) : (
-                        <Box component="div" sx={{ mt: 0.5, width: "100%" }}>
+                        <Box
+                            component="form"
+                            noValidate
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                submitRegister();
+                            }}
+                            sx={{ mt: 0.5, width: "100%" }}
+                        >
                             <TextField
                                 margin="dense"
                                 required
@@ -377,6 +438,7 @@ export default function Login({ initialMode = "login", onLogin }) {
                                 fullWidth
                                 id="register-username"
                                 label="用户名"
+                                name="username"
                                 autoComplete="username"
                                 helperText="3-24 位字母、数字、下划线或连字符，创建后不可修改"
                                 value={regUsername}
@@ -396,7 +458,13 @@ export default function Login({ initialMode = "login", onLogin }) {
                                 fullWidth
                                 id="register-nickname"
                                 label="昵称（可选）"
-                                helperText="留空则默认使用用户名，可在设置中随时修改"
+                                name="nickname"
+                                error={regNicknameTooLong}
+                                helperText={regNicknameTooLong
+                                    ? `已超出上限（${regNicknameLength}/${MAX_NICKNAME_LENGTH}，全站与牌桌统一最多 ${MAX_NICKNAME_LENGTH} 字）`
+                                    : (regNickname.trim()
+                                        ? `${regNicknameLength}/${MAX_NICKNAME_LENGTH}，可在设置中随时修改`
+                                        : `留空则默认使用用户名，最多 ${MAX_NICKNAME_LENGTH} 字，可在设置中随时修改`)}
                                 value={regNickname}
                                 onChange={(e) => setRegNickname(e.target.value)}
                                 InputProps={{
@@ -415,6 +483,7 @@ export default function Login({ initialMode = "login", onLogin }) {
                                 fullWidth
                                 id="register-password"
                                 label="密码"
+                                name="password"
                                 type={showRegPassword ? "text" : "password"}
                                 autoComplete="new-password"
                                 helperText="至少 8 个字符"
@@ -429,7 +498,8 @@ export default function Login({ initialMode = "login", onLogin }) {
                                     endAdornment: (
                                         <InputAdornment position="end">
                                             <IconButton
-                                                aria-label="toggle register password visibility"
+                                                type="button"
+                                                aria-label="切换注册密码可见性"
                                                 onClick={() => setShowRegPassword(prev => !prev)}
                                                 edge="end"
                                             >
@@ -447,8 +517,11 @@ export default function Login({ initialMode = "login", onLogin }) {
                                 fullWidth
                                 id="register-password-confirm"
                                 label="确认密码"
+                                name="passwordConfirm"
                                 type={showRegPassword ? "text" : "password"}
                                 autoComplete="new-password"
+                                error={regPasswordMismatch}
+                                helperText={regPasswordMismatch ? "两次输入的密码不一致" : undefined}
                                 value={regPasswordConfirm}
                                 onChange={(e) => setRegPasswordConfirm(e.target.value)}
                                 InputProps={{
@@ -457,9 +530,6 @@ export default function Login({ initialMode = "login", onLogin }) {
                                             <LockOutlinedIcon color="action" />
                                         </InputAdornment>
                                     ),
-                                }}
-                                onKeyDown={(e) => {
-                                    if (e.key === "Enter") submitRegister();
                                 }}
                                 sx={{ "& .MuiOutlinedInput-root": { borderRadius: 2 } }}
                             />
@@ -482,10 +552,10 @@ export default function Login({ initialMode = "login", onLogin }) {
                             )}
 
                             <Button
+                                type="submit"
                                 fullWidth
                                 variant="contained"
-                                disabled={submitting}
-                                onClick={submitRegister}
+                                disabled={submitting || regNicknameTooLong || regPasswordMismatch}
                                 size="large"
                                 endIcon={<PersonAddAlt1Icon />}
                                 sx={{

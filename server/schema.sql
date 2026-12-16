@@ -872,6 +872,173 @@ CREATE TABLE IF NOT EXISTS guandan_hand_records (
     UNIQUE(game_id, hand_number)
 );
 
+-- 麻将通用零和记分台（v22: mahjong_scoring）
+CREATE TABLE IF NOT EXISTS mahjong_games (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    record_mode TEXT NOT NULL DEFAULT 'host_only' CHECK (record_mode IN ('host_only', 'multi_confirm')),
+    seat_count INTEGER NOT NULL DEFAULT 4 CHECK (seat_count IN (3, 4)),
+    initial_buy_in INTEGER NOT NULL CHECK (initial_buy_in > 0),
+    allow_guests INTEGER NOT NULL DEFAULT 1 CHECK (allow_guests IN (0, 1)),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('waiting', 'active', 'settled')),
+    revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    started_at DATETIME,
+    settled_at DATETIME,
+    FOREIGN KEY(owner_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS mahjong_players (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    seat_index INTEGER NOT NULL CHECK (seat_index >= 0 AND seat_index <= 3),
+    name TEXT NOT NULL,
+    user_id INTEGER,
+    participant_token_hash TEXT UNIQUE,
+    initial_buy_in INTEGER NOT NULL CHECK (initial_buy_in > 0),
+    total_buy_in INTEGER NOT NULL CHECK (total_buy_in >= initial_buy_in),
+    -- 刻意不设 >= 0 约束：麻将筹码允许余额为负（标红提示补码，不卡牌局）
+    current_chips INTEGER NOT NULL,
+    is_offline_seat INTEGER NOT NULL DEFAULT 0 CHECK (is_offline_seat IN (0, 1)),
+    last_seen_ms INTEGER,
+    joined_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(game_id) REFERENCES mahjong_games(id) ON DELETE CASCADE,
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL,
+    UNIQUE(game_id, seat_index),
+    UNIQUE(game_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS mahjong_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    link_type TEXT NOT NULL CHECK (link_type IN ('readonly', 'invite')),
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    revoked_at DATETIME,
+    FOREIGN KEY(game_id) REFERENCES mahjong_games(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS mahjong_rounds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    round_number INTEGER NOT NULL CHECK (round_number >= 1),
+    status TEXT NOT NULL DEFAULT 'committed' CHECK (status IN ('committed', 'voided')),
+    events_json TEXT NOT NULL,
+    deltas_json TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+    created_by_seat INTEGER NOT NULL CHECK (created_by_seat >= 0 AND created_by_seat <= 3),
+    void_reason TEXT,
+    voided_at DATETIME,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(game_id) REFERENCES mahjong_games(id) ON DELETE CASCADE,
+    UNIQUE(game_id, round_number)
+);
+
+CREATE TABLE IF NOT EXISTS mahjong_rebuys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    seat_index INTEGER NOT NULL CHECK (seat_index >= 0 AND seat_index <= 3),
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    status TEXT NOT NULL DEFAULT 'committed' CHECK (status IN ('committed', 'voided')),
+    note TEXT NOT NULL DEFAULT '',
+    created_by_seat INTEGER NOT NULL CHECK (created_by_seat >= 0 AND created_by_seat <= 3),
+    void_reason TEXT,
+    voided_at DATETIME,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(game_id) REFERENCES mahjong_games(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS mahjong_proposals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    proposal_type TEXT NOT NULL CHECK (proposal_type IN ('new_round', 'edit_round', 'void_round', 'rebuy', 'void_rebuy')),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
+    proposer_seat INTEGER NOT NULL CHECK (proposer_seat >= 0 AND proposer_seat <= 3),
+    target_round_id INTEGER,
+    target_rebuy_id INTEGER,
+    result_round_id INTEGER,
+    result_rebuy_id INTEGER,
+    target_seat_index INTEGER CHECK (target_seat_index IS NULL OR (target_seat_index >= 0 AND target_seat_index <= 3)),
+    parent_proposal_id INTEGER,
+    before_json TEXT,
+    payload_json TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+    rejected_by_seat INTEGER CHECK (rejected_by_seat IS NULL OR (rejected_by_seat >= 0 AND rejected_by_seat <= 3)),
+    reject_reason TEXT,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    resolved_at DATETIME,
+    FOREIGN KEY(game_id) REFERENCES mahjong_games(id) ON DELETE CASCADE,
+    FOREIGN KEY(target_round_id) REFERENCES mahjong_rounds(id) ON DELETE SET NULL,
+    FOREIGN KEY(target_rebuy_id) REFERENCES mahjong_rebuys(id) ON DELETE SET NULL,
+    FOREIGN KEY(result_round_id) REFERENCES mahjong_rounds(id) ON DELETE SET NULL,
+    FOREIGN KEY(result_rebuy_id) REFERENCES mahjong_rebuys(id) ON DELETE SET NULL,
+    FOREIGN KEY(parent_proposal_id) REFERENCES mahjong_proposals(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS mahjong_proposal_votes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    proposal_id INTEGER NOT NULL,
+    seat_index INTEGER NOT NULL CHECK (seat_index >= 0 AND seat_index <= 3),
+    decision TEXT NOT NULL DEFAULT 'pending' CHECK (decision IN ('pending', 'confirmed', 'rejected')),
+    is_proxy INTEGER NOT NULL DEFAULT 0 CHECK (is_proxy IN (0, 1)),
+    confirmed_by_seat INTEGER CHECK (confirmed_by_seat IS NULL OR (confirmed_by_seat >= 0 AND confirmed_by_seat <= 3)),
+    proxy_reason TEXT,
+    target_was_offline INTEGER CHECK (target_was_offline IS NULL OR target_was_offline IN (0, 1)),
+    decided_at DATETIME,
+    FOREIGN KEY(proposal_id) REFERENCES mahjong_proposals(id) ON DELETE CASCADE,
+    UNIQUE(proposal_id, seat_index),
+    CHECK (
+        (is_proxy = 0 AND proxy_reason IS NULL)
+        OR (is_proxy = 1 AND confirmed_by_seat = 0 AND proxy_reason IS NOT NULL AND TRIM(proxy_reason) <> '')
+    )
+);
+
+CREATE TABLE IF NOT EXISTS mahjong_audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    action TEXT NOT NULL CHECK (action IN (
+        'game_created', 'game_started',
+        'round_committed', 'round_edited', 'round_voided',
+        'rebuy_committed', 'rebuy_voided',
+        'proposal_created', 'proposal_confirmed', 'proposal_proxy_confirmed',
+        'proposal_rejected', 'proposal_cancelled',
+        'settings_updated', 'game_settled', 'game_reopened',
+        'offline_seat_added', 'seat_claim_requested', 'seat_claim_approved', 'seat_claim_rejected'
+    )),
+    actor_seat INTEGER CHECK (actor_seat IS NULL OR (actor_seat >= 0 AND actor_seat <= 3)),
+    actor_name TEXT NOT NULL,
+    actor_user_id INTEGER,
+    target_type TEXT CHECK (target_type IS NULL OR target_type IN ('game', 'round', 'rebuy', 'proposal', 'player')),
+    target_id INTEGER,
+    before_json TEXT,
+    after_json TEXT,
+    reason TEXT NOT NULL DEFAULT '',
+    meta_json TEXT NOT NULL DEFAULT '{}',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(game_id) REFERENCES mahjong_games(id) ON DELETE CASCADE,
+    FOREIGN KEY(actor_user_id) REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS mahjong_seat_claims (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL,
+    seat_index INTEGER NOT NULL CHECK (seat_index >= 0 AND seat_index <= 3),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
+    claim_token_hash TEXT NOT NULL UNIQUE,
+    note TEXT NOT NULL DEFAULT '',
+    reject_reason TEXT,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    resolved_at DATETIME,
+    FOREIGN KEY(game_id) REFERENCES mahjong_games(id) ON DELETE CASCADE
+);
+
+-- 掼蛋线下记分（v23: guandan_score）
 CREATE TABLE IF NOT EXISTS guandan_score_rooms (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     owner_id INTEGER NOT NULL,
@@ -1051,6 +1218,22 @@ CREATE INDEX IF NOT EXISTS idx_guandan_players_user ON guandan_players(user_id);
 CREATE INDEX IF NOT EXISTS idx_guandan_online_invites_game ON guandan_online_invites(game_id);
 CREATE INDEX IF NOT EXISTS idx_guandan_online_hands_game ON guandan_online_hands(game_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_guandan_hand_records_game ON guandan_hand_records(game_id, hand_number ASC);
+CREATE INDEX IF NOT EXISTS idx_mahjong_games_owner_updated ON mahjong_games(owner_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_mahjong_players_user ON mahjong_players(user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mahjong_players_game_user
+    ON mahjong_players(game_id, user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_mahjong_links_game ON mahjong_links(game_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mahjong_links_active_type
+    ON mahjong_links(game_id, link_type) WHERE revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_mahjong_rounds_game_number ON mahjong_rounds(game_id, round_number ASC);
+CREATE INDEX IF NOT EXISTS idx_mahjong_rebuys_game_id ON mahjong_rebuys(game_id, id ASC);
+CREATE INDEX IF NOT EXISTS idx_mahjong_proposals_game_id ON mahjong_proposals(game_id, id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mahjong_proposals_one_pending
+    ON mahjong_proposals(game_id) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_mahjong_proposal_votes_proposal ON mahjong_proposal_votes(proposal_id, seat_index ASC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mahjong_seat_claims_one_pending
+    ON mahjong_seat_claims(game_id, seat_index) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_mahjong_audit_logs_game_id ON mahjong_audit_logs(game_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_guandan_score_rooms_owner_updated ON guandan_score_rooms(owner_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_guandan_score_players_room ON guandan_score_players(room_id);
 CREATE INDEX IF NOT EXISTS idx_guandan_score_players_user ON guandan_score_players(user_id);

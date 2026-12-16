@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const { createSession, getAuthenticatedSession, setSessionCookie } = require('./auth');
 const { getMembership, isoTimestamp, timestampMs } = require('./membership');
 const {
+    MAX_NICKNAME_LENGTH,
     insertAudit,
     insertNotification,
     normalizeNickname,
@@ -377,12 +378,17 @@ function registerInviteCodeRoutes(app, { db, requireLogin, requireAdmin }) {
         }
 
         let normalizedNickname = usernameCheck.username;
-        if (nickname !== undefined && nickname !== null && String(nickname).trim() !== '') {
-            const parsedNickname = normalizeNickname(String(nickname));
-            if (!parsedNickname) {
-                return res.status(400).json({ error: '昵称长度需为 1-30 个字符' });
+        if (nickname !== undefined && nickname !== null) {
+            if (typeof nickname !== 'string') {
+                return res.status(400).json({ error: `昵称长度需为 1-${MAX_NICKNAME_LENGTH} 个字符` });
             }
-            normalizedNickname = parsedNickname;
+            if (nickname.trim() !== '') {
+                const parsedNickname = normalizeNickname(nickname);
+                if (!parsedNickname) {
+                    return res.status(400).json({ error: `昵称长度需为 1-${MAX_NICKNAME_LENGTH} 个字符` });
+                }
+                normalizedNickname = parsedNickname;
+            }
         }
 
         // 先快速预检，避免无效请求消耗 bcrypt 计算；权威校验仍在下方事务中原子完成

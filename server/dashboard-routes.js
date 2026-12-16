@@ -38,6 +38,18 @@ const IN_PROGRESS_SQL = `
                   WHERE p.room_id = r.id AND p.user_id = @userId AND p.seat_index IS NOT NULL
               )
           )
+        UNION ALL
+        SELECT 'mahjong', g.id, g.name, g.status, g.updated_at,
+            (SELECT COUNT(*) FROM mahjong_rounds r WHERE r.game_id = g.id AND r.status = 'committed')
+        FROM mahjong_games g
+        WHERE g.status IN ('waiting', 'active')
+          AND (
+              g.owner_id = @userId
+              OR EXISTS (
+                  SELECT 1 FROM mahjong_players p
+                  WHERE p.game_id = g.id AND p.user_id = @userId
+              )
+          )
     )
     ORDER BY julianday(updated_at) DESC, module ASC, id DESC
     LIMIT @limit

@@ -117,8 +117,8 @@ export function SettingsDialog({ open, onClose, turnSeconds, onChangeTurnSeconds
     return (
         <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs" PaperProps={{ sx: { borderRadius: "10px" } }}>
             <DialogTitle sx={{ fontWeight: 900 }}>牌桌设置</DialogTitle>
-            <DialogContent>
-                <Stack spacing={1.5} sx={{ pt: 0.5 }}>
+            <DialogContent dividers sx={{ pt: 2 }}>
+                <Stack spacing={1.5}>
                     <TextField
                         select
                         size="small"
